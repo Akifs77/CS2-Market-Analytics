@@ -54,7 +54,8 @@ server/
   assistant.py           CS2 AI: context builder, Claude call, rule-based fallback
   routes/                API endpoints: items, analytics, forecast, alerts, wear, inventory, fx, assistant
 tests/                   pytest tests (temporary database, no network)
-index.html, script.js    main page (overview, market, inventory, compare, history, prediction, alerts, explorer)
+index.html, intro.*      landing page (hero, live ticker, features) -> "Piyasaya gir"
+market.html, script.js   dashboard (overview, market, inventory, compare, history, prediction, alerts, explorer)
 item.html, item.js       skin detail page
 config.js                API address and skin images
 extras.js, *-extras.js   currency, theme, notifications, signals, wear comparison, events
