@@ -11,6 +11,7 @@ Kod server/ paketine bölünmüştür:
     server/pricing.py     Steam fiyatı, önbellek, alarm kontrolü
     server/tasks.py       arka plan görevleri
     server/routes/*.py    API uç noktaları
+    server/assistant.py   yapay zeka asistanı (Claude + kural motoru)
 """
 
 import asyncio
@@ -19,7 +20,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from server.db import init_db, ensure_history_table, init_feature_tables
-from server.routes import items, analytics, forecast, alerts, wear, inventory, fx
+from server.routes import items, analytics, forecast, alerts, wear, inventory, fx, assistant
 from server.tasks import (
     automatic_price_updater,
     automatic_history_importer,
@@ -56,7 +57,7 @@ ensure_history_table()
 init_feature_tables()
 
 # Uç noktaları ekle
-for module in (items, analytics, forecast, alerts, wear, inventory, fx):
+for module in (items, analytics, forecast, alerts, wear, inventory, fx, assistant):
     app.include_router(module.router)
 
 

@@ -16,6 +16,7 @@ A full-stack web app that tracks Counter-Strike 2 skin prices from the Steam Com
 - **Price alerts and notifications:** "above / below" alerts that are checked every 5 minutes.
 - **USD / TRY:** switch all prices to Turkish lira with a live exchange rate.
 - **Market events:** marks major CS2 updates and events on the charts.
+- **CS2 AI assistant:** a chat panel on every page that explains the forecasts, backtests and signals in Turkish. It answers with Claude (Anthropic API) when a key is set, grounded only in the site's own data, and falls back to a free rule-based engine otherwise.
 - Light and dark theme, mobile layout.
 
 <!-- ![Skin detail and forecast](docs/screenshots/detail.png) -->
@@ -50,12 +51,14 @@ server/
   schemas.py             request models (Pydantic)
   pricing.py             Steam price fetch, cache, alert checks
   tasks.py               background price updater, history importer, alert watcher
-  routes/                API endpoints: items, analytics, forecast, alerts, wear, inventory, fx
+  assistant.py           CS2 AI: context builder, Claude call, rule-based fallback
+  routes/                API endpoints: items, analytics, forecast, alerts, wear, inventory, fx, assistant
 tests/                   pytest tests (temporary database, no network)
 index.html, script.js    main page (overview, market, inventory, compare, history, prediction, alerts, explorer)
 item.html, item.js       skin detail page
 config.js                API address and skin images
 extras.js, *-extras.js   currency, theme, notifications, signals, wear comparison, events
+ai.js, ai.css            CS2 AI chat panel
 style.css, theme.css, extras.css
 ```
 
@@ -94,6 +97,17 @@ Steam's price history endpoint only works for a logged-in account. To use it:
 
 The cookie is your Steam session: keep it private. `.env` is listed in `.gitignore` and is never committed.
 
+### Optional: CS2 AI with Claude
+
+Without a key the assistant uses its rule-based engine, which is free and always works. For real chat answers:
+
+1. Create an API key at [console.anthropic.com](https://console.anthropic.com) (usage is billed per request).
+2. Add it to `.env`: `ANTHROPIC_API_KEY=sk-ant-...`
+3. Optional settings in `.env`: `CS2_AI_MODEL` (default `claude-opus-5-5`), `CS2_AI_EFFORT` (`low` / `medium` / `high`, default `low`), `CS2_AI_DAILY_LIMIT` (default 100 requests per day).
+4. `pip install -r requirements.txt` and restart the API.
+
+The key is read only by the backend and is never sent to the browser.
+
 ## Tests
 
 ```bash
@@ -118,6 +132,8 @@ The tests use a temporary database and block all network calls, so they never to
 | GET, POST, DELETE | `/alerts` | price alerts |
 | GET, POST, PUT, DELETE | `/inventory` | inventory with profit/loss |
 | GET | `/fx/usdtry` | USD/TRY rate |
+| POST | `/assistant/chat` | ask CS2 AI (Claude or rule-based) |
+| GET | `/assistant/explain` | instant rule-based summary of a skin or the market |
 
 ## Data sources
 
