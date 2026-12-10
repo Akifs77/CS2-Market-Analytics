@@ -1,0 +1,1176 @@
+/* =========================================================
+   CS2 MARKET ANALYTICS - GÖRSEL CİLA KATMANI (theme.css)
+   style.css'ten SONRA yüklenir. style.css'e dokunmaz.
+   Geri almak için: HTML'lerdeki theme.css <link> satırını silin.
+========================================================= */
+
+:root {
+    --t-bg: #0a0c10;
+    --t-panel: #11151b;
+    --t-panel-2: #161b22;
+    --t-border: #232a33;
+    --t-border-2: #2f3845;
+    --t-text: #e9edf2;
+    --t-muted: #8a94a3;
+    --t-yellow: #f5c518;
+    --t-yellow-2: #ffd84a;
+    --t-yellow-soft: rgba(245, 197, 24, 0.10);
+    --t-green: #19c37d;
+    --t-red: #f0474f;
+    --t-radius: 12px;
+    --t-font: "Segoe UI", Inter, system-ui, -apple-system, Roboto, Arial, sans-serif;
+}
+
+/* ---------- Genel ---------- */
+
+html { scroll-behavior: smooth; }
+
+body {
+    padding: 0;
+    font-family: var(--t-font);
+    background:
+        radial-gradient(1200px 500px at 85% -10%, rgba(245, 197, 24, 0.07), transparent 60%),
+        radial-gradient(900px 500px at -10% 110%, rgba(245, 197, 24, 0.04), transparent 60%),
+        var(--t-bg);
+    background-attachment: fixed;
+    -webkit-font-smoothing: antialiased;
+}
+
+::selection { background: var(--t-yellow); color: #111; }
+
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: var(--t-bg); }
+::-webkit-scrollbar-thumb { background: #262d37; border-radius: 10px; border: 2px solid var(--t-bg); }
+::-webkit-scrollbar-thumb:hover { background: #343d4a; }
+
+.item-price,
+.detail-stat-card strong,
+#itemPrice,
+.catalog-price,
+.stat-card strong {
+    font-variant-numeric: tabular-nums;
+}
+
+/* ---------- Üst bar (iki sayfada aynı) ---------- */
+
+.site-header {
+    position: sticky;
+    top: 0;
+    z-index: 50;
+    margin: 0 0 8px;
+    padding: 14px max(3%, 20px);
+    border: none;
+    border-bottom: 1px solid var(--t-border);
+    border-radius: 0;
+    background: rgba(10, 12, 16, 0.82);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+}
+
+.brand-icon {
+    width: 42px;
+    height: 42px;
+    padding: 0;
+    display: grid;
+    place-items: center;
+    border-radius: 10px;
+    font-size: 13px;
+    letter-spacing: 0.5px;
+    background: linear-gradient(135deg, var(--t-yellow-2), var(--t-yellow));
+    box-shadow: 0 0 0 1px rgba(245, 197, 24, 0.35), 0 6px 22px rgba(245, 197, 24, 0.22);
+}
+
+.brand h1 {
+    font-size: 16px;
+    letter-spacing: 1.4px;
+    color: var(--t-text);
+}
+
+.brand h1 span { color: var(--t-yellow); }
+
+.brand p {
+    font-size: 9.5px;
+    letter-spacing: 1.6px;
+    color: var(--t-muted);
+}
+
+.main-nav { gap: 4px; }
+
+.nav-tab,
+.main-nav a {
+    color: var(--t-muted);
+    font-size: 13px;
+    font-weight: 600;
+    padding: 9px 14px;
+    border-radius: 8px;
+    transition: color 0.2s, background 0.2s;
+}
+
+.nav-tab:hover,
+.main-nav a:hover {
+    color: var(--t-text);
+    background: rgba(255, 255, 255, 0.04);
+}
+
+.nav-tab.active,
+.main-nav a.active {
+    color: var(--t-yellow);
+    background: var(--t-yellow-soft);
+    box-shadow: inset 0 0 0 1px rgba(245, 197, 24, 0.25);
+}
+
+.terminal-main { margin-top: 22px; }
+
+.terminal-panel {
+    background: linear-gradient(180deg, var(--t-panel-2), var(--t-panel));
+    border-color: var(--t-border);
+    border-radius: var(--t-radius);
+    box-shadow: 0 1px 0 rgba(255, 255, 255, 0.03) inset, 0 18px 40px rgba(0, 0, 0, 0.25);
+}
+
+/* ---------- Butonlar ve alanlar ---------- */
+
+.terminal-main button,
+.detail-page button {
+    transition: background 0.2s, transform 0.15s, box-shadow 0.2s, border-color 0.2s;
+}
+
+.terminal-main button:active,
+.detail-page button:active { transform: translateY(1px); }
+
+.terminal-main select,
+.detail-page select {
+    cursor: pointer;
+}
+
+/* ---------- Market kartları ---------- */
+
+#itemContainer {
+    grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+    gap: 16px;
+}
+
+.item-card {
+    display: flex;
+    flex-direction: column;
+    padding: 16px;
+    background: linear-gradient(160deg, #181d24, #11151a);
+    border: 1px solid var(--t-border);
+    border-radius: var(--t-radius);
+}
+
+.item-card:hover {
+    transform: translateY(-4px);
+    border-color: rgba(245, 197, 24, 0.55);
+    box-shadow: 0 14px 34px rgba(0, 0, 0, 0.4), 0 0 0 1px rgba(245, 197, 24, 0.12);
+}
+
+.item-card-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 6px;
+}
+
+.item-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 9px;
+    border-radius: 999px;
+    font-size: 9.5px;
+    font-weight: 800;
+    letter-spacing: 0.8px;
+    text-transform: uppercase;
+    color: var(--t-muted);
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid var(--t-border-2);
+    white-space: nowrap;
+}
+
+.item-status::before {
+    content: "";
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: currentColor;
+}
+
+.item-status.status-fresh {
+    color: var(--t-green);
+    background: rgba(25, 195, 125, 0.10);
+    border-color: rgba(25, 195, 125, 0.30);
+}
+
+.item-status.status-stale {
+    color: var(--t-yellow);
+    background: rgba(245, 197, 24, 0.08);
+    border-color: rgba(245, 197, 24, 0.28);
+}
+
+.item-status.status-unavailable {
+    color: var(--t-red);
+    background: rgba(240, 71, 79, 0.08);
+    border-color: rgba(240, 71, 79, 0.28);
+}
+
+.terminal-main .favorite-button,
+.favorite-button {
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+    font-size: 16px;
+    line-height: 1;
+    color: var(--t-muted);
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid var(--t-border-2);
+    border-radius: 8px;
+    box-shadow: none;
+}
+
+.terminal-main .favorite-button:hover,
+.favorite-button:hover {
+    color: var(--t-yellow);
+    background: var(--t-yellow-soft);
+    border-color: rgba(245, 197, 24, 0.4);
+    transform: none;
+}
+
+.terminal-main .favorite-button.favorited,
+.favorite-button.favorited {
+    color: #111;
+    background: var(--t-yellow);
+    border-color: var(--t-yellow);
+}
+
+.item-image {
+    position: relative;
+    height: 150px;
+    margin: 4px -4px 12px;
+    display: grid;
+    place-items: center;
+    border-radius: 10px;
+    background:
+        radial-gradient(closest-side, rgba(245, 197, 24, 0.10), transparent 75%),
+        rgba(255, 255, 255, 0.015);
+    overflow: hidden;
+}
+
+.item-image img {
+    max-width: 92%;
+    max-height: 130px;
+    width: auto;
+    height: auto;
+    object-fit: contain;
+    filter: drop-shadow(0 10px 14px rgba(0, 0, 0, 0.5));
+    transition: transform 0.35s ease;
+}
+
+.item-card:hover .item-image img { transform: scale(1.06) rotate(-2deg); }
+
+.item-card h3 {
+    font-size: 14.5px;
+    font-weight: 700;
+    color: var(--t-text);
+    margin: 0 0 6px;
+    line-height: 1.3;
+    min-height: 2.6em;
+}
+
+.item-card .item-price {
+    font-size: 24px;
+    font-weight: 800;
+    color: var(--t-yellow);
+    margin: 2px 0 4px;
+    letter-spacing: -0.3px;
+}
+
+.item-change {
+    display: inline-block;
+    align-self: flex-start;
+    font-size: 12px;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 6px;
+    background: rgba(255, 255, 255, 0.05);
+    color: var(--t-muted);
+}
+
+.item-change.positive { color: var(--t-green); background: rgba(25, 195, 125, 0.10); }
+.item-change.negative { color: var(--t-red); background: rgba(240, 71, 79, 0.10); }
+
+.item-meta {
+    margin-top: 10px;
+    font-size: 11.5px;
+    color: var(--t-muted);
+}
+
+.item-detail-link,
+.terminal-main .catalog-details-button {
+    margin-top: auto;
+    display: block;
+    text-align: center;
+    padding: 10px 12px;
+    border-radius: 8px;
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    text-decoration: none;
+    color: var(--t-yellow);
+    background: var(--t-yellow-soft);
+    border: 1px solid rgba(245, 197, 24, 0.28);
+    transition: background 0.2s, color 0.2s;
+}
+
+.item-meta + .item-detail-link { margin-top: 14px; }
+
+.item-detail-link:hover,
+.terminal-main .catalog-details-button:hover {
+    color: #111;
+    background: var(--t-yellow);
+}
+
+/* ---------- Boş durum / mesajlar ---------- */
+
+.empty-state {
+    grid-column: 1 / -1;
+    text-align: center;
+    padding: 48px 20px;
+    border: 1px dashed var(--t-border-2);
+    border-radius: var(--t-radius);
+    color: var(--t-muted);
+}
+
+.empty-state h3 { color: var(--t-text); margin: 0 0 6px; }
+.empty-state p { margin: 0; }
+
+.message,
+.error-message {
+    font-size: 13px;
+    color: var(--t-muted);
+    margin: 10px 0;
+}
+
+.error-message { color: var(--t-red); }
+
+/* ---------- Explorer katalog kartları ---------- */
+
+.catalog-card {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 16px;
+    background: linear-gradient(160deg, #181d24, #11151a);
+    border: 1px solid var(--t-border);
+    border-radius: var(--t-radius);
+    transition: transform 0.25s, border-color 0.25s, box-shadow 0.25s;
+}
+
+.catalog-card:hover {
+    transform: translateY(-3px);
+    border-color: rgba(245, 197, 24, 0.45);
+    box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35);
+}
+
+.catalog-image {
+    height: 130px;
+    display: grid;
+    place-items: center;
+    border-radius: 10px;
+    background: radial-gradient(closest-side, rgba(255, 255, 255, 0.06), transparent 75%);
+}
+
+.catalog-image img {
+    max-width: 92%;
+    max-height: 115px;
+    object-fit: contain;
+    filter: drop-shadow(0 8px 12px rgba(0, 0, 0, 0.5));
+}
+
+.catalog-card h3 {
+    margin: 0;
+    font-size: 14px;
+    line-height: 1.3;
+    color: var(--t-text);
+}
+
+.catalog-price {
+    margin: 0;
+    font-size: 12px;
+    color: var(--t-muted);
+}
+
+.catalog-rarity {
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.6px;
+    text-transform: uppercase;
+}
+
+.catalog-wear-control {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    margin-top: 4px;
+}
+
+.catalog-wear-control label {
+    font-size: 9.5px;
+    font-weight: 800;
+    letter-spacing: 1px;
+    color: var(--t-muted);
+}
+
+.catalog-wear-select { width: 100%; }
+
+.terminal-main .add-watchlist-button {
+    width: 100%;
+    font-size: 11px;
+    letter-spacing: 0.8px;
+}
+
+.terminal-main .add-watchlist-button:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+}
+
+/* =========================================================
+   DETAY SAYFASI
+========================================================= */
+
+.detail-page {
+    width: min(1240px, 94%);
+    margin: 18px auto 70px;
+    display: flex;
+    flex-direction: column;
+    gap: 22px;
+}
+
+.detail-page > * { margin-top: 0 !important; margin-bottom: 0 !important; }
+
+.back-link {
+    align-self: flex-start;
+    padding: 7px 12px 7px 10px;
+    border-radius: 8px;
+    font-size: 13px;
+    color: var(--t-muted) !important;
+    border: 1px solid var(--t-border);
+    background: rgba(255, 255, 255, 0.02);
+    text-decoration: none;
+    transition: 0.2s;
+}
+
+.back-link:hover {
+    color: var(--t-yellow) !important;
+    border-color: rgba(245, 197, 24, 0.4);
+}
+
+.detail-hero {
+    border-radius: 16px;
+    border-color: var(--t-border);
+    background:
+        radial-gradient(600px 300px at 25% 50%, rgba(245, 197, 24, 0.08), transparent 70%),
+        linear-gradient(180deg, var(--t-panel-2), var(--t-panel));
+}
+
+.image-glow {
+    position: absolute;
+    inset: 15%;
+    border-radius: 50%;
+    background: radial-gradient(closest-side, rgba(245, 197, 24, 0.18), transparent);
+    filter: blur(20px);
+    pointer-events: none;
+}
+
+.detail-image-area { position: relative; }
+.detail-image-area img { position: relative; filter: drop-shadow(0 18px 24px rgba(0, 0, 0, 0.55)); }
+
+#itemPrice {
+    font-size: 44px;
+    font-weight: 800;
+    letter-spacing: -1px;
+    margin: 4px 0;
+}
+
+#priceStatus.status-live,
+#priceStatus.status-warning {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    margin-top: 12px;
+    padding: 6px 12px;
+    border-radius: 999px;
+    font-size: 10.5px;
+    font-weight: 800;
+    letter-spacing: 1px;
+}
+
+#priceStatus.status-live {
+    color: var(--t-green);
+    background: rgba(25, 195, 125, 0.10);
+    border: 1px solid rgba(25, 195, 125, 0.3);
+}
+
+#priceStatus.status-warning {
+    color: var(--t-yellow);
+    background: rgba(245, 197, 24, 0.08);
+    border: 1px solid rgba(245, 197, 24, 0.3);
+}
+
+#priceStatus::before {
+    content: "";
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: currentColor;
+}
+
+.skin-specs-section,
+.market-snapshot-section,
+.forecast-section {
+    padding: 24px;
+    background: linear-gradient(180deg, var(--t-panel-2), var(--t-panel));
+    border: 1px solid var(--t-border);
+    border-radius: 16px;
+}
+
+.skin-specs-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+    margin-top: 18px;
+}
+
+.skin-spec-card {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 14px 16px;
+    background: rgba(255, 255, 255, 0.02);
+    border: 1px solid var(--t-border);
+    border-left: 3px solid rgba(245, 197, 24, 0.55);
+    border-radius: 10px;
+    min-width: 0;
+}
+
+.skin-spec-card span {
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 1.2px;
+    color: var(--t-muted);
+}
+
+.skin-spec-card strong {
+    font-size: 14.5px;
+    font-weight: 650;
+    color: var(--t-text);
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+}
+
+.market-snapshot-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+    margin-top: 18px;
+}
+
+.market-snapshot-grid .detail-stat-card { margin: 0; min-width: 0; }
+.market-snapshot-grid .detail-stat-card strong { font-size: 22px; overflow-wrap: anywhere; }
+
+.chart-section {
+    border-radius: 16px;
+}
+
+.insight-panel {
+    min-width: 0;
+}
+
+/* ---------- Mobil ---------- */
+
+@media (max-width: 1000px) {
+    .market-snapshot-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .skin-specs-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 760px) {
+    .site-header {
+        position: static;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 12px;
+    }
+
+    .main-nav {
+        width: 100%;
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        padding-bottom: 4px;
+        scrollbar-width: none;
+    }
+
+    .main-nav::-webkit-scrollbar { display: none; }
+
+    .nav-tab, .main-nav a { white-space: nowrap; padding: 8px 12px; }
+
+    #itemContainer { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    .item-image { height: 110px; }
+    .item-image img { max-height: 95px; }
+    #itemPrice { font-size: 34px; }
+
+    .skin-specs-section,
+    .market-snapshot-section,
+    .forecast-section { padding: 18px; }
+}
+
+@media (max-width: 480px) {
+    #itemContainer { grid-template-columns: 1fr; }
+    .skin-specs-grid,
+    .market-snapshot-grid { grid-template-columns: 1fr; }
+}
+
+/* ---------- Gelişmiş analiz (Aralık 2026) ---------- */
+.legend-dot.sma30-dot { background: #4aa3ff; }
+
+.insight-section {
+    background: var(--t-panel);
+    border: 1px solid var(--t-border);
+    border-radius: var(--t-radius);
+    padding: 26px;
+    margin: 24px 0;
+}
+
+.insight-section .chart-heading { align-items: flex-start; }
+
+.trend-badge {
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    padding: 7px 12px;
+    border-radius: 999px;
+    border: 1px solid var(--t-border-2);
+    color: var(--t-muted);
+    white-space: nowrap;
+}
+.trend-badge.up { color: var(--t-green); border-color: rgba(25, 195, 125, 0.4); background: rgba(25, 195, 125, 0.08); }
+.trend-badge.down { color: var(--t-red); border-color: rgba(240, 71, 79, 0.4); background: rgba(240, 71, 79, 0.08); }
+
+.data-quality {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 16px;
+    padding: 14px 16px;
+    margin: 16px 0 8px;
+    border: 1px dashed var(--t-border-2);
+    border-radius: 10px;
+    background: var(--t-panel-2);
+}
+.data-quality strong { color: var(--t-text); font-size: 14px; }
+.data-quality p { color: var(--t-muted); font-size: 13px; margin: 4px 0 0; }
+.data-quality p:empty { display: none; }
+.data-quality button {
+    background: var(--t-yellow);
+    color: #111;
+    border: 0;
+    border-radius: 8px;
+    padding: 10px 14px;
+    font-weight: 700;
+    cursor: pointer;
+    white-space: nowrap;
+}
+.data-quality button:disabled { opacity: 0.6; cursor: wait; }
+
+.indicator-group-title {
+    color: var(--t-muted);
+    font-size: 11px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    margin: 18px 0 8px;
+}
+
+.indicator-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+    gap: 10px;
+}
+
+.indicator-card {
+    background: var(--t-panel-2);
+    border: 1px solid var(--t-border);
+    border-radius: 10px;
+    padding: 14px;
+    min-width: 0;
+}
+.indicator-card span {
+    display: block;
+    color: var(--t-muted);
+    font-size: 11px;
+    letter-spacing: 0.08em;
+}
+.indicator-card strong {
+    display: block;
+    color: var(--t-text);
+    font-size: 20px;
+    margin: 6px 0 2px;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+}
+.indicator-card strong.positive { color: var(--t-green); }
+.indicator-card strong.negative { color: var(--t-red); }
+.indicator-card small { color: var(--t-muted); font-size: 12px; line-height: 1.35; display: block; }
+
+.forecast-models {
+    margin-top: 18px;
+    border: 1px solid var(--t-border);
+    border-radius: 10px;
+    overflow-x: auto;
+}
+.forecast-models-head {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding: 12px 14px;
+    background: var(--t-panel-2);
+    border-bottom: 1px solid var(--t-border);
+}
+.forecast-models-head span { color: var(--t-muted); font-size: 12px; }
+.forecast-models table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.forecast-models th {
+    text-align: left;
+    color: var(--t-muted);
+    font-weight: 600;
+    font-size: 11px;
+    letter-spacing: 0.06em;
+    padding: 10px 14px;
+}
+.forecast-models td {
+    padding: 10px 14px;
+    border-top: 1px solid var(--t-border);
+    font-variant-numeric: tabular-nums;
+}
+.forecast-models tr.chosen td { color: var(--t-yellow); font-weight: 700; background: var(--t-yellow-soft); }
+.forecast-models-note { color: var(--t-muted); font-size: 12px; padding: 10px 14px; margin: 0; }
+
+@media (max-width: 760px) {
+    .insight-section { padding: 18px; }
+    .data-quality { flex-direction: column; align-items: flex-start; }
+    .indicator-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* =========================================================
+   MARKET OVERVIEW (ana sayfa) - düzen ve yeni bileşenler
+   Tüm sınıflar .ov- ön ekli; eski id'ler korunuyor.
+========================================================= */
+
+.ov-panel .positive { color: var(--t-green); }
+.ov-panel .negative { color: var(--t-red); }
+.ov-panel .neutral { color: var(--t-muted); }
+
+.ov-heading { flex-wrap: wrap; gap: 14px; }
+
+.ov-heading-right {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    flex-wrap: wrap;
+}
+
+/* Dönem seçici */
+.ov-period {
+    display: inline-flex;
+    padding: 3px;
+    gap: 2px;
+    background: var(--t-bg);
+    border: 1px solid var(--t-border);
+    border-radius: 9px;
+}
+
+.ov-period button {
+    padding: 6px 12px;
+    min-width: 0;
+    margin: 0;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--t-muted);
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.6px;
+    box-shadow: none;
+    cursor: pointer;
+}
+
+.ov-period button:hover { color: var(--t-text); background: rgba(255, 255, 255, 0.04); }
+
+.ov-period button.active {
+    background: var(--t-yellow);
+    color: #111;
+}
+
+/* KPI kartları: 4 x 2 */
+.ov-kpis {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+    margin-bottom: 18px;
+}
+
+.ov-kpis .analytics-card {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    padding: 16px 18px;
+    background: linear-gradient(160deg, #171c23, #12161c);
+    border: 1px solid var(--t-border);
+    border-radius: 10px;
+    transition: border-color 0.2s, transform 0.2s;
+}
+
+.ov-kpis .analytics-card:hover { border-color: var(--t-border-2); transform: translateY(-1px); }
+
+.ov-kpis .metric-label { margin-bottom: 10px; }
+
+.ov-kpis .analytics-card p {
+    font-size: 22px;
+    line-height: 1.15;
+    font-variant-numeric: tabular-nums;
+}
+
+.ov-kpis .analytics-card p small {
+    display: block;
+    margin-top: 5px;
+    color: var(--t-muted);
+    font-size: 11px;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.ov-sub {
+    margin-top: auto;
+    padding-top: 8px;
+    color: var(--t-muted);
+    font-size: 11px;
+}
+
+.ov-kpi-accent {
+    border-color: rgba(245, 197, 24, 0.35) !important;
+    box-shadow: inset 0 0 0 1px rgba(245, 197, 24, 0.06), 0 0 24px rgba(245, 197, 24, 0.05);
+}
+
+.ov-kpi-accent::before {
+    content: "";
+    position: absolute;
+    left: 0; top: 14px; bottom: 14px;
+    width: 3px;
+    border-radius: 0 3px 3px 0;
+    background: var(--t-yellow);
+}
+
+.ov-breadth-sep { color: var(--t-border-2); font-weight: 400; }
+
+.ov-breadth-bar {
+    display: flex;
+    height: 6px;
+    margin-top: auto;
+    border-radius: 6px;
+    overflow: hidden;
+    background: var(--t-border);
+}
+
+.ov-kpis .ov-breadth-bar { margin-top: 14px; }
+
+.ov-breadth-bar span { display: block; height: 100%; width: 0; transition: width 0.4s ease; }
+.ov-breadth-bar .up { background: var(--t-green); }
+.ov-breadth-bar .flat { background: #4a5361; }
+.ov-breadth-bar .down { background: var(--t-red); }
+
+/* Ortak kart görünümü */
+.ov-panel .overview-chart-card {
+    padding: 18px 20px;
+    background: linear-gradient(180deg, #151a21, #11151b);
+    border: 1px solid var(--t-border);
+    border-radius: var(--t-radius);
+}
+
+.ov-panel .overview-chart-heading { margin-bottom: 14px; }
+
+.ov-panel .overview-chart-heading h3 {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 16px;
+}
+
+.ov-panel .chart-type-label {
+    padding: 4px 8px;
+    border: 1px solid var(--t-border);
+    border-radius: 6px;
+    color: var(--t-muted);
+    font-size: 9px;
+    font-weight: 800;
+    white-space: nowrap;
+}
+
+/* Endeks + duyarlılık */
+.ov-main-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+    gap: 16px;
+    margin-bottom: 16px;
+}
+
+.ov-index-wrapper { position: relative; height: 280px; }
+
+.ov-footnote {
+    margin: 10px 0 0;
+    color: var(--t-muted);
+    font-size: 11px;
+}
+
+.ov-sentiment-wrapper { height: 210px; }
+
+.ov-doughnut-center {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+}
+
+.ov-doughnut-center strong { font-size: 30px; font-weight: 800; line-height: 1; }
+.ov-doughnut-center small { margin-top: 6px; color: var(--t-muted); font-size: 10px; letter-spacing: 1.2px; font-weight: 700; }
+
+.ov-legend {
+    display: grid;
+    gap: 8px;
+    margin-top: 16px;
+}
+
+.ov-legend span {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--t-muted);
+    font-size: 12px;
+}
+
+.ov-legend i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+.ov-legend b { margin-left: auto; color: var(--t-text); font-variant-numeric: tabular-nums; }
+
+/* Rozet / çip */
+.ov-chip {
+    display: inline-block;
+    padding: 3px 8px;
+    border-radius: 6px;
+    font-size: 12px;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.ov-chip.positive { color: var(--t-green); background: rgba(25, 195, 125, 0.12); }
+.ov-chip.negative { color: var(--t-red); background: rgba(240, 71, 79, 0.12); }
+.ov-chip.neutral { color: var(--t-muted); background: rgba(255, 255, 255, 0.05); }
+
+.ov-index-badge:empty { display: none; }
+
+.ov-badge {
+    display: inline-block;
+    margin-left: 4px;
+    padding: 1px 5px;
+    border: 1px solid var(--t-border-2);
+    border-radius: 4px;
+    color: var(--t-muted);
+    font-size: 8.5px;
+    font-weight: 800;
+    letter-spacing: 0.5px;
+    vertical-align: 1px;
+}
+
+.ov-badge-stale { color: var(--t-yellow); border-color: rgba(245, 197, 24, 0.4); }
+
+/* Yükselen / düşen listeleri */
+.ov-movers { margin-bottom: 16px; gap: 16px; }
+
+.ov-movers .mover-panel {
+    padding: 16px 18px;
+    background: linear-gradient(180deg, #151a21, #11151b);
+    border: 1px solid var(--t-border);
+    border-radius: var(--t-radius);
+}
+
+#topGainers.ov-mover-list,
+#topLosers.ov-mover-list {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 6px;
+    margin: 0;
+}
+
+.ov-mover {
+    display: grid;
+    grid-template-columns: 18px 44px minmax(0, 1fr) auto auto;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 10px;
+    border: 1px solid transparent;
+    border-radius: 9px;
+    color: inherit;
+    text-decoration: none;
+    transition: background 0.15s, border-color 0.15s;
+}
+
+.ov-mover:hover { background: rgba(255, 255, 255, 0.03); border-color: var(--t-border); }
+
+.ov-rank { color: var(--t-muted); font-size: 11px; font-weight: 800; text-align: center; }
+
+.ov-thumb {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 32px;
+    border-radius: 6px;
+    background: radial-gradient(circle at 50% 60%, rgba(245, 197, 24, 0.10), transparent 70%), #0d1015;
+    overflow: hidden;
+}
+
+.ov-thumb img { max-width: 100%; max-height: 100%; object-fit: contain; }
+
+.ov-mover-name { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+
+.ov-mover-name strong,
+.ov-asset strong {
+    font-size: 13px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.ov-mover-name small,
+.ov-asset small { color: var(--t-muted); font-size: 11px; }
+
+.ov-spark { display: block; overflow: visible; }
+
+.ov-empty {
+    margin: 0;
+    padding: 18px 6px;
+    color: var(--t-muted);
+    font-size: 12px;
+    text-align: center;
+}
+
+/* Piyasa tablosu */
+.ov-board-card { margin-bottom: 16px; }
+
+.ov-board-scroll { overflow-x: auto; margin: 0 -6px; }
+
+.ov-board {
+    width: 100%;
+    min-width: 860px;
+    border-collapse: separate;
+    border-spacing: 0;
+    font-size: 13px;
+}
+
+.ov-board th {
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--t-border);
+    color: var(--t-muted);
+    font-size: 9.5px;
+    font-weight: 800;
+    letter-spacing: 0.9px;
+    text-align: left;
+    white-space: nowrap;
+    user-select: none;
+}
+
+.ov-board th[data-sort] { cursor: pointer; }
+.ov-board th[data-sort]:hover { color: var(--t-text); }
+.ov-board th.sorted { color: var(--t-yellow); }
+.ov-board th.sorted[data-dir="desc"]::after { content: " ▼"; font-size: 8px; }
+.ov-board th.sorted[data-dir="asc"]::after { content: " ▲"; font-size: 8px; }
+
+.ov-board td {
+    padding: 9px 10px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+    vertical-align: middle;
+    white-space: nowrap;
+}
+
+.ov-board tbody tr { cursor: pointer; transition: background 0.15s; }
+.ov-board tbody tr:hover { background: rgba(245, 197, 24, 0.04); }
+.ov-board tbody tr:last-child td { border-bottom: none; }
+.ov-board .ov-row-stale { opacity: 0.6; }
+
+.ov-board .num { text-align: right; font-variant-numeric: tabular-nums; }
+.ov-board .ov-price { font-weight: 700; }
+
+.ov-asset { display: flex; align-items: center; gap: 12px; min-width: 0; max-width: 300px; }
+.ov-asset > span:last-child { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+
+.ov-range { display: flex; align-items: center; gap: 8px; font-size: 10.5px; color: var(--t-muted); font-variant-numeric: tabular-nums; }
+
+.ov-range-track {
+    position: relative;
+    flex: 1;
+    min-width: 70px;
+    height: 4px;
+    border-radius: 4px;
+    background: linear-gradient(90deg, rgba(240, 71, 79, 0.55), rgba(245, 197, 24, 0.55), rgba(25, 195, 125, 0.55));
+}
+
+.ov-range-dot {
+    position: absolute;
+    top: 50%;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: var(--t-text);
+    border: 2px solid var(--t-bg);
+    transform: translate(-50%, -50%);
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.25);
+}
+
+.ov-muted { color: var(--t-muted); }
+
+/* Alt grafikler: yan yana */
+.ov-bottom-grid {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 16px;
+    margin-top: 0;
+}
+
+.ov-bottom-grid .overview-performance-card { grid-column: auto; }
+.ov-bottom-grid .overview-doughnut-wrapper { height: 280px; }
+.ov-bottom-grid .overview-performance-wrapper { height: 280px; }
+
+/* Duyarlı düzen */
+@media (max-width: 1100px) {
+    .ov-main-grid { grid-template-columns: 1fr; }
+    .ov-bottom-grid { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 900px) {
+    .ov-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .ov-movers { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 520px) {
+    .ov-kpis { grid-template-columns: 1fr 1fr; gap: 8px; }
+    .ov-kpis .analytics-card { padding: 12px; }
+    .ov-kpis .analytics-card p { font-size: 18px; }
+    .ov-mover { grid-template-columns: 18px 40px minmax(0, 1fr) auto; }
+    .ov-mover .ov-spark { display: none; }
+    .ov-index-wrapper { height: 220px; }
+    .ov-period button { padding: 6px 9px; }
+}

@@ -1,0 +1,31 @@
+# Gizli bilgiler (Steam çerezi burada) - ASLA yükleme
+.env
+.env.*
+!.env.ornek
+
+# Yerel veritabanı ve yedekleri
+*.db
+*.db-journal
+*.sqlite
+*.bak
+
+# Yedek ve eski klasörler
+yedek*/
+_eski_backend/
+backend/
+tasarim/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+
+# Editör / işletim sistemi
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
+.DS_Store

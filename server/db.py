@@ -1,0 +1,273 @@
+"""SQLite bağlantısı, tablo oluşturma ve fiyat serisi yükleme."""
+
+from fastapi import HTTPException
+from contextlib import contextmanager
+import sqlite3
+
+import analysis
+import steam_history
+
+from . import config
+
+
+@contextmanager
+def get_connection():
+    conn = sqlite3.connect(config.DB_PATH)
+    conn.row_factory = sqlite3.Row
+
+    # SQLite foreign key kontrollerini etkinleştir.
+    conn.execute("PRAGMA foreign_keys = ON")
+
+    try:
+        yield conn
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+# --------------------------------------------------
+# VERİTABANI TABLOLARI
+# --------------------------------------------------
+
+
+def init_db():
+    with get_connection() as conn:
+
+        # --------------------------------------------------
+        # ITEMS TABLOSU
+        # --------------------------------------------------
+
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS items (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                price REAL NOT NULL,
+                change TEXT NOT NULL
+            )
+        """)
+
+        # Mevcut veritabanına katalog sütunlarını ekle.
+        # Eski kayıtlar ve fiyat geçmişi korunur.
+
+        existing_columns = {
+            row["name"]
+            for row in conn.execute(
+                "PRAGMA table_info(items)"
+            ).fetchall()
+        }
+
+        catalog_columns = {
+            "wear": "TEXT",
+            "market_hash_name": "TEXT",
+            "image_url": "TEXT",
+            "weapon": "TEXT",
+            "rarity": "TEXT"
+        }
+
+        for column_name, column_type in catalog_columns.items():
+            if column_name not in existing_columns:
+                conn.execute(
+                    f"ALTER TABLE items ADD COLUMN "
+                    f"{column_name} {column_type}"
+                )
+
+        # --------------------------------------------------
+        # PRICE HISTORY TABLOSU
+        # --------------------------------------------------
+
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS price_history (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                item_id INTEGER NOT NULL,
+                recorded_at TEXT NOT NULL,
+                price REAL NOT NULL,
+                FOREIGN KEY (item_id) REFERENCES items(id)
+            )
+        """)
+
+        # --------------------------------------------------
+        # STEAM CACHE TABLOSU
+        # --------------------------------------------------
+
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS steam_cache (
+                item_id INTEGER PRIMARY KEY,
+                fetched_at TEXT NOT NULL,
+                lowest_price TEXT,
+                median_price TEXT,
+                volume TEXT,
+                FOREIGN KEY (item_id) REFERENCES items(id)
+            )
+        """)
+
+        # --------------------------------------------------
+        # PRICE ALERT TABLOSU
+        # --------------------------------------------------
+
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS price_alerts (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                item_id INTEGER NOT NULL,
+                condition TEXT NOT NULL,
+                target_price REAL NOT NULL,
+                is_active INTEGER NOT NULL DEFAULT 1,
+                created_at TEXT NOT NULL,
+                triggered_at TEXT,
+                triggered_price REAL,
+                FOREIGN KEY (item_id) REFERENCES items(id)
+            )
+        """)
+
+        # --------------------------------------------------
+        # KALICI BİLDİRİM GEÇMİŞİ
+        # --------------------------------------------------
+
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS notification_history (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                alert_id INTEGER NOT NULL UNIQUE,
+                item_id INTEGER NOT NULL,
+                item_name TEXT NOT NULL,
+                condition TEXT NOT NULL,
+                target_price REAL NOT NULL,
+                triggered_price REAL NOT NULL,
+                triggered_at TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            )
+        """)
+
+        # --------------------------------------------------
+        # BAŞLANGIÇ SKINLERİ
+        # --------------------------------------------------
+
+        target_items = [
+            ("AK-47 | Redline", 24.50, "0.00%"),
+            ("AWP | Asiimov", 45.00, "0.00%"),
+            ("M4A4 | Howl", 1200.00, "0.00%"),
+            ("USP-S | Kill Confirmed", 49.90, "0.00%")
+        ]
+
+        for name, price, change in target_items:
+
+            existing = conn.execute(
+                "SELECT id FROM items WHERE name = ?",
+                (name,)
+            ).fetchone()
+
+            if existing is None:
+                conn.execute("""
+                    INSERT INTO items (name, price, change)
+                    VALUES (?, ?, ?)
+                """, (name, price, change))
+
+        # --------------------------------------------------
+        # ESKİ M4A4 KAYDINI DÜZELT
+        # --------------------------------------------------
+
+        old_item = conn.execute("""
+            SELECT id FROM items
+            WHERE name = 'M4A4 | Desolate Space'
+        """).fetchone()
+
+        howl_item = conn.execute("""
+            SELECT id FROM items
+            WHERE name = 'M4A4 | Howl'
+        """).fetchone()
+
+        if old_item and howl_item is None:
+            conn.execute("""
+                UPDATE items
+                SET name = 'M4A4 | Howl'
+                WHERE id = ?
+            """, (old_item["id"],))
+
+
+def ensure_history_table():
+    with get_connection() as conn:
+        steam_history.ensure_table(conn)
+
+
+def load_item_series(item_id: int):
+    """Skini ve birleşik günlük fiyat serisini döndürür; yoksa 404."""
+
+    with get_connection() as conn:
+        item = conn.execute(
+            "SELECT id, name FROM items WHERE id = ?",
+            (item_id,)
+        ).fetchone()
+
+        if item is None:
+            raise HTTPException(
+                status_code=404,
+                detail="Skin bulunamadı."
+            )
+
+        daily_rows = conn.execute("""
+            SELECT date, price, volume
+            FROM price_daily
+            WHERE item_id = ?
+            ORDER BY date
+        """, (item_id,)).fetchall()
+
+        live_rows = conn.execute("""
+            SELECT recorded_at, price
+            FROM price_history
+            WHERE item_id = ?
+            ORDER BY recorded_at ASC, id ASC
+        """, (item_id,)).fetchall()
+
+    series = analysis.build_series(
+        [(row["date"], row["price"], row["volume"]) for row in daily_rows],
+        [(row["recorded_at"], row["price"]) for row in live_rows]
+    )
+
+    return item, series
+
+
+def init_feature_tables():
+    with get_connection() as conn:
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS inventory (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                item_id INTEGER NOT NULL,
+                quantity INTEGER NOT NULL DEFAULT 1,
+                buy_price REAL NOT NULL,
+                buy_date TEXT,
+                note TEXT,
+                created_at TEXT NOT NULL,
+                FOREIGN KEY (item_id) REFERENCES items(id)
+            )
+        """)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS wear_daily (
+                base_name TEXT NOT NULL,
+                wear TEXT NOT NULL,
+                date TEXT NOT NULL,
+                price REAL NOT NULL,
+                volume INTEGER,
+                PRIMARY KEY (base_name, wear, date)
+            )
+        """)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS wear_meta (
+                base_name TEXT NOT NULL,
+                wear TEXT NOT NULL,
+                fetched_at TEXT NOT NULL,
+                status TEXT NOT NULL,
+                current_price REAL,
+                volume INTEGER,
+                has_history INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (base_name, wear)
+            )
+        """)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS fx_cache (
+                pair TEXT PRIMARY KEY,
+                rate REAL NOT NULL,
+                source TEXT,
+                fetched_at TEXT NOT NULL
+            )
+        """)
