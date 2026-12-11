@@ -443,9 +443,14 @@ async function loadItemDetails() {
         if (image) {
             const imageUrl = getSkinImage(item);
 
+            // Görsel yüklenemezse kırık resim simgesi yerine boş kutu kalsın.
+            image.onerror = () => { image.style.display = "none"; };
+
             if (imageUrl) {
                 image.src = imageUrl;
                 image.style.display = "";
+            } else {
+                image.style.display = "none";
             }
         }
 

@@ -90,3 +90,18 @@ def test_inventory_crud(client):
 
     inventory = client.get("/inventory")
     assert inventory.status_code == 200
+
+
+def test_summary_falls_back_to_database_price_without_steam_cache(client):
+    """Steam önbelleği boşken (yeni açılmış sunucu) özet $0.00 göstermemeli."""
+    created = client.post(
+        "/items", json={"name": "Summary Fallback Skin", "price": 4321.0, "change": "+0%"}
+    )
+    item_id = created.json()["id"]
+    try:
+        summary = client.get("/analytics/summary").json()
+        assert summary["average_price"] > 0
+        assert summary["most_expensive"]["name"] == "Summary Fallback Skin"
+        assert summary["most_expensive"]["price"] == 4321.0
+    finally:
+        client.delete(f"/items/{item_id}")

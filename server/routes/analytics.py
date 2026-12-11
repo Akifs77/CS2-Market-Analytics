@@ -28,22 +28,30 @@ def get_analytics_summary():
             SELECT COUNT(*) FROM items
         """).fetchone()[0]
 
+        # Steam önbelleği varsa onun fiyatı, yoksa veritabanındaki son fiyat.
+        # Sunucu yeni açıldığında (Render diski sıfırlanır) veya Steam'e
+        # ulaşılamadığında özet $0.00 göstermesin diye.
         price_records = conn.execute("""
             SELECT
                 items.name,
+                items.price AS db_price,
                 steam_cache.lowest_price
             FROM items
-            INNER JOIN steam_cache
+            LEFT JOIN steam_cache
                 ON items.id = steam_cache.item_id
-            WHERE steam_cache.lowest_price IS NOT NULL
-              AND TRIM(steam_cache.lowest_price) != ''
         """).fetchall()
 
     valid_items = []
+    steam_priced = 0
 
     for record in price_records:
 
-        price = parse_price(record["lowest_price"])
+        price = parse_price(record["lowest_price"]) if record["lowest_price"] else None
+
+        if price is not None and price > 0:
+            steam_priced += 1
+        else:
+            price = record["db_price"]
 
         if price is not None and price > 0:
 
@@ -76,7 +84,7 @@ def get_analytics_summary():
 
     return {
         "total_items": total_items,
-        "priced_items": len(valid_items),
+        "priced_items": steam_priced,
         "average_price": round(average_price, 2),
         "most_expensive": most_expensive,
         "cheapest": cheapest
