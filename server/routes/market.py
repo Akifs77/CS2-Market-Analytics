@@ -72,9 +72,15 @@ def market_all_rows(
 
 
 @router.get("/market/movers")
-def market_movers(limit: int = Query(6, ge=1, le=20), min_volume: int = Query(20, ge=0)):
+def market_movers(
+    limit: int = Query(6, ge=1, le=20),
+    min_volume: int = Query(20, ge=0),
+    min_price: float | None = Query(None, ge=0),
+    max_price: float | None = Query(None, ge=0),
+):
     _ensure()
-    return market_all.movers(limit=limit, min_volume=min_volume)
+    return market_all.movers(limit=limit, min_volume=min_volume,
+                             list_min=min_price, list_max=max_price)
 
 
 @router.get("/market/weekly")

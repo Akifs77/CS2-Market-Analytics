@@ -57,3 +57,25 @@ def test_market_endpoints_empty(client):
     assert client.get("/market/search", params={"q": "ak"}).json()["results"] == []
     assert client.get("/market/movers").json()["total"] == 0
     assert client.get("/market/skin", params={"name": "Yok | Yok (Field-Tested)"}).status_code == 404
+
+
+def test_movers_price_range(monkeypatch):
+    from server import market_all
+
+    def row(name, price, change):
+        return {"market_hash_name": name, "base_name": name, "wear": "Factory New", "wear_short": "FN",
+                "variant": "normal", "image": None, "price": price, "change_7d": change, "change_30d": 0,
+                "volume_30d": 100, "volume_7d": 20, "rarity_color": None, "tracked_id": None,
+                "signal": {"key": "neutral"}}
+
+    rows = [row("Ucuz", 0.6, 110), row("Orta", 25, 40), row("Pahalı", 900, -20)]
+    monkeypatch.setattr(market_all, "_load_index", lambda: None)
+    monkeypatch.setitem(market_all._state, "rows", rows)
+
+    everything = market_all.movers(limit=5)
+    assert everything["gainers"][0]["market_hash_name"] == "Ucuz"
+
+    ranged = market_all.movers(limit=5, list_min=10, list_max=100)
+    names = {r["market_hash_name"] for r in ranged["gainers"] + ranged["losers"] + ranged["most_traded"]}
+    assert names == {"Orta"}
+    assert ranged["total"] == 3          # genel sayılar değişmez

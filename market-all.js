@@ -1019,7 +1019,11 @@
         const panel = $("marketPulse");
         if (!panel) return;
         try {
-            const data = await getJSON("/market/movers?limit=5");
+            const range = getPulseRange();
+            const qs = new URLSearchParams({ limit: "5" });
+            if (range.min != null) qs.set("min_price", String(range.min));
+            if (range.max != null) qs.set("max_price", String(range.max));
+            const data = await getJSON("/market/movers?" + qs.toString());
             if (!data.total) scheduleRetry();
             $("mpTotal").textContent = data.total ? num(data.total) : "…";
             $("mpTotalSub").textContent = `${num(data.skins)} ${T("farklı skin")} · ${T("güncellendi")} ${ago(data.fetched_at)}`;
@@ -1034,6 +1038,7 @@
             $("mpMedian").innerHTML = `<span class="${pctClass(data.median_change_7d)}">${pct(data.median_change_7d, 2)}</span>`;
             $("mpCheap").textContent = num(data.signals.cheap || 0);
             $("mpCheapSub").textContent = `${num(data.signals.expensive || 0)} ${T("pahalı görünen")}`;
+            fillPulseRange();
             $("mpGainers").innerHTML = moverList(data.gainers);
             $("mpLosers").innerHTML = moverList(data.losers);
             $("mpTraded").innerHTML = moverList(data.most_traded, "volume");
@@ -1043,9 +1048,73 @@
         }
     }
 
+    // Yükselen / düşen listeleri için fiyat aralığı (USD olarak saklanır,
+    // TL modundaysa kutular TL gösterir).
+    const PULSE_RANGE_KEY = "cs2PulseRange";
+
+    function fxRate() {
+        const c = window.cs2Currency;
+        return c && typeof c.active === "function" && c.active() ? Number(c.rate) : 1;
+    }
+
+    function getPulseRange() {
+        try {
+            const r = JSON.parse(localStorage.getItem(PULSE_RANGE_KEY) || "{}");
+            const clean = v => (v === null || v === undefined || v === "" || !(Number(v) >= 0) ? null : Number(v));
+            return { min: clean(r.min), max: clean(r.max) };
+        } catch {
+            return { min: null, max: null };
+        }
+    }
+
+    function fillPulseRange() {
+        const range = getPulseRange();
+        const rate = fxRate();
+        const show = v => (v == null ? "" : String(+(v * rate).toFixed(2)));
+        const minInput = $("mpMin");
+        const maxInput = $("mpMax");
+        if (!minInput || !maxInput) return;
+        if (document.activeElement !== minInput) minInput.value = show(range.min);
+        if (document.activeElement !== maxInput) maxInput.value = show(range.max);
+        document.querySelectorAll("#mpRange .mp-cur").forEach(el => { el.textContent = rate !== 1 ? "₺" : "$"; });
+        const clear = $("mpRangeClear");
+        if (clear) clear.hidden = range.min == null && range.max == null;
+    }
+
+    function setupPulseRange() {
+        const minInput = $("mpMin");
+        const maxInput = $("mpMax");
+        if (!minInput || !maxInput) return;
+        let timer = null;
+        const read = input => {
+            const v = Number(String(input.value).replace(",", "."));
+            return input.value === "" || !(v >= 0) ? null : v / fxRate();
+        };
+        const apply = () => {
+            let min = read(minInput);
+            let max = read(maxInput);
+            if (min != null && max != null && min > max) [min, max] = [max, min];
+            try { localStorage.setItem(PULSE_RANGE_KEY, JSON.stringify({ min, max })); } catch (e) { /* boş */ }
+            const clear = $("mpRangeClear");
+            if (clear) clear.hidden = min == null && max == null;
+            loadPulse();
+        };
+        [minInput, maxInput].forEach(input => {
+            input.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(apply, 500); });
+            input.addEventListener("keydown", e => { if (e.key === "Enter") { clearTimeout(timer); apply(); } });
+        });
+        $("mpRangeClear")?.addEventListener("click", () => {
+            minInput.value = "";
+            maxInput.value = "";
+            apply();
+        });
+        fillPulseRange();
+    }
+
     function setupPulse() {
         const panel = $("marketPulse");
         if (!panel) return;
+        setupPulseRange();
         panel.addEventListener("click", event => {
             const li = event.target.closest("li[data-name]");
             if (li) openSkin(li.dataset.name);

@@ -206,6 +206,13 @@
                             <small class="ov-sub" id="mpCheapSub">&nbsp;</small>
                         </div>
                     </div>
+                    <div class="mp-range" id="mpRange">
+                        <span class="mp-range-label">Fiyat aralığı</span>
+                        <label class="mp-range-field"><span class="mp-cur">$</span><input type="number" id="mpMin" min="0" step="any" inputmode="decimal" placeholder="min" aria-label="En düşük fiyat"></label>
+                        <span class="mp-range-dash">–</span>
+                        <label class="mp-range-field"><span class="mp-cur">$</span><input type="number" id="mpMax" min="0" step="any" inputmode="decimal" placeholder="max" aria-label="En yüksek fiyat"></label>
+                        <button type="button" class="mp-range-clear" id="mpRangeClear" hidden>Temizle</button>
+                    </div>
                     <div class="mp-lists">
                         <div class="mp-list"><h4>▲ En çok yükselen · 7G</h4><ul id="mpGainers"><li class="ma-muted">Yükleniyor...</li></ul></div>
                         <div class="mp-list"><h4>▼ En çok düşen · 7G</h4><ul id="mpLosers"><li class="ma-muted">Yükleniyor...</li></ul></div>

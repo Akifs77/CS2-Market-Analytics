@@ -953,14 +953,28 @@ def list_rows(q: str = "", wear: str | None = None, variant: str | None = None,
     }
 
 
-def movers(limit: int = 6, min_volume: int = 20, min_price: float = 0.5):
-    """Tüm piyasa özeti: kaç skin, yükselen/düşen, en çok kazanan/kaybeden."""
+def movers(limit: int = 6, min_volume: int = 20, min_price: float = 0.5,
+           list_min: float | None = None, list_max: float | None = None):
+    """Tüm piyasa özeti: kaç skin, yükselen/düşen, en çok kazanan/kaybeden.
+    list_min / list_max: kullanıcının seçtiği fiyat aralığı; sadece listeleri
+    (yükselen, düşen, en çok işlem gören) daraltır, genel sayılar değişmez."""
     _load_index()
     rows = _state["rows"] or []
     liquid = [r for r in rows if r["volume_30d"] >= min_volume and (r["price"] or 0) >= min_price
               and r["change_7d"] is not None]
     # Yükselen/düşen listeleri için haftalık satışı az olanlar elenir (2-3 satışla %+500 gibi saçma değerler).
     movable = [r for r in liquid if r["volume_7d"] >= 5 and abs(r["change_7d"]) <= 300]
+
+    def in_range(r):
+        price = r["price"] or 0
+        if list_min is not None and price < list_min:
+            return False
+        if list_max is not None and price > list_max:
+            return False
+        return True
+
+    listed = [r for r in movable if in_range(r)]
+    traded = [r for r in rows if in_range(r)]
     up = sum(1 for r in liquid if r["change_7d"] >= 1)
     down = sum(1 for r in liquid if r["change_7d"] <= -1)
 
@@ -987,9 +1001,10 @@ def movers(limit: int = 6, min_volume: int = 20, min_price: float = 0.5):
         "flat": len(liquid) - up - down,
         "median_change_7d": median_change,
         "signals": signals,
-        "gainers": [slim(r) for r in sorted(movable, key=lambda r: r["change_7d"], reverse=True)[:limit]],
-        "losers": [slim(r) for r in sorted(movable, key=lambda r: r["change_7d"])[:limit]],
-        "most_traded": [slim(r) for r in sorted(rows, key=lambda r: r["volume_30d"], reverse=True)[:limit]],
+        "gainers": [slim(r) for r in sorted(listed, key=lambda r: r["change_7d"], reverse=True)[:limit]],
+        "losers": [slim(r) for r in sorted(listed, key=lambda r: r["change_7d"])[:limit]],
+        "most_traded": [slim(r) for r in sorted(traded, key=lambda r: r["volume_30d"], reverse=True)[:limit]],
+        "price_range": {"min": list_min, "max": list_max},
         "fetched_at": fetched_at,
         "source": "skinport",
     }

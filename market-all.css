@@ -457,3 +457,17 @@ html[data-theme="light"] .ma-modal { background: rgba(20, 24, 32, 0.45); }
 
 .ma-table .ma-btn-sm { background: transparent !important; color: var(--t-yellow) !important; border: 1px solid var(--t-border-2) !important; padding: 5px 10px !important; }
 .ma-table tr:hover .ma-btn-sm { border-color: var(--t-yellow) !important; }
+
+/* Yükselen / düşen listeleri: fiyat aralığı */
+.mp-range { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 4px 0 10px; font-size: 12px; color: var(--t-muted); }
+.mp-range-label { text-transform: uppercase; letter-spacing: 0.06em; font-weight: 700; font-size: 11px; }
+.mp-range-field { display: inline-flex; align-items: center; gap: 4px; background: var(--t-panel-2); border: 1px solid var(--t-border); border-radius: 8px; padding: 0 8px; }
+.mp-range-field:focus-within { border-color: var(--t-yellow); }
+.mp-range-field input { width: 76px; background: transparent; border: 0; outline: 0; color: var(--t-text); font: inherit; font-size: 13px; padding: 6px 0; -moz-appearance: textfield; }
+.mp-range-field input::-webkit-outer-spin-button, .mp-range-field input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.mp-cur { color: var(--t-muted); font-weight: 700; }
+.mp-range-clear { background: transparent; border: 0; color: var(--t-yellow); cursor: pointer; font: inherit; font-size: 12px; padding: 4px; }
+.mp-range-clear:hover { text-decoration: underline; }
+#mpRange .mp-range-clear { background: transparent !important; color: var(--t-yellow) !important; border: 0 !important; box-shadow: none !important; width: auto; min-height: 0; text-transform: none; }
+/* uzun skin adları üçüncü listeyi sağ kenara taşırmasın */
+.mp-lists > .mp-list { min-width: 0; }

@@ -1125,6 +1125,8 @@ window.I18N_PAIRS = [
     ["Skinport hata verdi (HTTP {n}), birkaç dakika sonra tekrar denenecek.", "Skinport returned an error (HTTP {n}), will retry in a few minutes."],
     ["Skinport verisi alınamadı, birkaç dakika sonra tekrar denenecek.", "Skinport data could not be loaded, will retry in a few minutes."],
     ["Skinport istek limiti doldu, birkaç dakika sonra tekrar denenecek.", "Skinport rate limit reached, will retry in a few minutes."],
+    ["En düşük fiyat", "Minimum price"],
+    ["En yüksek fiyat", "Maximum price"],
 ];
 
 /* Çevrilmeyen, olduğu gibi kalan adlar (yalnızca eksik çeviri taraması için). */
