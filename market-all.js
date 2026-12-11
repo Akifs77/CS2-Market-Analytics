@@ -755,6 +755,14 @@
             const data = await getJSON(`/market/skin?name=${encodeURIComponent(name)}`);
             if (modalName !== name) return;
             renderSkin(data);
+            // kolaylik.js: son bakılanlar + favori yıldızı için haber ver
+            try {
+                const mk = data.market || {}, inf = data.info || {};
+                document.dispatchEvent(new CustomEvent("cs2:skin-rendered", { detail: {
+                    name: data.market_hash_name || name, image: mk.image || inf.image || "",
+                    price: mk.price, change: mk.change_7d, color: mk.rarity_color || inf.rarity_color || ""
+                } }));
+            } catch (e) { /* olay gönderilemezse sorun değil */ }
             loadDeep(name, false);
         } catch (error) {
             body.innerHTML = `<div class="ma-empty">${esc(error.status === 404 && String(error.message).includes("Skin") ? T("Skin bulunamadı.") : backendHint(error))}</div>`;

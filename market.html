@@ -12,6 +12,7 @@
     <link rel="stylesheet" href="ai.css">
     <link rel="stylesheet" href="layout.css">
     <link rel="stylesheet" href="market-all.css">
+    <link rel="stylesheet" href="kolaylik.css">
     <script src="i18n-dict.js"></script>
     <script src="i18n.js"></script>
     <script>
@@ -47,6 +48,56 @@
 
         <!-- OVERVIEW -->
         <div class="tab-content active" id="tab-overview">
+          <div class="ov-layout">
+
+            <!-- SOL PANEL: kişisel hızlı erişim (kolaylik.js doldurur) -->
+            <aside class="ov-side ov-side-left" aria-label="Hızlı erişim">
+
+                <div class="kl-card kl-tips" id="klTips" hidden>
+                    <div class="kl-card-head">
+                        <h3><span class="kl-ic" aria-hidden="true">💡</span> İpuçları</h3>
+                        <button type="button" class="kl-x" id="klTipsClose" title="Kapat">×</button>
+                    </div>
+                    <ul class="kl-tip-list">
+                        <li><kbd>/</kbd> ile her yerden skin ara</li>
+                        <li><kbd>1</kbd>–<kbd>8</kbd> ile sekmeler arasında geç</li>
+                        <li>Kartlardaki ☆ ile favorilere ekle, burada takip et</li>
+                        <li><kbd>?</kbd> tüm kısayolları gösterir</li>
+                    </ul>
+                    <button type="button" class="kl-btn kl-btn-wide" id="klTipsOk">Anladım</button>
+                </div>
+
+                <div class="kl-card">
+                    <div class="kl-card-head">
+                        <h3>★ Favorilerim</h3>
+                        <span class="kl-count" id="klFavCount"></span>
+                    </div>
+                    <ul class="kl-list" id="klFavList"><li class="kl-empty">Yükleniyor...</li></ul>
+                </div>
+
+                <div class="kl-card">
+                    <div class="kl-card-head">
+                        <h3><span class="kl-ic" aria-hidden="true">🕘</span> Son baktıkların</h3>
+                        <button type="button" class="kl-link" id="klRecentClear">Temizle</button>
+                    </div>
+                    <ul class="kl-list" id="klRecentList"><li class="kl-empty">Henüz bir skine bakmadın.</li></ul>
+                </div>
+
+                <div class="kl-card">
+                    <div class="kl-card-head"><h3><span class="kl-ic" aria-hidden="true">⚡</span> Hızlı işlemler</h3></div>
+                    <div class="kl-actions">
+                        <button type="button" class="kl-act" data-kl-action="search"><span>⌕</span>Skin ara</button>
+                        <button type="button" class="kl-act" data-kl-action="alert"><span>🔔</span>Alarm kur</button>
+                        <button type="button" class="kl-act" data-kl-action="inventory"><span>🎒</span>Envantere ekle</button>
+                        <button type="button" class="kl-act" data-kl-action="compare"><span>⇄</span>Karşılaştır</button>
+                        <button type="button" class="kl-act" data-kl-action="csv"><span>⬇</span>Tabloyu indir (CSV)</button>
+                        <button type="button" class="kl-act" data-kl-action="share"><span>🔗</span>Linki kopyala</button>
+                    </div>
+                </div>
+
+            </aside>
+
+            <div class="ov-center">
 
             <!-- HAFTANIN SKİNLERİ (market-all.js) -->
             <section class="terminal-panel ws-panel" id="weeklySkins">
@@ -116,31 +167,6 @@
 
                 </div>
 
-                <!-- İKİNCİL ÖZET: ince şerit -->
-                <div class="ov-kpis-secondary">
-                    <div class="analytics-card">
-                        <span class="metric-label">AVERAGE PRICE</span>
-                        <p id="averagePrice">--</p>
-                        <small class="ov-sub" id="ovMedianSub">&nbsp;</small>
-                    </div>
-
-                    <div class="analytics-card">
-                        <span class="metric-label">HIGHEST VALUE</span>
-                        <p id="mostExpensive" class="ov-kpi-name">--</p>
-                    </div>
-
-                    <div class="analytics-card">
-                        <span class="metric-label">LOWEST VALUE</span>
-                        <p id="cheapest" class="ov-kpi-name">--</p>
-                    </div>
-
-                    <div class="analytics-card">
-                        <span class="metric-label">SALES VOLUME · <span class="ov-period-label">30D</span></span>
-                        <p id="ovVolume">--</p>
-                        <small class="ov-sub" id="ovVolatilitySub">&nbsp;</small>
-                    </div>
-                </div>
-
                 <!-- TÜM PİYASA (market-all.js) -->
                 <div class="mp-panel" id="marketPulse">
                     <div class="overview-chart-heading">
@@ -181,7 +207,7 @@
                 </div>
 
                 <!-- ENDEKS + DUYARLILIK -->
-                <div class="ov-main-grid">
+                <div class="ov-main-grid ov-main-single">
                     <div class="overview-chart-card ov-index-card">
                         <div class="overview-chart-heading">
                             <div>
@@ -196,20 +222,6 @@
                         <p class="ov-footnote" id="ovIndexNote">Each skin starts the period at 100; the line is their geometric average.</p>
                     </div>
 
-                    <div class="overview-chart-card">
-                        <div class="overview-chart-heading">
-                            <div>
-                                <span class="eyebrow">MARKET SENTIMENT</span>
-                                <h3>Rising vs Falling</h3>
-                            </div>
-                            <span class="chart-type-label"><span class="ov-period-label">30D</span></span>
-                        </div>
-                        <div class="overview-doughnut-wrapper ov-sentiment-wrapper">
-                            <canvas id="marketSentimentChart"></canvas>
-                            <div class="ov-doughnut-center" id="ovSentimentCenter"></div>
-                        </div>
-                        <div class="ov-legend" id="ovSentimentLegend"></div>
-                    </div>
                 </div>
 
                 <!-- EN ÇOK YÜKSELEN / DÜŞEN -->
@@ -293,6 +305,96 @@
                 </div>
 
             </section>
+            </div>
+
+            <!-- SAĞ PANEL: hızlı piyasa bilgisi -->
+            <aside class="ov-side ov-side-right" aria-label="Hızlı bilgi">
+
+                <div class="kl-card">
+                    <div class="kl-card-head">
+                        <h3><span class="kl-ic" aria-hidden="true">📊</span> Hızlı bilgi</h3>
+                        <span class="kl-count"><span class="ov-period-label">30D</span></span>
+                    </div>
+                    <div class="kl-quick">
+                        <div class="kl-qi"><span class="metric-label">AVERAGE PRICE</span>
+                        <p id="averagePrice">--</p>
+                        <small class="ov-sub" id="ovMedianSub">&nbsp;</small>
+                        </div>
+                        <div class="kl-qi"><span class="metric-label">HIGHEST VALUE</span>
+                        <p id="mostExpensive" class="ov-kpi-name">--</p>
+                        </div>
+                        <div class="kl-qi"><span class="metric-label">LOWEST VALUE</span>
+                        <p id="cheapest" class="ov-kpi-name">--</p>
+                        </div>
+                        <div class="kl-qi"><span class="metric-label">SALES VOLUME · <span class="ov-period-label">30D</span></span>
+                        <p id="ovVolume">--</p>
+                        <small class="ov-sub" id="ovVolatilitySub">&nbsp;</small>
+                        </div>
+                    </div>
+                </div>
+
+                    <div class="overview-chart-card kl-card kl-sentiment">
+                        <div class="overview-chart-heading">
+                            <div>
+                                <span class="eyebrow">MARKET SENTIMENT</span>
+                                <h3>Rising vs Falling</h3>
+                            </div>
+                            <span class="chart-type-label"><span class="ov-period-label">30D</span></span>
+                        </div>
+                        <div class="overview-doughnut-wrapper ov-sentiment-wrapper">
+                            <canvas id="marketSentimentChart"></canvas>
+                            <div class="ov-doughnut-center" id="ovSentimentCenter"></div>
+                        </div>
+                        <div class="ov-legend" id="ovSentimentLegend"></div>
+                    </div>
+
+                <div class="kl-card">
+                    <div class="kl-card-head">
+                        <h3><span class="kl-ic" aria-hidden="true">🔔</span> Alarmlarım</h3>
+                        <button type="button" class="kl-link" data-kl-goto="alerts">Tümü →</button>
+                    </div>
+                    <ul class="kl-list" id="klAlertList"><li class="kl-empty">Yükleniyor...</li></ul>
+                    <form class="kl-qalert" id="klQuickAlert" autocomplete="off">
+                        <span class="kl-mini-title">Hızlı alarm</span>
+                        <select id="klQaItem" aria-label="Skin"></select>
+                        <div class="kl-qa-row">
+                            <select id="klQaCond" aria-label="Koşul">
+                                <option value="below">Altına düşünce</option>
+                                <option value="above">Üstüne çıkınca</option>
+                            </select>
+                            <input id="klQaPrice" type="number" step="0.01" min="0.01" placeholder="Hedef $" aria-label="Hedef fiyat">
+                        </div>
+                        <div class="kl-qa-chips" id="klQaChips">
+                            <button type="button" data-pct="-10">-10%</button>
+                            <button type="button" data-pct="-5">-5%</button>
+                            <button type="button" data-pct="5">+5%</button>
+                            <button type="button" data-pct="10">+10%</button>
+                        </div>
+                        <button type="submit" class="kl-btn kl-btn-wide">Alarm kur</button>
+                        <p class="kl-msg" id="klQaMsg"></p>
+                    </form>
+                </div>
+
+                <div class="kl-card">
+                    <div class="kl-card-head"><h3><span class="kl-ic" aria-hidden="true">📅</span> Piyasa takvimi</h3></div>
+                    <ul class="kl-list kl-events" id="klEvents"><li class="kl-empty">Yükleniyor...</li></ul>
+                </div>
+
+                <div class="kl-card kl-keys-card">
+                    <div class="kl-card-head">
+                        <h3><span class="kl-ic" aria-hidden="true">⌨</span> Kısayollar</h3>
+                        <button type="button" class="kl-link" data-kl-action="help">Tümü</button>
+                    </div>
+                    <ul class="kl-keys">
+                        <li><kbd>/</kbd><span>Skin ara</span></li>
+                        <li><kbd>1</kbd>–<kbd>8</kbd><span>Sekme değiştir</span></li>
+                        <li><kbd>T</kbd><span>Tema değiştir</span></li>
+                        <li><kbd>?</kbd><span>Kısayol listesi</span></li>
+                    </ul>
+                </div>
+
+            </aside>
+          </div>
         </div>
 
         <!-- MARKET -->
@@ -1188,6 +1290,7 @@
     <script src="index-extras.js"></script>
     <script src="ai.js"></script>
     <script src="market-all.js"></script>
+    <script src="kolaylik.js"></script>
 
 </body>
 </html>
