@@ -786,6 +786,97 @@ def accuracy(series: list[dict], horizon: int) -> dict:
     }
 
 
+def backtest_report(named_series: list[tuple[int, str, list[dict]]], horizon: int) -> dict:
+    """Tüm skinlerin geri testini tek raporda toplar.
+
+    named_series: [(item_id, ad, seri), ...]. Her skin için en iyi model,
+    hatası ve naive'e göre iyileşme; altta da modellerin kaç skinde
+    kazandığı ve ortalama hataları.
+    """
+
+    items = []
+    model_stats = {m: {"wins": 0, "mape": [], "directional": []} for m in MODEL_NAMES}
+
+    for item_id, name, series in named_series:
+        bt = backtest(series, horizon)
+        if not bt["success"]:
+            items.append({
+                "item_id": item_id,
+                "name": name,
+                "success": False,
+                "data_points": bt["data_points"],
+                "required_points": bt["required_points"],
+            })
+            continue
+
+        best = bt["best_model"]
+        best_row = bt["models"][best]
+        naive_row = bt["models"]["naive"]
+        improvement = None
+        if naive_row["mae"]:
+            improvement = _round((naive_row["mae"] - best_row["mae"]) / naive_row["mae"] * 100, 1)
+
+        items.append({
+            "item_id": item_id,
+            "name": name,
+            "success": True,
+            "data_points": bt["data_points"],
+            "test_points": bt["test_points"],
+            "test_start": bt["test_start"],
+            "test_end": bt["test_end"],
+            "best_model": best,
+            "best_model_name": best_row["name"],
+            "mae": best_row["mae"],
+            "mape_percent": best_row["mape_percent"],
+            "rmse": best_row["rmse"],
+            "directional_accuracy_percent": best_row["directional_accuracy_percent"],
+            "naive_mae": naive_row["mae"],
+            "naive_mape_percent": naive_row["mape_percent"],
+            "improvement_vs_naive_percent": improvement,
+            "beats_naive": bt["beats_naive"],
+            "models": bt["models"],
+        })
+
+        model_stats[best]["wins"] += 1
+        for model, row in bt["models"].items():
+            if row["mape_percent"] is not None:
+                model_stats[model]["mape"].append(row["mape_percent"])
+            if row["directional_accuracy_percent"] is not None:
+                model_stats[model]["directional"].append(row["directional_accuracy_percent"])
+
+    evaluated = [row for row in items if row["success"]]
+    beats = sum(1 for row in evaluated if row["beats_naive"])
+    mapes = sorted(row["mape_percent"] for row in evaluated if row["mape_percent"] is not None)
+
+    models = {}
+    for model, st in model_stats.items():
+        models[model] = {
+            "name": MODEL_NAMES[model],
+            "wins": st["wins"],
+            "avg_mape_percent": _round(_mean(st["mape"])) if st["mape"] else None,
+            "avg_directional_accuracy_percent": _round(_mean(st["directional"])) if st["directional"] else None,
+        }
+
+    # En iyi modeller önce, hatası düşük olan üstte; yetersiz verililer sonda.
+    items.sort(key=lambda row: (not row["success"],
+                                row.get("mape_percent") if row.get("mape_percent") is not None else 1e9,
+                                row["name"]))
+
+    return {
+        "horizon": horizon,
+        "items": items,
+        "summary": {
+            "total": len(items),
+            "evaluated": len(evaluated),
+            "skipped": len(items) - len(evaluated),
+            "beats_naive": beats,
+            "beats_naive_percent": _round(beats / len(evaluated) * 100, 1) if evaluated else None,
+            "median_mape_percent": _round(_quantile(mapes, 0.5)) if mapes else None,
+            "models": models,
+        },
+    }
+
+
 # --------------------------------------------------
 # AL / SAT SİNYALİ ÖZETİ (yatırım tavsiyesi değildir)
 # --------------------------------------------------

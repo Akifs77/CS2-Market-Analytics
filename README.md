@@ -12,6 +12,7 @@ A full-stack web app that tracks Counter-Strike 2 skin prices from the Steam Com
 - **Long price history:** imports each skin's full daily median sale price and volume from Steam's price history and merges it with the prices the app collects itself.
 - **Analysis:** returns, volatility, max drawdown, RSI, moving averages, 1-year range and liquidity for every skin.
 - **Forecasting with a backtest:** five models (naive, drift, 30-day moving average, Holt exponential smoothing, 60-day linear regression) are compared on a walk-forward backtest. The model with the lowest error is used for the forecast, with an empirical 90% interval built from its own past errors.
+- **Backtest report:** the Forecast tab has a report that backtests every tracked skin at once (1, 7, 14 or 30 days ahead): which model wins on each skin, its error (MAPE) next to the naive baseline, directional accuracy, how many skins beat "price stays the same", and a CSV download.
 - **Buy/sell signal:** combines RSI, distance to the 90-day average, 1-year range, trend and the forecast into a simple "looks cheap / neutral / looks expensive" score.
 - **Wear comparison:** compares Factory New, Minimal Wear, Field-Tested, Well-Worn and Battle-Scarred prices of the same skin.
 - **Inventory:** tracks the skins you own with buy price, profit/loss and the net amount after the Steam fee.
@@ -78,6 +79,7 @@ seed/seed.db.gz          database seed for the server (built by tools/make_seed.
 Dockerfile, render.yaml  one-container deploy (Render Blueprint)
 extras.js, *-extras.js   currency, theme, notifications, signals, wear comparison, events
 ai.js, ai.css            CS2 AI chat panel
+raporlar.js, .css        reports: backtest report (Forecast tab)
 market-all.js/.css       smart search, All Skins table, skin analysis window, market pulse
 style.css, theme.css, extras.css
 ```
@@ -178,6 +180,7 @@ The tests use a temporary database and block all network calls, so they never to
 | GET | `/items/{id}/analytics` | metrics and indicators |
 | GET | `/items/{id}/prediction` | forecast with a 90% interval |
 | GET | `/items/{id}/prediction/models` | backtest results of all models |
+| GET | `/backtest/report?horizon=7` | backtest report for all tracked skins |
 | GET | `/items/{id}/signal` | buy/sell signal |
 | GET | `/items/{id}/wear-compare` | prices by wear |
 | GET | `/analytics/overview` | market overview |

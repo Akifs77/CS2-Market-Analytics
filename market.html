@@ -21,6 +21,7 @@
     <link rel="stylesheet" href="market-all.css">
     <link rel="stylesheet" href="kolaylik.css">
     <link rel="stylesheet" href="yayin.css">
+    <link rel="stylesheet" href="raporlar.css">
     <script src="i18n-dict.js"></script>
     <script src="i18n.js"></script>
     <script>
@@ -927,6 +928,65 @@
 
                 </section>
 
+                <section class="section-card terminal-panel rp-panel" id="backtestReport">
+
+                    <div class="terminal-section-heading">
+                        <div>
+                            <span class="eyebrow">GERİ TEST RAPORU</span>
+                            <h2>Modeller ne kadar isabetli?</h2>
+                        </div>
+                        <div class="rp-controls">
+                            <select id="rpHorizon" aria-label="Tahmin ufku">
+                                <option value="1">1 gün sonrası</option>
+                                <option value="7" selected>7 gün sonrası</option>
+                                <option value="14">14 gün sonrası</option>
+                                <option value="30">30 gün sonrası</option>
+                            </select>
+                            <button type="button" id="rpRefresh" class="rp-btn">Yenile</button>
+                            <button type="button" id="rpCsv" class="rp-btn">CSV indir</button>
+                        </div>
+                    </div>
+
+                    <p class="section-description">
+                        Takip edilen her skin için beş model, geçmişte her gün yalnızca o güne kadarki veriyi görerek tahmin yaptı. Tablo, her skinde kazanan modeli ve "fiyat aynı kalır" (naive) tahminine göre ne kadar iyi olduğunu gösterir.
+                    </p>
+
+                    <p id="rpMessage" class="rp-message"></p>
+
+                    <div class="rp-kpis">
+                        <div class="rp-kpi"><span>Değerlendirilen skin</span><strong id="rpEvaluated">--</strong><small id="rpSkipped">&nbsp;</small></div>
+                        <div class="rp-kpi"><span>Naive'i geçen</span><strong id="rpBeats">--</strong><small id="rpBeatsSub">&nbsp;</small></div>
+                        <div class="rp-kpi"><span>Medyan hata (MAPE)</span><strong id="rpMedianMape">--</strong><small>Kazanan modelin ortalama % hatası</small></div>
+                        <div class="rp-kpi"><span>En çok kazanan model</span><strong id="rpTopModel">--</strong><small id="rpTopModelSub">&nbsp;</small></div>
+                    </div>
+
+                    <h3 class="rp-subtitle">Model karşılaştırması</h3>
+                    <div class="rp-models" id="rpModels"></div>
+
+                    <h3 class="rp-subtitle">Skin bazında sonuçlar</h3>
+                    <div class="ma-table-wrap">
+                        <table class="ma-table rp-table">
+                            <thead>
+                                <tr>
+                                    <th>Skin</th>
+                                    <th>Kazanan model</th>
+                                    <th class="ma-num">MAPE</th>
+                                    <th class="ma-num">Naive MAPE</th>
+                                    <th class="ma-num">Naive'e göre</th>
+                                    <th class="ma-num">Yön isabeti</th>
+                                    <th class="ma-num">Test günü</th>
+                                </tr>
+                            </thead>
+                            <tbody id="rpRows">
+                                <tr><td colspan="7" class="rp-empty">Rapor yükleniyor...</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <p class="rp-note">MAPE: tahminin gerçek fiyattan ortalama yüzde sapması (düşük = iyi). Yön isabeti: fiyatın yükselip düşeceğini doğru bilme oranı (%50 yazı tura demektir). Geçmiş isabet geleceği garanti etmez.</p>
+
+                </section>
+
             </div>
         </div>
 
@@ -1301,6 +1361,7 @@
     <script src="market-all.js"></script>
     <script src="kolaylik.js"></script>
     <script src="yayin.js"></script>
+    <script src="raporlar.js"></script>
 
 </body>
 </html>

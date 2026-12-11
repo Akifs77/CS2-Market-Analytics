@@ -105,3 +105,12 @@ def test_summary_falls_back_to_database_price_without_steam_cache(client):
         assert summary["most_expensive"]["price"] == 4321.0
     finally:
         client.delete(f"/items/{item_id}")
+
+
+def test_backtest_report_endpoint(client):
+    response = client.get("/backtest/report?horizon=7&refresh=true")
+    assert response.status_code == 200
+    data = response.json()
+    assert data["horizon"] == 7
+    assert "summary" in data and "items" in data
+    assert client.get("/backtest/report?horizon=99").status_code == 400

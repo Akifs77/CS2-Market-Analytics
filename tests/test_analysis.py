@@ -83,3 +83,26 @@ def test_signal_score_is_within_range():
     result = analysis.signal(make_series(400, daily_growth=-0.001))
     assert result["score"] is not None
     assert -4 <= result["score"] <= 4
+
+
+def test_backtest_report_summarizes_models_and_skips_short_series():
+    trending = make_series(260, daily_growth=0.01)
+    flat = make_series(260)
+    short = make_series(10)
+
+    report = analysis.backtest_report(
+        [(1, "Trending", trending), (2, "Flat", flat), (3, "Short", short)], horizon=7
+    )
+
+    summary = report["summary"]
+    assert summary["total"] == 3
+    assert summary["evaluated"] == 2
+    assert summary["skipped"] == 1
+    assert sum(m["wins"] for m in summary["models"].values()) == 2
+
+    by_name = {row["name"]: row for row in report["items"]}
+    assert by_name["Trending"]["beats_naive"] is True
+    assert by_name["Trending"]["improvement_vs_naive_percent"] > 0
+    assert by_name["Short"]["success"] is False
+    # Yetersiz verili skinler listenin sonunda
+    assert report["items"][-1]["name"] == "Short"

@@ -1,5 +1,8 @@
 """Tahmin, geri test, Steam geçmişi aktarımı ve al/sat sinyali uç noktaları."""
 
+import time
+from datetime import datetime, timezone
+
 from fastapi import APIRouter, HTTPException
 
 import analysis
@@ -92,6 +95,40 @@ def compare_prediction_models(item_id: int, days: int = 365, horizon: int = 7):
         "item_name": item["name"],
         **public
     }
+
+
+# Rapor tüm skinlerin geri testini çalıştırır; sık istenirse diye kısa önbellek.
+_REPORT_CACHE: dict[int, tuple[float, dict]] = {}
+_REPORT_TTL_SECONDS = 15 * 60
+
+
+@router.get("/backtest/report")
+def backtest_report(horizon: int = 7, refresh: bool = False):
+    """Takip edilen tüm skinler için geri test raporu."""
+
+    if horizon < 1 or horizon > 30:
+        raise HTTPException(
+            status_code=400,
+            detail="Ufuk 1-30 gün arasında olmalı."
+        )
+
+    now = time.time()
+    cached = _REPORT_CACHE.get(horizon)
+    if cached and not refresh and now - cached[0] < _REPORT_TTL_SECONDS:
+        return cached[1]
+
+    with get_connection() as conn:
+        ids = [row["id"] for row in conn.execute("SELECT id FROM items ORDER BY id")]
+
+    named = []
+    for item_id in ids:
+        item, series = load_item_series(item_id)
+        named.append((item_id, item["name"], series))
+
+    report = analysis.backtest_report(named, horizon)
+    report["generated_at"] = datetime.now(timezone.utc).isoformat()
+    _REPORT_CACHE[horizon] = (now, report)
+    return report
 
 
 @router.post("/items/{item_id}/import-history")

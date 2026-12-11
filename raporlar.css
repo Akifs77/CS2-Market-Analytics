@@ -1,0 +1,101 @@
+/* =========================================================
+   RAPORLAR: geri test raporu (Tahmin sekmesi)
+========================================================= */
+
+.analysis-grid > .rp-panel { grid-column: 1 / -1; }
+
+.rp-panel .terminal-section-heading {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.rp-controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.rp-controls select { min-width: 150px; }
+
+.rp-btn {
+    padding: 8px 14px;
+    border-radius: 8px;
+    border: 1px solid var(--t-border-2);
+    background: var(--t-panel-2);
+    color: var(--t-text);
+    font-weight: 600;
+    cursor: pointer;
+}
+.rp-btn:hover { border-color: var(--t-yellow); color: var(--t-yellow); }
+.rp-btn:disabled { opacity: 0.5; cursor: wait; }
+
+.rp-message { min-height: 1em; color: var(--t-muted); font-size: 13px; }
+.rp-message.rp-error { color: var(--t-red); }
+
+.rp-kpis {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 10px;
+    margin: 6px 0 18px;
+}
+.rp-kpi {
+    background: var(--t-panel-2);
+    border: 1px solid var(--t-border);
+    border-radius: var(--t-radius);
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+}
+.rp-kpi span {
+    font-size: 11px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--t-muted);
+}
+.rp-kpi strong { font-size: 22px; color: var(--t-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rp-kpi small { font-size: 12px; color: var(--t-muted); }
+
+.rp-subtitle { font-size: 14px; margin: 18px 0 10px; color: var(--t-text); }
+
+.rp-models { display: grid; gap: 8px; }
+.rp-model {
+    display: grid;
+    grid-template-columns: minmax(170px, 1.2fr) minmax(120px, 2fr) repeat(2, minmax(90px, 0.6fr));
+    gap: 12px;
+    align-items: center;
+    padding: 10px 12px;
+    background: var(--t-panel-2);
+    border: 1px solid var(--t-border);
+    border-radius: 10px;
+    font-size: 13px;
+}
+.rp-model.rp-best { border-color: var(--t-yellow); }
+.rp-model-name { font-weight: 600; }
+.rp-model-name small { display: block; color: var(--t-muted); font-weight: 400; font-size: 11px; }
+.rp-bar { height: 8px; border-radius: 999px; background: var(--t-border); overflow: hidden; }
+.rp-bar i { display: block; height: 100%; background: var(--t-yellow); border-radius: 999px; }
+.rp-model-stat { text-align: right; white-space: nowrap; }
+.rp-model-stat small { display: block; color: var(--t-muted); font-size: 11px; }
+
+.rp-table { min-width: 760px; }
+.rp-table .rp-empty { text-align: center; color: var(--t-muted); padding: 22px; cursor: default; }
+.rp-up { color: var(--t-green); }
+.rp-down { color: var(--t-red); }
+.rp-flat { color: var(--t-muted); }
+.rp-tag {
+    display: inline-block;
+    font-size: 11px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    border: 1px solid var(--t-border-2);
+    color: var(--t-muted);
+    white-space: nowrap;
+}
+.rp-tag.rp-win { border-color: var(--t-green); color: var(--t-green); }
+
+.rp-note { font-size: 12px; color: var(--t-muted); margin-top: 12px; }
+
+@media (max-width: 900px) {
+    .rp-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .rp-model { grid-template-columns: 1fr 1fr; }
+    .rp-model .rp-bar { grid-column: 1 / -1; order: 3; }
+}
