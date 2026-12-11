@@ -757,6 +757,7 @@ window.I18N_PAIRS = [
     /* ---------- Market: üst başlıklar (İngilizce kaynak metinler) ---------- */
     ["Market Intelligence - CS2 Market Analytics", "Market Intelligence - CS2 Market Analytics"],
     ["CS2 Exchange | Piyasa Analitiği", "CS2 Exchange | Market Analytics"],
+    ["CS2 Exchange | Skin Detayı", "CS2 Exchange | Skin Detail"],
     /* ---------- Sunucudan gelen analiz metinleri (analysis.py) ---------- */
     ["Dengeli", "Balanced"],
     ["Aşırı satım bölgesi", "Oversold zone"],
@@ -1120,6 +1121,10 @@ window.I18N_PAIRS = [
     ["Derin analiz sitenin kendi günlük kayıtlarıyla yapılır.", "Deep analysis uses the site's own daily records."],
     ["Bu skin için uzun geçmiş henüz yok. Site her gün kendi kaydını tutar; birkaç gün sonra burada grafik oluşur.", "No long history for this skin yet. The site records a price every day; a chart appears here after a few days."],
     ["Yalnızca güncel fiyatlar gösteriliyor.", "Only current prices are shown."],
+    ["Skinport'a bağlanılamadı, birkaç dakika sonra tekrar denenecek.", "Could not reach Skinport, will retry in a few minutes."],
+    ["Skinport hata verdi (HTTP {n}), birkaç dakika sonra tekrar denenecek.", "Skinport returned an error (HTTP {n}), will retry in a few minutes."],
+    ["Skinport verisi alınamadı, birkaç dakika sonra tekrar denenecek.", "Skinport data could not be loaded, will retry in a few minutes."],
+    ["Skinport istek limiti doldu, birkaç dakika sonra tekrar denenecek.", "Skinport rate limit reached, will retry in a few minutes."],
 ];
 
 /* Çevrilmeyen, olduğu gibi kalan adlar (yalnızca eksik çeviri taraması için). */

@@ -331,6 +331,8 @@
             fillQaSelect();
             renderAlerts();
         }
+        // USD/TL değişince kenar panellerindeki fiyatlar da yenilensin.
+        document.addEventListener("cs2:currency", () => { renderFavs(); fillQaSelect(); renderAlerts(); });
 
         // --- favoriler ---
         const skinCache = new Map(); // name -> {data, at}

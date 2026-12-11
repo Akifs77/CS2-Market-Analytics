@@ -377,14 +377,14 @@ body.ma-modal-open { overflow: hidden; }
 /* ---------- Genel Bakış: Tüm Piyasa ---------- */
 
 .mp-panel { margin-top: 18px; }
-.mp-kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin: 14px 0; }
+.mp-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 14px 0; }
 .mp-kpis .analytics-card p { font-size: 26px; margin: 6px 0 2px; }
 .mp-bar { display: flex; height: 6px; border-radius: 3px; overflow: hidden; background: var(--t-border); margin-top: 8px; }
 .mp-bar span:nth-child(1) { background: var(--t-green); }
 .mp-bar span:nth-child(2) { background: var(--t-border-2); }
 .mp-bar span:nth-child(3) { background: var(--t-red); }
-.mp-lists { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
-.mp-list { background: var(--t-panel-2); border: 1px solid var(--t-border); border-radius: 12px; padding: 12px 14px; }
+.mp-lists { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.mp-list { min-width: 0; background: var(--t-panel-2); border: 1px solid var(--t-border); border-radius: 12px; padding: 12px 14px; }
 .mp-list h4 { margin: 0 0 8px; font-size: 13px; color: var(--t-muted); letter-spacing: 0.04em; text-transform: uppercase; }
 .mp-list ul { list-style: none; margin: 0; padding: 0; }
 .mp-list li {
@@ -409,7 +409,7 @@ body.ma-modal-open { overflow: hidden; }
 /* ---------- Genel Bakış: Haftanın Skinleri ---------- */
 
 .ws-panel { margin-bottom: 18px; }
-.ws-cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-top: 14px; }
+.ws-cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-top: 14px; }
 .ws-card {
     display: flex; flex-direction: column; gap: 6px; text-align: left; cursor: pointer;
     background: radial-gradient(circle at 50% 35%, color-mix(in srgb, var(--rarity) 22%, transparent), transparent 65%), var(--t-panel-2);
@@ -427,7 +427,7 @@ body.ma-modal-open { overflow: hidden; }
 .ws-reason { font-size: 12px; color: var(--t-muted); }
 .ws-sub { margin: 18px 0 8px; font-size: 13px; color: var(--t-muted); letter-spacing: .04em; text-transform: uppercase; }
 .ws-sub small { text-transform: none; letter-spacing: 0; opacity: .8; margin-left: 6px; }
-.ws-strip { display: flex; gap: 10px; overflow-x: auto; padding-bottom: 6px; scrollbar-width: thin; }
+.ws-strip { display: flex; gap: 10px; overflow-x: auto; padding-bottom: 6px; scrollbar-width: thin; scrollbar-color: var(--t-border-2, #333) transparent; }
 .ws-chip {
     flex: 0 0 auto; display: flex; align-items: center; gap: 8px; cursor: pointer; font: inherit; color: var(--t-text);
     background: var(--t-panel-2); border: 1px solid var(--t-border); border-left: 3px solid var(--rarity);

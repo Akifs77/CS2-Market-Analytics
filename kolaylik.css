@@ -526,3 +526,16 @@ html[data-theme="light"] .kl-help-card { background: #fff; }
 
 html[data-theme="light"] .kl-star.on,
 html[data-theme="light"] .terminal-main .kl-star.on { color: #d49b00; }
+
+/* Telefon: birkaç öğe ekrandan 3-8 px taşıyordu (yatay kaydırma çıkıyordu). */
+@media (max-width: 600px) {
+    .analysis-grid .filter-controls { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .analysis-grid .filter-controls > * { min-width: 0; max-width: 100%; }
+    .overview-chart-heading { flex-wrap: wrap; gap: 8px; }
+    .overview-chart-heading .kl-csv { margin-left: 0; }
+}
+
+/* İnce kaydırma çubukları koyu temada beyaz görünüyordu (ör. AI öneri çipleri). */
+.ai-chips, .ov-side { scrollbar-color: #343d4a transparent; }
+html[data-theme="light"] .ai-chips, html[data-theme="light"] .ov-side,
+html[data-theme="light"] .ws-strip { scrollbar-color: #c9ced6 transparent; }

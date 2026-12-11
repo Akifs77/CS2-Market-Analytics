@@ -1143,16 +1143,16 @@ body {
 
 .ov-muted { color: var(--t-muted); }
 
-/* Alt grafikler: yan yana */
+/* Alt grafik: Performans Sıralaması tam genişlik (Değer Dağılımı kaldırıldı) */
 .ov-bottom-grid {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
     gap: 16px;
     margin-top: 0;
 }
 
 .ov-bottom-grid .overview-performance-card { grid-column: auto; }
 .ov-bottom-grid .overview-doughnut-wrapper { height: 280px; }
-.ov-bottom-grid .overview-performance-wrapper { height: 280px; }
+.ov-bottom-grid .overview-performance-wrapper { height: 320px; }
 
 /* Duyarlı düzen */
 @media (max-width: 1100px) {

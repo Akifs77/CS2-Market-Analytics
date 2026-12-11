@@ -16,6 +16,31 @@ from ..schemas import CatalogItemCreate, ItemCreate, PriceHistoryCreate
 router = APIRouter()
 
 
+def _daily_change_text(conn, item_id, current_price, stored_change):
+    """Kayıtlı değişim yalnızca son yenilemeye göredir (çoğu zaman %0.00).
+    Önceki günün fiyatı varsa günlük değişimi döndürür; yoksa kayıtlı değeri bırakır."""
+    try:
+        price = float(current_price or 0)
+    except (TypeError, ValueError):
+        return stored_change
+    if price <= 0:
+        return stored_change
+    today = datetime.now(timezone.utc).date().isoformat()
+    row = conn.execute(
+        "SELECT price, date FROM price_daily WHERE item_id = ? AND date < ? ORDER BY date DESC LIMIT 1",
+        (item_id, today),
+    ).fetchone()
+    if not row or not row["price"]:
+        return stored_change
+    # Bir haftadan eski bir kayda göre "günlük değişim" anlamsız olur.
+    try:
+        if (datetime.now(timezone.utc).date() - datetime.fromisoformat(row["date"]).date()).days > 7:
+            return stored_change
+    except ValueError:
+        return stored_change
+    return f"{(price - float(row['price'])) / float(row['price']) * 100:+.2f}%"
+
+
 # --------------------------------------------------
 # ANA SAYFA
 # --------------------------------------------------
@@ -45,6 +70,10 @@ def get_items():
                 ON items.id = steam_cache.item_id
             ORDER BY items.id
         """).fetchall()
+        items = [dict(item) for item in items]
+        for item in items:
+            current = parse_price(item.get("steam_price")) if item.get("steam_price") else item.get("price")
+            item["change"] = _daily_change_text(conn, item["id"], current, item.get("change"))
 
     result = []
     now = datetime.now(timezone.utc)
@@ -138,13 +167,21 @@ def get_item(item_id: int):
             (item_id,)
         ).fetchone()
 
+        if item is not None:
+            item = dict(item)
+            cached = conn.execute(
+                "SELECT lowest_price FROM steam_cache WHERE item_id = ?", (item_id,)
+            ).fetchone()
+            current = parse_price(cached["lowest_price"]) if cached and cached["lowest_price"] else item.get("price")
+            item["change"] = _daily_change_text(conn, item_id, current, item.get("change"))
+
     if item is None:
         raise HTTPException(
             status_code=404,
             detail="Item bulunamadı"
         )
 
-    return dict(item)
+    return item
 
 
 @router.post("/items")

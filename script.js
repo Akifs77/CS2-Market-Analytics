@@ -105,9 +105,11 @@ function getItemPrice(item) {
 
     const steamPrice = parseSteamPrice(item.steam_price);
 
-    return steamPrice !== null && steamPrice > 0
-        ? steamPrice
-        : null;
+    if (steamPrice !== null && steamPrice > 0) return steamPrice;
+
+    // Steam anlık fiyatı yoksa veritabanındaki son fiyatı göster (kartta "VERİTABANI FİYATI" yazar).
+    const dbPrice = Number(item.price);
+    return Number.isFinite(dbPrice) && dbPrice > 0 ? dbPrice : null;
 }
 
 function getPriceStatus(item) {
@@ -951,6 +953,7 @@ function renderOverview(data, summary) {
     const rows = data.items || [];
 
     displayOverviewStats(data);
+    displaySummaryFallback(rows, summary);
     displayPerformance(rows);
     renderOverviewBoard(rows);
 
@@ -963,6 +966,26 @@ function renderOverview(data, summary) {
     renderMarketSentiment(rows, data.breadth);
     renderPortfolioDistribution(rows);
     renderAssetPerformance(rows);
+}
+
+// Steam anlık fiyatı (steam_cache) yoksa — ör. canlı sitede ilk açılışta —
+// Hızlı bilgi kartları $0.00 / N/A kalıyordu. Fiyat geçmişindeki son fiyatlarla doldur.
+function displaySummaryFallback(rows, summary) {
+    if (summary && Number(summary.priced_items) > 0) return;
+    const priced = rows
+        .map(row => ({ name: row.name, price: Number(ovCurrentPrice(row)), stale: row.stale }))
+        .filter(row => Number.isFinite(row.price) && row.price > 0);
+    if (!priced.length) return;
+    const fresh = priced.filter(row => !row.stale);
+    const pool = fresh.length ? fresh : priced;
+    const avg = pool.reduce((sum, row) => sum + row.price, 0) / pool.length;
+    const top = pool.reduce((a, b) => (b.price > a.price ? b : a));
+    const low = pool.reduce((a, b) => (b.price < a.price ? b : a));
+    setText("averagePrice", formatPrice(avg));
+    const exp = $("mostExpensive");
+    if (exp) exp.innerHTML = `${formatPrice(top.price)}<small>${escapeHTML(ovShortName(top.name))}</small>`;
+    const cheap = $("cheapest");
+    if (cheap) cheap.innerHTML = `${formatPrice(low.price)}<small>${escapeHTML(ovShortName(low.name))}</small>`;
 }
 
 // Geriye dönük uyumluluk: eski çağrılar için

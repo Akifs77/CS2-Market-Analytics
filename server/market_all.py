@@ -285,6 +285,18 @@ def _skinport_get(url: str):
         raise
 
 
+def _friendly_error(error: Exception) -> str:
+    """Ham istisna metnini (proxy/URL ayrıntıları) kullanıcıya göstermeden kısa bir mesaja çevirir."""
+    if isinstance(error, (requests.ConnectionError, requests.Timeout)):
+        return "Skinport'a bağlanılamadı, birkaç dakika sonra tekrar denenecek."
+    if isinstance(error, requests.HTTPError):
+        code = getattr(error.response, "status_code", "?")
+        return f"Skinport hata verdi (HTTP {code}), birkaç dakika sonra tekrar denenecek."
+    if isinstance(error, RuntimeError):
+        return str(error)[:160]
+    return "Skinport verisi alınamadı, birkaç dakika sonra tekrar denenecek."
+
+
 def _num(value):
     try:
         number = float(value)
@@ -342,9 +354,10 @@ def _refresh_market_locked(force: bool) -> dict:
                 print(f"Skinport items alınamadı (özet yine de kaydedilecek): {error}")
                 listings = []
         except Exception as error:
-            _state["last_error"] = str(error)
+            message = _friendly_error(error)
+            _state["last_error"] = message
             with get_connection() as conn:
-                _meta_set(conn, "market_last_error", str(error))
+                _meta_set(conn, "market_last_error", message)
             raise
 
         now_text = datetime.now(timezone.utc).isoformat()

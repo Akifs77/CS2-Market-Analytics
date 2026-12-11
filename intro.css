@@ -508,7 +508,9 @@ html[data-theme="light"] .i-step-num { -webkit-text-stroke-color: var(--i-yellow
     .i-footer { flex-direction: column; }
 }
 
-@media (max-width: 380px) {
+/* TR/EN düğmesi eklenince üst menü telefonda taşıyordu: "Piyasaya gir" (hero'da da var) gizlenir. */
+@media (max-width: 480px) {
+    .i-nav-actions { gap: 8px; }
     .i-nav-actions .i-btn-sm { display: none; }
 }
 

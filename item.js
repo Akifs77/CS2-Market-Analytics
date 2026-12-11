@@ -432,6 +432,7 @@ async function loadItemDetails() {
 
         // Ürün adı
         setText("itemName", item.name || "Unknown Item");
+        if (item.name) document.title = `${item.name} | CS2 Exchange`;
         setText(
     "itemWear",
     item.wear ? item.wear.toUpperCase() + " CONDITION" : "STANDARD ITEM"
@@ -729,6 +730,11 @@ async function loadPriceHistory() {
         );
 
         await changeChart(currentDays);
+
+        // Tahmin geçmişten önce yüklendiyse "Gerçek fiyat (son 60 gün)" çizgisi boş kalıyordu.
+        if (lastPredictionResult) {
+            try { renderPrediction(lastPredictionResult); } catch (error) { /* tahmin kendi mesajını gösterir */ }
+        }
 
     } catch (error) {
         console.error("Price history error:", error);
@@ -1297,7 +1303,10 @@ async function loadPrediction(forecastDays = 7) {
     }
 }
 
+let lastPredictionResult = null;
+
 function renderPrediction(result) {
+    lastPredictionResult = result;
     const rawPredictions = Array.isArray(result.predictions)
         ? result.predictions
         : [];

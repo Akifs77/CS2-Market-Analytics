@@ -601,7 +601,7 @@
         const el = $("maStatus");
         if (!el || !status) return;
         let text = `${num(status.count)} ${T("eşya")} · ${T("Kaynak")}: Skinport · ${T("güncellendi")} ${ago(status.fetched_at)}`;
-        if (status.last_error) text += ` · ⚠ ${status.last_error}`;
+        if (status.last_error) text += ` · ⚠ ${T(status.last_error)}`;
         el.textContent = text;
         el.title = status.steam_cookie
             ? T("Skin penceresindeki derin analiz Steam geçmişini kullanır.")
@@ -634,7 +634,7 @@
             if (st.count === 0) scheduleRetry();
             const empty = st.count === 0
                 ? (st.last_error && !st.loading
-                    ? `${T("Piyasa verisi alınamadı.")} ${st.last_error}`
+                    ? `${T("Piyasa verisi alınamadı.")} ${T(st.last_error)}`
                     : T("Tüm skin verisi ilk kez yükleniyor, birkaç saniye içinde gelecek..."))
                 : T("Bu filtrelerle skin bulunamadı.");
             body.innerHTML = `<tr><td colspan="9" class="ma-empty">${esc(empty)}</td></tr>`;
@@ -1174,6 +1174,8 @@
         setupTable();
         setupPulse();
         setupWeekly();
+        // USD/TL değişince bu dosyanın çizdiği fiyatlar da yenilensin (önceden $ kalıyordu).
+        document.addEventListener("cs2:currency", () => { loadTable(); loadPulse(); loadWeekly(); });
         // item.html'den veya paylaşılan linkten #skin=... ile gelinirse pencereyi aç
         if (location.hash.startsWith("#skin=")) {
             const name = decodeURIComponent(location.hash.slice(6));
