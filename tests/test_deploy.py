@@ -38,8 +38,15 @@ def test_public_mode_blocks_admin_writes(client, public):
 
 
 def test_public_mode_hides_shared_personal_lists(client, public):
-    for path in ("/alerts", "/inventory", "/notification-history"):
+    for path in ("/alerts", "/inventory", "/notification-history", "/notify/settings",
+                 "/inventory/history"):
         assert client.get(path).status_code == 403
+    # Sunucudaki bildirim kanalı ayarları ziyaretçilere kapalı.
+    assert client.put("/notify/settings", json={}).status_code == 403
+    assert client.post("/notify/test").status_code == 403
+    # Durumsuz uç noktalar açık (geçersiz ayar: 400, engel değil).
+    assert client.post("/public/notify/test", json={"settings": {}}).status_code == 400
+    assert client.post("/public/inventory/history", json={"entries": []}).status_code == 200
     assert client.get("/items").status_code == 200
 
 

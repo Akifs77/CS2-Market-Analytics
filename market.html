@@ -22,6 +22,7 @@
     <link rel="stylesheet" href="kolaylik.css">
     <link rel="stylesheet" href="yayin.css">
     <link rel="stylesheet" href="raporlar.css">
+    <link rel="stylesheet" href="kanallar.css">
     <script src="i18n-dict.js"></script>
     <script src="i18n.js"></script>
     <script>
@@ -1067,6 +1068,63 @@
 
             </section>
 
+            <!-- BİLDİRİM KANALLARI (Discord / Telegram) -->
+            <section class="terminal-panel nc-section" id="notifyChannels">
+
+                <div class="terminal-section-heading">
+                    <div>
+                        <span class="eyebrow">TELEFONUNA GELSİN</span>
+                        <h2>Bildirim kanalları</h2>
+                    </div>
+                    <span class="nc-status" id="ncStatus">Kapalı</span>
+                </div>
+
+                <p class="section-description">
+                    Bir alarm tetiklenince Discord kanalına ya da Telegram'a mesaj gönderilir. İkisinden birini ya da ikisini birden kurabilirsin.
+                </p>
+
+                <form class="nc-form" id="ncForm" autocomplete="off">
+                    <fieldset class="nc-box">
+                        <legend>Discord</legend>
+                        <label for="ncDiscord">Webhook adresi</label>
+                        <input type="password" id="ncDiscord" placeholder="https://discord.com/api/webhooks/..." spellcheck="false">
+                    </fieldset>
+
+                    <fieldset class="nc-box">
+                        <legend>Telegram</legend>
+                        <label for="ncTgToken">Bot token</label>
+                        <input type="password" id="ncTgToken" placeholder="123456789:AA..." spellcheck="false">
+                        <label for="ncTgChat">Chat ID</label>
+                        <input type="text" id="ncTgChat" placeholder="123456789" spellcheck="false">
+                    </fieldset>
+
+                    <div class="nc-actions">
+                        <label class="nc-lang" for="ncLang">Mesaj dili
+                            <select id="ncLang">
+                                <option value="tr">Türkçe</option>
+                                <option value="en">English</option>
+                            </select>
+                        </label>
+                        <label class="nc-show"><input type="checkbox" id="ncShow"> Gizli alanları göster</label>
+                        <button type="submit" id="ncSave">KAYDET</button>
+                        <button type="button" id="ncTest" class="nc-ghost">TEST MESAJI GÖNDER</button>
+                        <button type="button" id="ncClear" class="nc-ghost">KANALLARI KALDIR</button>
+                    </div>
+                </form>
+
+                <p id="ncMessage" class="alert-message"></p>
+
+                <details class="nc-help">
+                    <summary>Nasıl kurulur?</summary>
+                    <ol>
+                        <li><b>Discord:</b> Sunucu ayarları → Entegrasyonlar → Webhook'lar → Yeni webhook. Kanalı seç, "Webhook URL'sini kopyala" ve buraya yapıştır.</li>
+                        <li><b>Telegram:</b> Telegram'da @BotFather'a /newbot yaz, botuna bir ad ver ve verdiği token'ı yapıştır. Sonra kendi botuna bir mesaj gönder; chat ID'ni @userinfobot'tan öğrenebilirsin. Kanal için botu kanala yönetici olarak ekle ve @kanaladi yaz.</li>
+                    </ol>
+                    <p class="nc-note" id="ncPrivacyNote">Ayarların bu sunucunun veritabanında saklanır. Sunucu alarmları 5 dakikada bir kontrol eder.</p>
+                </details>
+
+            </section>
+
             <!-- NOTIFICATION HISTORY -->
             <section class="notification-history-section terminal-panel">
 
@@ -1387,6 +1445,7 @@
     <script src="kolaylik.js"></script>
     <script src="yayin.js"></script>
     <script src="raporlar.js"></script>
+    <script src="kanallar.js"></script>
 
 </body>
 </html>

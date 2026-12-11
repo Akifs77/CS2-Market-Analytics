@@ -24,7 +24,8 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from server import deploy
 from server.db import init_db, ensure_history_table, init_feature_tables
-from server.routes import items, analytics, forecast, alerts, wear, inventory, fx, assistant, market, public
+from server.routes import items, analytics, forecast, alerts, wear, inventory, fx, assistant, market, public, notify as notify_routes
+from server.notify import init_notify_table
 from server.market_all import init_market_tables, automatic_market_refresher
 from server.tasks import (
     automatic_price_updater,
@@ -67,9 +68,10 @@ init_db()
 ensure_history_table()
 init_feature_tables()
 init_market_tables()
+init_notify_table()
 
 # Uç noktaları ekle
-for module in (items, analytics, forecast, alerts, wear, inventory, fx, assistant, market, public):
+for module in (items, analytics, forecast, alerts, wear, inventory, fx, assistant, market, public, notify_routes):
     app.include_router(module.router)
 
 # Ön yüz dosyaları (index.html, market.html ...) aynı sunucudan. En sona

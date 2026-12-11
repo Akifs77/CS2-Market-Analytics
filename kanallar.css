@@ -1,0 +1,107 @@
+/* =========================================================
+   BİLDİRİM KANALLARI (Alarmlar sekmesi): Discord / Telegram
+========================================================= */
+
+#tab-alerts .nc-section { margin-top: 22px; }
+
+.nc-section .terminal-section-heading {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+
+.nc-status {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    padding: 5px 10px;
+    border-radius: 999px;
+    border: 1px solid var(--t-border-2);
+    color: var(--t-muted);
+}
+.nc-status.nc-on { border-color: var(--t-green); color: var(--t-green); }
+
+.nc-form {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 14px;
+}
+
+.nc-box {
+    border: 1px solid var(--t-border);
+    border-radius: var(--t-radius);
+    background: var(--t-panel-2);
+    padding: 12px 14px 14px;
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+}
+.nc-box legend {
+    padding: 0 6px;
+    font-weight: 700;
+    color: var(--t-yellow);
+    font-size: 13px;
+}
+.nc-box label, .nc-lang {
+    font-size: 11px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--t-muted);
+}
+.nc-box input, .nc-lang select {
+    width: 100%;
+    min-width: 0;
+    height: 42px;
+    background: var(--t-panel);
+    color: var(--t-text);
+    border: 1px solid var(--t-border-2);
+    border-radius: 8px;
+    padding: 0 12px;
+    font-size: 13px;
+    outline: none;
+}
+.nc-box input:focus, .nc-lang select:focus { border-color: var(--t-yellow); }
+
+.nc-actions {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 10px;
+}
+.nc-lang { display: flex; flex-direction: column; gap: 6px; min-width: 140px; }
+.nc-show {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+    color: var(--t-muted);
+    height: 42px;
+    margin-right: auto;
+    cursor: pointer;
+}
+.nc-actions button { height: 42px; padding: 0 16px; }
+#notifyChannels .nc-actions .nc-ghost {
+    background: transparent;
+    color: var(--t-text);
+    border: 1px solid var(--t-border-2);
+    box-shadow: none;
+}
+#notifyChannels .nc-actions .nc-ghost:hover { border-color: var(--t-yellow); color: var(--t-yellow); }
+.nc-actions button:disabled { opacity: 0.55; cursor: wait; }
+
+.nc-help { margin-top: 10px; font-size: 13px; color: var(--t-muted); }
+.nc-help summary { cursor: pointer; color: var(--t-text); font-weight: 600; }
+.nc-help ol { padding-left: 20px; line-height: 1.6; }
+.nc-help b { color: var(--t-text); }
+.nc-note { font-size: 12px; }
+
+@media (max-width: 800px) {
+    .nc-form { grid-template-columns: 1fr; }
+    .nc-show { margin-right: 0; width: 100%; }
+}

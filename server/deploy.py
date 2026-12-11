@@ -96,11 +96,13 @@ PUBLIC_WRITE_PATHS = {
     "/public/alerts/evaluate",
     "/public/inventory/evaluate",
     "/public/inventory/history",
+    "/public/notify/test",
+    "/public/notify/alert",
 }
 
 # Herkese açık modda kişisel veri içeren, sunucudaki ortak listeler.
 # Ziyaretçiler bunları kendi tarayıcılarında tutar (public-store.js).
-PRIVATE_READ_PATHS = ("/alerts", "/inventory", "/notification-history")
+PRIVATE_READ_PATHS = ("/alerts", "/inventory", "/notification-history", "/notify")
 
 
 def is_admin(request: Request) -> bool:

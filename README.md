@@ -16,7 +16,7 @@ A full-stack web app that tracks Counter-Strike 2 skin prices from the Steam Com
 - **Buy/sell signal:** combines RSI, distance to the 90-day average, 1-year range, trend and the forecast into a simple "looks cheap / neutral / looks expensive" score.
 - **Wear comparison:** compares Factory New, Minimal Wear, Field-Tested, Well-Worn and Battle-Scarred prices of the same skin.
 - **Inventory:** tracks the skins you own with buy price, profit/loss and the net amount after the Steam fee, plus a chart of the inventory's value and cost over time (30 days to 1 year) with the profit/loss change, peak and low for the period.
-- **Price alerts and notifications:** "above / below" alerts that are checked every 5 minutes.
+- **Price alerts and notifications:** "above / below" alerts that are checked every 5 minutes, with browser notifications and optional **Discord / Telegram** messages (Alerts tab → Notification channels: paste a Discord webhook URL and/or a Telegram bot token and chat ID, then send a test message). On the public site those settings stay in the visitor's browser and the server only relays the message, and only if the price really crossed the target.
 - **USD / TRY:** switch all prices to Turkish lira with a live exchange rate.
 - **Market events:** marks major CS2 updates and events on the charts.
 - **All skins, not just the watchlist:** the Market tab lists every CS2 weapon, knife and glove skin (about 14,000 items with wears, StatTrak and Souvenir) with price, 24h / 7d / 30d change, sales volume, liquidity, a 30-day forecast and a signal. Data comes from Skinport's free API in one request and is refreshed every 15 minutes; the app also stores a daily price for every skin so its own history grows over time. Click any skin for a detail window with a deep analysis (Steam price history on demand, cached for 12 hours). The overview shows market-wide breadth, top gainers / losers (thinly traded outliers filtered out) and the most traded skins.
@@ -65,6 +65,7 @@ server/
   i18n.py                English labels for the assistant's answers
   market_all.py          all skins: Skinport summary, catalog, smart search, per-skin analysis
   deploy.py              public mode, admin key, CORS from env, rate limit, serves the pages
+  notify.py              Discord / Telegram alert messages (strict URL checks, secrets masked)
   routes/                API endpoints: items, analytics, forecast, alerts, wear, inventory, fx, assistant, market, public
 tests/                   pytest tests (temporary database, no network)
 index.html, intro.*      landing page (hero, live ticker, features) -> "Piyasaya gir"
@@ -80,6 +81,7 @@ Dockerfile, render.yaml  one-container deploy (Render Blueprint)
 extras.js, *-extras.js   currency, theme, notifications, signals, wear comparison, events
 ai.js, ai.css            CS2 AI chat panel
 raporlar.js, .css        reports: backtest report (Forecast tab), inventory value chart
+kanallar.js, .css        Discord / Telegram notification channel settings (Alerts tab)
 market-all.js/.css       smart search, All Skins table, skin analysis window, market pulse
 style.css, theme.css, extras.css
 ```
@@ -124,7 +126,7 @@ How the public version behaves:
 
 - **Public mode** (`CS2_PUBLIC_MODE=1`): visitors can browse, search, analyse and ask CS2 AI, but cannot change the tracked list. Each visitor's alerts, notifications and inventory are kept in their own browser (`public-store.js`); the server only calculates with current prices and stores nothing. Footer buttons export/import that data as a JSON file.
 - **Admin**: open the site once as `https://…/market.html?admin=YOUR_TOKEN` (the `CS2_ADMIN_TOKEN` value Render generated, under *Environment*). That browser can then add skins to the tracked list.
-- **Data**: Render's free disk is wiped on every restart and the service sleeps after 15 minutes without visitors (the first visit then takes about a minute). On start the database is rebuilt from `seed/seed.db.gz` (tracked skins, Steam history, daily market snapshots), then Skinport data refreshes in the background. To publish newer history, run `python tools/make_seed.py` on your machine and push. The seed never contains alerts, inventory or your Steam cookie.
+- **Data**: Render's free disk is wiped on every restart and the service sleeps after 15 minutes without visitors (the first visit then takes about a minute). On start the database is rebuilt from `seed/seed.db.gz` (tracked skins, Steam history, daily market snapshots), then Skinport data refreshes in the background. To publish newer history, run `python tools/make_seed.py` on your machine and push. The seed never contains alerts, inventory, notification channel settings or your Steam cookie.
 - **Steam cookie**: never put `STEAM_LOGIN_SECURE` on a public server. The site works without it (Skinport + Steam's public price endpoint); long Steam history comes from the seed.
 - **CS2 AI**: `CS2_AI_DAILY_LIMIT` caps Claude calls per day (default 100) and `CS2_CHAT_LIMIT` caps questions per visitor per 10 minutes (default 20).
 
@@ -181,6 +183,8 @@ The tests use a temporary database and block all network calls, so they never to
 | GET | `/items/{id}/prediction` | forecast with a 90% interval |
 | GET | `/items/{id}/prediction/models` | backtest results of all models |
 | GET | `/backtest/report?horizon=7` | backtest report for all tracked skins |
+| GET / PUT | `/notify/settings` | Discord / Telegram channel settings (local mode; secrets come back masked) |
+| POST | `/notify/test` | send a test message to the configured channels |
 | GET | `/inventory/history?days=90` | inventory value, cost and P/L per day (`POST /public/inventory/history` on the public site) |
 | GET | `/items/{id}/signal` | buy/sell signal |
 | GET | `/items/{id}/wear-compare` | prices by wear |
@@ -215,6 +219,8 @@ CS2 skin fiyatlarını Steam'den takip eden, geçmiş fiyatları analiz eden ve 
 Market sekmesindeki **Tüm Skinler** tablosu takip listesinden bağımsız olarak bütün skinleri (yaklaşık 14 bin eşya) fiyat, değişim, hacim, 30 günlük tahmin ve sinyal ile gösterir; veri Skinport'tan tek istekte gelir ve 15 dakikada bir yenilenir. Arama çubuğu resimli otomatik tamamlama, yazım hatası toleransı ve "ak redline ft", "st awp", "kelebek fade" gibi kısaltmalarla çalışır. İlk kurulumda `pip install -r requirements.txt` (yeni: `brotli`) çalıştırın.
 
 Genel Bakış üç sütunludur: solda favoriler, son bakılan skinler ve hızlı işlemler; sağda hızlı bilgi, piyasa duyarlılığı, alarmlar, tek tıkla fiyat alarmı ve piyasa takvimi. Her skin favorilere eklenebilir, `?` tuşu klavye kısayollarını gösterir, tablolar CSV olarak indirilebilir.
+
+Tahmin sekmesindeki **Geri test raporu** takip edilen bütün skinleri tek seferde test eder: her skinde hangi modelin kazandığı, hatası (MAPE), "fiyat aynı kalır" tahminine göre farkı ve yön isabeti; CSV olarak indirilebilir. Envanter sekmesindeki **Envanter değeri** grafiği envanterin değerini ve maliyetini gün gün gösterir (30 gün - 1 yıl). Alarmlar sekmesindeki **Bildirim kanalları** ile alarm tetiklenince Discord webhook'una ya da Telegram botuna mesaj gider; yayındaki sitede bu ayarlar sadece ziyaretçinin tarayıcısında saklanır.
 
 Sağ üstteki TR/EN düğmesi tüm siteyi (grafikler, bildirimler ve CS2 AI cevapları dahil) Türkçe ya da İngilizce yapar. Yeni bir metin eklerken Türkçe ve İngilizce karşılığını `i18n-dict.js` dosyasına bir satır olarak yazmak yeterli.
 

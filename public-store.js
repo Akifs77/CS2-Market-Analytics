@@ -21,6 +21,7 @@
         admin: "cs2AdminToken",
         mode: "cs2StoreMode",
         lastCheck: "cs2PubAlertCheck",
+        notify: "cs2PubNotify",
     };
     const CHECK_EVERY_MS = 60 * 1000;
 
@@ -94,7 +95,13 @@
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(body),
         });
-        if (!response.ok) throw new Error("API " + response.status);
+        if (!response.ok) {
+            let detail = "";
+            try { detail = (await response.json())?.detail || ""; } catch { /* yok say */ }
+            const error = new Error(detail || "API " + response.status);
+            error.status = response.status;
+            throw error;
+        }
         return response.json();
     }
 
@@ -131,6 +138,7 @@
                 });
             }
             save(KEYS.notifs, notifs.slice(0, 500));
+            sendChannelNotifications(Array.from(fired).map((id) => byId.get(id)).filter(Boolean));
         }
         try { localStorage.setItem(KEYS.lastCheck, String(Date.now())); } catch { /* yok say */ }
         return { byId, fired };
@@ -282,6 +290,85 @@
         }
     }
 
+    // ---------- bildirim kanalları (Discord / Telegram) ----------
+    // Ayarlar yalnızca bu tarayıcıda durur. Sunucu mesajı gönderir, saklamaz.
+
+    const NOTIFY_FIELDS = ["discord_webhook", "telegram_token", "telegram_chat_id", "lang"];
+    const DISCORD_RE = /^https:\/\/(?:(?:ptb|canary)\.)?(?:discord\.com|discordapp\.com)\/api\/webhooks\/\d{5,25}\/[A-Za-z0-9_\-]{20,100}$/;
+    const TG_TOKEN_RE = /^\d{5,15}:[A-Za-z0-9_\-]{30,50}$/;
+    const TG_CHAT_RE = /^(?:-?\d{3,20}|@[A-Za-z][A-Za-z0-9_]{4,31})$/;
+
+    function loadNotify() {
+        try {
+            const value = JSON.parse(localStorage.getItem(KEYS.notify) || "{}");
+            return value && typeof value === "object" && !Array.isArray(value) ? value : {};
+        } catch {
+            return {};
+        }
+    }
+
+    function notifyChannels(st) {
+        const list = [];
+        if (st.discord_webhook) list.push("discord");
+        if (st.telegram_token && st.telegram_chat_id) list.push("telegram");
+        return list;
+    }
+
+    const mask = (v) => (v ? "••••••••" + String(v).slice(-4) : "");
+
+    function notifyView(st) {
+        return {
+            discord_webhook: mask(st.discord_webhook),
+            telegram_token: mask(st.telegram_token),
+            telegram_chat_id: st.telegram_chat_id || "",
+            lang: st.lang === "en" ? "en" : "tr",
+            channels: notifyChannels(st),
+            stored_in: "browser",
+        };
+    }
+
+    function notifySave(init) {
+        const body = readBody(init);
+        const merged = { ...loadNotify() };
+        for (const key of NOTIFY_FIELDS) {
+            if (body[key] === undefined || body[key] === null) continue;
+            const value = String(body[key]).trim();
+            if (value.startsWith("•")) continue;       // maskeli değer: eskisi kalsın
+            merged[key] = value;
+        }
+        merged.lang = merged.lang === "en" ? "en" : "tr";
+        if (merged.discord_webhook && !DISCORD_RE.test(merged.discord_webhook)) {
+            return fail("Discord webhook adresi geçersiz (https://discord.com/api/webhooks/... olmalı).");
+        }
+        if (merged.telegram_token || merged.telegram_chat_id) {
+            if (!TG_TOKEN_RE.test(merged.telegram_token || "")) return fail("Telegram bot token geçersiz (BotFather'ın verdiği 123456:ABC... biçiminde).");
+            if (!TG_CHAT_RE.test(merged.telegram_chat_id || "")) return fail("Telegram chat ID geçersiz (sayı ya da @kanaladi).");
+        }
+        try { localStorage.setItem(KEYS.notify, JSON.stringify(merged)); } catch { /* yok say */ }
+        return reply(notifyView(merged));
+    }
+
+    async function notifyTest() {
+        const st = loadNotify();
+        if (!notifyChannels(st).length) return fail("Önce en az bir bildirim kanalı ayarla.");
+        try {
+            return reply(await serverPost("/public/notify/test", { settings: st }));
+        } catch (error) {
+            return fail(error.message || "Sunucuya ulaşılamadı, biraz sonra tekrar dene.", error.status || 503);
+        }
+    }
+
+    function sendChannelNotifications(alerts) {
+        const st = loadNotify();
+        if (!notifyChannels(st).length) return;
+        for (const a of alerts) {
+            serverPost("/public/notify/alert", {
+                settings: st,
+                alert: { item_id: a.item_id, condition: a.condition, target_price: a.target_price },
+            }).catch((error) => console.warn("Bildirim gönderilemedi:", error.message));
+        }
+    }
+
     // ---------- yönlendirme ----------
 
     function route(method, url, init) {
@@ -297,6 +384,11 @@
             if (method === "DELETE") return notificationClear();
         }
         if (path === "/inventory/history" && method === "GET") return inventoryHistory(url);
+        if (path === "/notify/settings") {
+            if (method === "GET") return reply(notifyView(loadNotify()));
+            if (method === "PUT") return notifySave(init);
+        }
+        if (path === "/notify/test" && method === "POST") return notifyTest();
         if (path === "/inventory") {
             if (method === "GET") return inventoryList();
             if (method === "POST") return inventorySave(init, null);

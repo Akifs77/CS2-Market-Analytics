@@ -1,5 +1,7 @@
 """Steam fiyatı çekme, önbellek, günlük kayıt ve alarm kontrolü."""
 
+import threading
+
 from fastapi import HTTPException
 from datetime import datetime, timezone, timedelta
 import requests
@@ -205,6 +207,7 @@ def check_price_alerts(item_id: int, current_price: float):
         """, (item_id,)).fetchall()
 
         triggered_alerts = []
+        notify_rows = []
 
         for alert in alerts:
 
@@ -263,6 +266,12 @@ def check_price_alerts(item_id: int, current_price: float):
                 ))
 
                 triggered_alerts.append(alert["id"])
+                notify_rows.append({
+                    "item_name": item_name,
+                    "condition": condition,
+                    "target_price": target_price,
+                    "triggered_price": current_price,
+                })
 
                 print(
                     f"PRICE ALERT TETİKLENDİ: "
@@ -270,6 +279,14 @@ def check_price_alerts(item_id: int, current_price: float):
                     f"Item #{item_id} - "
                     f"${current_price}"
                 )
+
+    # Discord / Telegram (ayarlıysa). Ağ isteği isteği bekletmesin diye
+    # ayrı iş parçacığında, veritabanı kaydı bittikten sonra.
+    if notify_rows:
+        from . import notify
+        threading.Thread(
+            target=notify.notify_triggered, args=(notify_rows,), daemon=True
+        ).start()
 
     return triggered_alerts
 
