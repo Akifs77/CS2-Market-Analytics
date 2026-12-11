@@ -28,6 +28,7 @@
     <link rel="stylesheet" href="kolaylik.css">
     <link rel="stylesheet" href="yayin.css">
     <link rel="stylesheet" href="skin-picker.css">
+    <link rel="stylesheet" href="cases.css">
     <script src="i18n-dict.js"></script>
     <script src="i18n.js"></script>
     <script>
@@ -50,6 +51,7 @@
         <nav class="main-nav">
             <button class="nav-tab active" data-tab="overview">Overview</button>
             <button class="nav-tab" data-tab="market">Market</button>
+            <button class="nav-tab" data-tab="cases">Kasalar</button>
             <button class="nav-tab" data-tab="inventory">Envanter</button>
             <button class="nav-tab" data-tab="compare">Compare</button>
             <button class="nav-tab" data-tab="history">Fiyat Geçmişi</button>
@@ -568,6 +570,104 @@
 
                 <p class="ma-note" id="maBrotliNote" hidden>Skinport verisi için bir kez 'pip install brotli' çalıştırıp backend'i yeniden başlatın.</p>
                 <p class="ma-note">Fiyatlar Skinport satışlarından (USD) gelir, 15 dakikada bir güncellenir ve Steam fiyatından farklı olabilir. Tahminler istatistiksel tahmindir, yatırım tavsiyesi değildir. Kısayol: aramaya odaklanmak için <kbd class="ma-kbd">/</kbd></p>
+
+            </section>
+        </div>
+
+        <!-- KASALAR (cases.js) -->
+        <div class="tab-content" id="tab-cases">
+            <section class="market-section terminal-panel ma-panel cs-panel" id="casesPanel">
+
+                <div class="terminal-section-heading">
+                    <div>
+                        <span class="eyebrow">KASA PİYASASI · FİYAT ANALİZİ</span>
+                        <h2>Kasalar</h2>
+                    </div>
+                    <div class="ma-head-right">
+                        <span class="ma-status" id="csStatus">Yükleniyor...</span>
+                        <button type="button" class="ma-btn-sm" id="csRefresh">YENİLE</button>
+                    </div>
+                </div>
+
+                <p class="section-description">
+                    Bütün CS2 kasaları: güncel fiyat, değişim, satış hacmi, 30 günlük tahmin ve sinyal. Silah kasalarında içerikteki skinlerin güncel fiyatlarıyla kasa açma analizi de yapılır. Bir satıra tıklayınca detaylı analiz açılır.
+                </p>
+
+                <div class="mp-kpis cs-kpis">
+                    <div class="analytics-card">
+                        <span class="metric-label">KASA ENDEKSİ · 7G</span>
+                        <p id="csIndex7">--</p>
+                        <small class="ov-sub" id="csIndex30">&nbsp;</small>
+                    </div>
+                    <div class="analytics-card">
+                        <span class="metric-label">YÜKSELEN / DÜŞEN · 7G</span>
+                        <p id="csBreadth">--</p>
+                        <div class="mp-bar" id="csBreadthBar"><span></span><span></span><span></span></div>
+                    </div>
+                    <div class="analytics-card">
+                        <span class="metric-label">SATIŞ · 30G</span>
+                        <p id="csVolume">--</p>
+                        <small class="ov-sub" id="csVolumeSub">&nbsp;</small>
+                    </div>
+                    <div class="analytics-card">
+                        <span class="metric-label">ANAHTAR FİYATI</span>
+                        <p id="csKey">--</p>
+                        <small class="ov-sub">Kasa açma maliyetine eklenir</small>
+                    </div>
+                </div>
+
+                <div class="ws-cards cs-highlights" id="csHighlights"></div>
+
+                <div class="ma-filters cs-filters">
+                    <div class="ma-wear-chips cs-kinds" id="csKinds">
+                        <button type="button" data-kind="case" class="active">Silah kasaları</button>
+                        <button type="button" data-kind="capsule">Kapsüller</button>
+                        <button type="button" data-kind="souvenir">Hatıra paketleri</button>
+                        <button type="button" data-kind="all">Tümü</button>
+                    </div>
+                    <input type="search" id="csSearch" placeholder="Kasa ara (ör. kilowatt, fever)" autocomplete="off">
+                    <select id="csSort" title="Sırala">
+                        <option value="importance:desc">Önce önemli kasalar</option>
+                        <option value="volume:desc">En çok işlem gören</option>
+                        <option value="change_7d:desc">7G en çok yükselen</option>
+                        <option value="change_7d:asc">7G en çok düşen</option>
+                        <option value="change_30d:desc">30G en çok yükselen</option>
+                        <option value="forecast:desc">Tahmini en yüksek</option>
+                        <option value="signal:desc">En ucuz görünen</option>
+                        <option value="ev_ratio:desc">Açma değeri en yüksek</option>
+                        <option value="price:desc">En pahalı</option>
+                        <option value="price:asc">En ucuz</option>
+                        <option value="age:desc">En eski</option>
+                        <option value="name:asc">İsme göre (A-Z)</option>
+                    </select>
+                </div>
+
+                <div class="ma-table-wrap">
+                    <table class="ma-table cs-table">
+                        <thead id="csTableHead">
+                            <tr>
+                                <th data-sort="name">Kasa</th>
+                                <th class="ma-num" data-sort="price">Fiyat</th>
+                                <th class="ma-num">24S</th>
+                                <th class="ma-num" data-sort="change_7d">7G</th>
+                                <th class="ma-num" data-sort="change_30d">30G</th>
+                                <th class="ma-num" data-sort="volume">Satış · 30G</th>
+                                <th class="ma-num" data-sort="forecast">Tahmin · 30G</th>
+                                <th data-sort="signal">Sinyal</th>
+                                <th class="ma-num" data-sort="ev_ratio" title="Ortalama beklenen değer / (kasa + anahtar)">Açma değeri</th>
+                            </tr>
+                        </thead>
+                        <tbody id="csTableBody">
+                            <tr><td colspan="9" class="ma-empty">Yükleniyor...</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+
+                <div class="ma-foot">
+                    <span class="ma-count" id="csCount"></span>
+                </div>
+
+                <p class="ma-note">Fiyatlar Skinport satışlarından (USD) gelir ve Steam fiyatından farklı olabilir. Açma değeri, içerikteki skinlerin güncel fiyatları ve Valve'ın açıkladığı düşme oranlarıyla hesaplanan yaklaşık bir ortalamadır; kasa açmak çoğu zaman zarar ettirir. Tahminler yatırım tavsiyesi değildir.</p>
 
             </section>
         </div>
@@ -1308,6 +1408,7 @@
     <script src="kolaylik.js"></script>
     <script src="yayin.js"></script>
     <script src="skin-picker.js"></script>
+    <script src="cases.js"></script>
 
 </body>
 </html>

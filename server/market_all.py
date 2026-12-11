@@ -346,6 +346,14 @@ def _refresh_market_locked(force: bool) -> dict:
         with get_connection() as conn:
             catalog = {row["base_name"] for row in conn.execute("SELECT base_name FROM skin_catalog")}
 
+        # Kasalar / kapsüller aynı Skinport cevabından ayrılır (ekstra istek yok).
+        from . import cases
+        try:
+            cases.refresh_case_catalog()
+        except Exception as error:
+            print(f"Kasa kataloğu yenilenemedi: {error}")
+        case_names = cases.case_names()
+
         try:
             history = _skinport_get(SKINPORT_HISTORY_URL)
             try:
@@ -371,10 +379,14 @@ def _refresh_market_locked(force: bool) -> dict:
 
         rows = []
         snaps = []
+        case_entries = []
         for entry in history or []:
             if entry.get("version"):
                 continue
             mhn = entry.get("market_hash_name") or ""
+            if cases.is_container(mhn, case_names):
+                case_entries.append(entry)
+                continue
             base, wear, variant = parse_market_name(mhn)
             if catalog and base not in catalog:
                 continue  # yalnızca silah/bıçak/eldiven skinleri
@@ -415,6 +427,11 @@ def _refresh_market_locked(force: bool) -> dict:
             conn.execute("DELETE FROM market_snap_daily WHERE date < ?", (cutoff,))
             _meta_set(conn, "market_fetched_at", now_text)
             _meta_set(conn, "market_last_error", "")
+
+        try:
+            cases.store_market(case_entries, listing_by_name, now_text, today)
+        except Exception as error:
+            print(f"Kasa fiyatları kaydedilemedi: {error}")
 
         _state["last_error"] = None
         _state["loaded_at"] = None
@@ -1179,6 +1196,45 @@ def _steam_history_series(market_hash_name: str, refresh: bool = False):
     return [(r["date"], r["price"], r["volume"]) for r in rows], status_text
 
 
+def deep_history(market_hash_name: str, snaps, refresh: bool = False):
+    """Steam geçmişi (yoksa sitenin günlük kayıtları) + metrik/tahmin/sinyal.
+    Skin penceresi ve kasa penceresi ortak kullanır."""
+
+    daily_rows, history_status = _steam_history_series(market_hash_name, refresh=refresh)
+    source = "steam"
+    if len(daily_rows) < 5 and len(snaps) >= 5:
+        daily_rows = [(s["date"], s["price"], s["volume"]) for s in snaps]
+        source = "snapshots"
+    series = analysis.build_series(daily_rows, [])
+    history = {"status": history_status, "source": source, "points": len(series)}
+    if series:
+        step = max(1, len(series) // 400)
+        sampled = series[::step]
+        if sampled[-1] is not series[-1]:
+            sampled.append(series[-1])
+        history["series"] = [
+            {"date": p["date"].isoformat(), "price": round(p["price"], 2), "volume": p["volume"]}
+            for p in sampled
+        ]
+        try:
+            metrics = analysis.compute_metrics(series, 365)
+            metrics.pop("daily_prices", None)
+            history["metrics"] = metrics
+        except Exception as error:
+            history["metrics_error"] = str(error)
+        try:
+            fc = analysis.forecast(series, 30)
+            fc.pop("_errors", None)
+            history["forecast"] = fc
+        except Exception as error:
+            history["forecast_error"] = str(error)
+        try:
+            history["signal"] = analysis.signal(series, 30)
+        except Exception as error:
+            history["signal_error"] = str(error)
+    return _jsonable(history)
+
+
 def skin_detail(market_hash_name: str, with_history: bool = False, refresh: bool = False):
     _load_index()
     row = (_state["by_name"] or {}).get(market_hash_name)
@@ -1217,39 +1273,7 @@ def skin_detail(market_hash_name: str, with_history: bool = False, refresh: bool
     }
 
     if with_history:
-        daily_rows, history_status = _steam_history_series(market_hash_name, refresh=refresh)
-        source = "steam"
-        if len(daily_rows) < 5 and len(snaps) >= 5:
-            daily_rows = [(s["date"], s["price"], s["volume"]) for s in snaps]
-            source = "snapshots"
-        series = analysis.build_series(daily_rows, [])
-        history = {"status": history_status, "source": source, "points": len(series)}
-        if series:
-            step = max(1, len(series) // 400)
-            sampled = series[::step]
-            if sampled[-1] is not series[-1]:
-                sampled.append(series[-1])
-            history["series"] = [
-                {"date": p["date"].isoformat(), "price": round(p["price"], 2), "volume": p["volume"]}
-                for p in sampled
-            ]
-            try:
-                metrics = analysis.compute_metrics(series, 365)
-                metrics.pop("daily_prices", None)
-                history["metrics"] = metrics
-            except Exception as error:
-                history["metrics_error"] = str(error)
-            try:
-                fc = analysis.forecast(series, 30)
-                fc.pop("_errors", None)
-                history["forecast"] = fc
-            except Exception as error:
-                history["forecast_error"] = str(error)
-            try:
-                history["signal"] = analysis.signal(series, 30)
-            except Exception as error:
-                history["signal_error"] = str(error)
-        result["history"] = _jsonable(history)
+        result["history"] = deep_history(market_hash_name, snaps, refresh=refresh)
 
     return result
 

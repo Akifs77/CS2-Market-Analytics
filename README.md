@@ -27,6 +27,7 @@
 - **Market events:** marks major CS2 updates and events on the charts.
 - **All skins, not just the watchlist:** the Market tab lists every CS2 weapon, knife and glove skin (about 14,000 items with wears, StatTrak and Souvenir) with price, 24h / 7d / 30d change, sales volume, liquidity, a 30-day forecast and a signal. Data comes from Skinport's free API in one request and is refreshed every 15 minutes; the app also stores a daily price for every skin so its own history grows over time. Click any skin for a detail window with a deep analysis (Steam price history on demand, cached for 12 hours). The overview shows market-wide breadth, top gainers / losers (thinly traded outliers filtered out) and the most traded skins.
 - **Skins of the Week:** the overview opens with automatically picked cards (star of the week, biggest drop, most popular, possible deal, knife and gloves of the week, hype spike, priciest sale) and a strip of featured skins. Tables and search rank important skins (popular and valuable) first.
+- **Cases:** a Cases tab analyses every CS2 weapon case (plus sticker/autograph capsules and souvenir packages) like the skins: price, 24h / 7d / 30d change, volume, a 30-day forecast, a signal and a volume-weighted case index. Each weapon case also gets a case-opening analysis: the expected value of one opening from the current prices of the skins inside and Valve's published drop odds, compared with the case + key cost, and the chance to get back more than the cost.
 - **Smart search:** autocomplete with images and prices, typo tolerance, Turkish and short aliases ("kelebek", "deagle", "ak"), wear and StatTrak shortcuts ("ak redline ft", "st awp"), recent searches and keyboard navigation (press `/` to focus).
 - **CS2 AI assistant:** a chat panel on every page that explains the forecasts, backtests and signals in the selected language (Turkish or English). It answers with Claude (Anthropic API) when a key is set, grounded only in the site's own data, and falls back to a free rule-based engine otherwise.
   The free engine builds dozens of skin-specific facts (wear and StatTrak price gaps, float range and missing wears, Steam vs Skinport gap, supply, peers, collection, backtest details), picks the ones that match the question, remembers what it already said so it doesn't repeat itself, and works for any skin: name one on the market page ("AK Redline vs AWP Asiimov", "I bought at $80", "what can I get for $100?").
@@ -204,7 +205,7 @@ The tests use a temporary database and block all network calls, so they never to
 
 - Prices: Steam Community Market (`priceoverview` and `pricehistory`)
 - All-skin market data: [Skinport API](https://docs.skinport.com/) (`/v1/sales/history`, `/v1/items`; needs the `brotli` package)
-- Skin catalog and images: [ByMykel/CSGO-API](https://github.com/ByMykel/CSGO-API)
+- Skin and case catalog, images: [ByMykel/CSGO-API](https://github.com/ByMykel/CSGO-API)
 - Exchange rate: frankfurter.app, with open.er-api.com as a fallback
 
 This project is not affiliated with Valve or Steam.

@@ -1,0 +1,79 @@
+/* =========================================================
+   SKINPULSE - KASALAR (cases.js)
+   Temel görünüm market-all.css'teki ma-* / ws-* / mp-*
+   sınıflarından gelir; burada yalnız kasaya özel parçalar var.
+   Kaldırmak için <link>'i silin.
+========================================================= */
+
+.cs-kpis { margin-top: 6px; }
+.cs-highlights { margin: 4px 0 16px; }
+.cs-card .ws-img img { max-height: 76px; }
+.cs-card .ws-name { white-space: normal; line-height: 1.25; min-height: 2.5em; }
+
+.cs-filters input[type="search"] { width: 240px; }
+.cs-kinds button { white-space: nowrap; }
+.cs-kinds .cs-count { opacity: .7; font-weight: 400; }
+
+.cs-thumb { background: radial-gradient(circle at 50% 60%, rgba(228, 174, 57, 0.22), transparent 70%); }
+.cs-mid { color: var(--t-yellow); }
+
+/* Kasa penceresi */
+.cs-hero .ma-hero-img { background: radial-gradient(circle at 50% 60%, rgba(228, 174, 57, 0.25), transparent 70%); }
+
+.cs-open { margin-top: 12px; }
+.cs-tier-wrap { margin-top: 4px; }
+.cs-tier-table { min-width: 560px; }
+.cs-tier-table td { padding: 7px 10px; }
+.cs-dot {
+    display: inline-block;
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    margin-right: 8px;
+    background: var(--rarity, #555);
+    vertical-align: 0;
+}
+.cs-verdict { margin: 10px 0 0; font-size: 12px; }
+
+.cs-contents { margin-top: 12px; }
+.cs-tabs { margin-left: auto; }
+.cs-tabs button { font-size: 12px; }
+.cs-items {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    gap: 10px;
+    margin: 6px 0 10px;
+    max-height: 460px;
+    overflow-y: auto;
+    padding-right: 4px;
+}
+.cs-item {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 10px;
+    border: 1px solid var(--t-border);
+    border-bottom: 3px solid var(--rarity, #555);
+    border-radius: 10px;
+    background: var(--t-panel);
+    cursor: pointer;
+    transition: transform .15s, border-color .15s;
+}
+.cs-item:hover { transform: translateY(-2px); border-color: var(--t-yellow); border-bottom-color: var(--rarity, #555); }
+.cs-item-off { cursor: default; opacity: .7; }
+.cs-item-off:hover { transform: none; border-color: var(--t-border); }
+.cs-item-img {
+    height: 70px;
+    display: grid;
+    place-items: center;
+    background: radial-gradient(circle at 50% 60%, color-mix(in srgb, var(--rarity, #555) 28%, transparent), transparent 70%);
+}
+.cs-item-img img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.cs-item-name { font-size: 12px; font-weight: 600; line-height: 1.25; }
+.cs-item-price { font-size: 13px; font-weight: 700; display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }
+.cs-item-price small { font-weight: 400; font-size: 11px; }
+
+@media (max-width: 760px) {
+    .cs-filters input[type="search"] { width: 100%; }
+    .cs-items { grid-template-columns: repeat(2, 1fr); }
+}
