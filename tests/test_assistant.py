@@ -257,3 +257,41 @@ def test_movers_skip_thin_weekly_sales():
            "d90_avg": 5.0, "d90_med": 5.0, "d90_vol": 120, "min_price": 5.2, "quantity": 10}
     result = analyze_row(row)
     assert abs(result["change_7d"]) < 15
+
+
+def test_free_form_market_questions(client, market_data):
+    # Serbest sorular genel özete düşmemeli, kendi cevabını vermeli
+    r = _ask(client, "ne alabilirim?")
+    assert any(k.startswith("m_picks") for k in r["facts"]), r["facts"]
+    assert r["skin"] is None
+    again = _ask(client, "ne alabilirim?", seen=r["facts"])
+    assert again["reply"] != r["reply"]
+
+    t = _ask(client, "günün revaşta olan skini")
+    assert any(k.startswith("m_trend_top") for k in t["facts"]), t["facts"]
+    assert "revaçta" in t["reply"] or "gözde" in t["reply"]
+
+    c = _ask(client, "en ucuz tüfek hangisi")
+    assert any(k.startswith("m_cheapest") for k in c["facts"]), c["facts"]
+    assert "AK-47 | Redline (Field-Tested)" in c["reply"]
+
+    inv = _ask(client, "uzun vadede en iyi yatırım hangisi")
+    assert not any(k.startswith("m_cheap:") for k in inv["facts"])
+
+    unknown = _ask(client, "kanka canım sıkıldı ya")
+    assert unknown["facts"] and unknown["skin"] is None
+
+
+def test_market_wide_question_on_item_page(client, market_data):
+    r = client.post("/assistant/chat", json={"message": "ne alabilirim?", "item_id": 1, "mode": "rules"}).json()
+    assert any(k.startswith("m_picks") for k in r["facts"]), r["facts"]
+    own = client.post("/assistant/chat", json={"message": "trend nasıl", "item_id": 1, "mode": "rules"}).json()
+    assert not any(k.startswith("m_") for k in own["facts"])
+
+
+def test_no_false_skin_match_from_common_words():
+    from server import skin_profile
+    tokens = {"coolant", "executioner", "asiimov", "redline"}
+    assert not skin_profile._word_known("olan", tokens)
+    assert not skin_profile._word_known("oner", tokens)
+    assert skin_profile._word_known("asii", tokens)

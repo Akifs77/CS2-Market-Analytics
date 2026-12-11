@@ -223,6 +223,14 @@ cheap expensive risk risky good bad better best vs versus compare comparison bet
 go up down rise fall drop next week month year today now ever history case collection rarity
 float wear condition signal volume liquidity bought sold paid profit loss much many
 summary summarize overview market's
+olan olanlar olani gunun bugun bugunku günün bugün revacta revaçta revasta revaşta revac revaç trend trendi
+trendler populer popüler moda gozde gözde hype hot oner öner onerir önerir oneri öneri onerin önerin tavsiye
+tavsiyen alabilirim alayim alayım almaliyim almalıyım alsam alirim alırım alinacak alınacak almak alacak
+yatirimlik yatırımlık uzun vade vadeli vadede getiri kazandirir kazandırır deger değer degerli değerli
+uygun ekonomik pahalisi pahalısı ucuzu ucuzlar ucuzlari ucuzları en iyisi iyileri hangileri neler sey şey
+lazim lazım istiyorum isterim bul bulur goster göster listele cikar çıkar oneririn kanka abi hocam
+trending popular recommend suggest suggestion pick picks cheapest priciest invest investment term long
+day daily hottest demand get could
 """.split())
 
 
@@ -243,7 +251,9 @@ def _word_known(word: str, tokens: set) -> bool:
         return True
     if len(word) < 3:
         return False
-    return any(t.startswith(word) for t in tokens) or (len(word) >= 4 and any(word in t for t in tokens))
+    # Önek eşleşmesi (ör. "asii" -> asiimov). Kelime içinde geçme yalnızca uzun kelimelerde:
+    # "olan" -> "coolant", "oner" -> "executioner" gibi yanlış eşleşmeleri önler.
+    return any(t.startswith(word) for t in tokens) or (len(word) >= 6 and any(word in t for t in tokens))
 
 
 def _skin_part_tokens(base_name: str):

@@ -562,6 +562,10 @@ def market_context() -> dict:
                 all_market[key + "_long"] = all_market[key]
                 all_market[key] = all_market[key][:6]
             rows = market_all._state.get("rows") or []
+            hot = sorted([r for r in rows if (r.get("volume_24h") or 0) >= 2 and (r.get("price") or 0) >= 0.5],
+                         key=lambda r: -(r.get("volume_24h") or 0))[:8]
+            all_market["today_most_sold"] = [
+                {k: r.get(k) for k in ("market_hash_name", "price", "change_24h", "volume_24h", "volume_7d")} for r in hot]
     except Exception as error:
         print(f"Tüm piyasa özeti alınamadı: {error}")
     return {
@@ -607,7 +611,12 @@ def rule_answer(ctx: dict, message: str = "", lang: str = "tr", seen=None, rng=N
 
     if ctx.get("type") == "weapon":
         facts = ai_engine.weapon_facts(ctx["weapon"], ctx.get("_rows") or [], lang, rng)
-        text, keys, sugg = ai_engine.compose(facts, intents & {"signal", "price", "traded"}, seen_counts,
+        w_int = intents & {"signal", "price", "traded", "cheapest", "priciest", "trending", "recommend", "invest"}
+        if ai_engine.parse_budget(message):
+            w_int = {"budget"}
+        elif w_int & {"cheapest", "priciest", "trending", "recommend", "invest"}:
+            w_int -= {"signal", "price", "traded"}
+        text, keys, sugg = ai_engine.compose(facts, w_int, seen_counts,
                                              lang, rng, max_n=3, suggest_map=ai_engine.SUGGEST_MARKET,
                                              page_kind="market")
         if text:
@@ -619,12 +628,19 @@ def rule_answer(ctx: dict, message: str = "", lang: str = "tr", seen=None, rng=N
         if ai_engine.parse_budget(message):
             eff = {"budget"}
         elif any(re.search(p, ai_engine.fold(message)) for p in ai_engine.CATEGORY_WORDS.values()):
-            eff = (eff & {"signal", "risk", "forecast", "gainers", "losers"}) or {"category"}
+            eff = (eff & {"signal", "risk", "forecast", "gainers", "losers", "cheapest", "priciest",
+                          "recommend", "invest", "trending"}) or {"category"}
+        if eff & {"cheapest", "priciest", "trending", "recommend", "invest"}:
+            # Yeni serbest soru türleri: genel "ucuz/al" sinyalini değil o soruyu cevapla
+            eff -= {"signal", "summary", "traded", "history"} - ({"signal"} if "invest" in eff else set())
         eff -= {"more", "price"}
         if not eff:
-            eff = {"summary"}
+            eff = {"fallback"} if len(words) >= 2 else {"summary"}
         text, keys, sugg = ai_engine.compose(facts, eff, seen_counts, lang, rng, max_n=4,
                                              suggest_map=ai_engine.SUGGEST_MARKET, page_kind="market")
+        if not text and eff != {"fallback"} and message:
+            text, keys, sugg = ai_engine.compose(facts, {"fallback"}, seen_counts, lang, rng, max_n=3,
+                                                 suggest_map=ai_engine.SUGGEST_MARKET, page_kind="market")
         if not text:
             text = pick(lang, "Henüz piyasa verisi yok. Backend açıkken birkaç dakika içinde gelir.",
                         "There's no market data yet. It arrives within a few minutes while the backend runs.")
@@ -639,13 +655,21 @@ def rule_answer(ctx: dict, message: str = "", lang: str = "tr", seen=None, rng=N
 
     facts = ai_engine.item_facts(ctx, message, lang, rng)
     eff = set(intents)
+    forced = set(ai_engine.forced_facts(message))
+    if eff & {"invest", "recommend"}:
+        if not seen_counts.get("signal_verdict"):
+            forced.add("signal_verdict")
+        eff = (eff - {"invest", "recommend"}) | {"signal", "forecast"}
+    if eff & {"cheapest", "priciest", "trending"}:
+        eff = (eff - {"cheapest", "priciest", "trending"}) | {"price"}
     if not message:
         eff = {"summary"}
     elif eff <= {"more"}:
         eff = set(ai_engine.TOPIC_TAGS) | {"summary", "price"} if eff else {"summary"}
     max_n = 5 if eff == {"summary"} else 3 if len(eff) <= 2 else 4
     text, keys, sugg = ai_engine.compose(facts, eff, seen_counts, lang, rng, max_n=max_n,
-                                         allow_closer=bool(message), forced=ai_engine.forced_facts(message))
+                                         allow_closer=bool(message),
+                                         forced={k for k in forced if any(f.key == k for f in facts)})
     if not text:
         # Sorulan konuda veri yok: söylenmemiş bir şey anlat
         text, keys, sugg = ai_engine.compose(facts, set(ai_engine.TOPIC_TAGS) | {"summary"},
@@ -660,7 +684,7 @@ def rule_answer(ctx: dict, message: str = "", lang: str = "tr", seen=None, rng=N
 
 
 def _with_disclaimer(text, keys, intents, seen_counts, lang, sugg):
-    if intents & {"signal", "timing", "profit", "budget"} and seen_counts.get("disclaimer", 0) < 1:
+    if intents & {"signal", "timing", "profit", "budget", "recommend", "invest"} and seen_counts.get("disclaimer", 0) < 1:
         text += "\n\n" + ai_engine.DISCLAIMER[lang]
         keys = keys + ["disclaimer"]
     return {"text": text, "facts": keys, "suggestions": sugg}
@@ -691,6 +715,9 @@ Kurallar:
 Samimi ama net yaz. Kısa tut: genelde 3-8 cümle ya da kısa maddeler. Kullanıcı ayrıntı isterse uzat.
 - SİTE VERİSİ'ndeki etiketler (model adı, trend, sinyal notları) Türkçe olabilir; İngilizce cevapta \
 bunları İngilizceye çevirerek kullan.
+- "Ne alabilirim?", "günün revaçta skini", "en ucuz bıçak" gibi serbest sorulara da veriden somut \
+isimlerle cevap ver (all_market.today_most_sold = son 24 saatte en çok satılanlar; gainers/most_traded/signals). \
+Genel geçer cümlelerle geçiştirme.
 - Yalnızca aşağıdaki SİTE VERİSİ'ne dayan. Veride olmayan bir fiyatı, olayı ya da sayıyı uydurma; \
 bilmiyorsan "sitede bu veri yok" de. Sayıları veriden aynen kullan, para birimi USD.
 - Tahmini açıklarken: hangi modelin neden seçildiğini (walk-forward geri testte en düşük hata), \
@@ -829,6 +856,23 @@ def _context_for_mention(found: dict):
     return skin_context(found["market_hash_name"])
 
 
+GENERIC_CATEGORY_TOKENS = {"knife", "knives", "gloves", "glove", "rifle", "rifles", "pistol", "pistols", "smg", "smgs"}
+MARKET_WIDE_INTENTS = {"recommend", "trending", "cheapest", "priciest", "gainers", "losers", "traded"}
+
+
+MARKET_WORDS_RE = re.compile(r"(gunun|revac|revas|rebac|hangi|which|skinler|skins|\bne\b|what|en cok|most|top|piyasa|market)")
+
+
+def _market_wide(message, intents, generic_category=False):
+    """Skin sayfasında sorulan soru o skinle değil tüm piyasayla mı ilgili?"""
+    text = ai_engine.fold(message)
+    if FOLLOW_UP_RE.search(text) or not intents & MARKET_WIDE_INTENTS:
+        return False
+    if generic_category or intents & {"recommend", "cheapest", "priciest"}:
+        return True
+    return bool(MARKET_WORDS_RE.search(text))
+
+
 def resolve_context(message: str, item_id=None, skin=None, focus=None):
     """Sorunun hangi skin(ler) hakkında olduğunu bulur.
     Dönüş: (ctx, switched) — switched=True ise sayfadakinden farklı bir skine geçildi."""
@@ -857,6 +901,11 @@ def resolve_context(message: str, item_id=None, skin=None, focus=None):
                         "display_name": f"{ca.get('display_name')} vs {cb.get('display_name')}"}, True
 
     found = skin_profile.find_skin_in_text(message)
+    if found and found.get("weapon_only") and set((found.get("query") or "").split()) <= GENERIC_CATEGORY_TOKENS:
+        # "en ucuz bıçak" gibi genel kategori sorusu: tek bir silaha değil tüm kategoriye bak
+        found = None
+        if base.get("type") == "item" and _market_wide(message, intents, generic_category=True):
+            return market_context(), True
     if found and found.get("weapon_only"):
         if base.get("type") == "market" and found.get("weapon"):
             from . import market_all
@@ -871,6 +920,10 @@ def resolve_context(message: str, item_id=None, skin=None, focus=None):
             ctx = _context_for_mention(found)
             if ctx is not None:
                 return ctx, True
+
+    # Skin sayfasında piyasa geneli soru ("ne alabilirim?", "günün revaçta skini")
+    if base.get("type") == "item" and _market_wide(message, intents):
+        return market_context(), True
 
     # Piyasa sayfasında son konuşulan skine dair devam sorusu
     if base.get("type") == "market" and focus:
@@ -943,5 +996,8 @@ def chat(message: str, item_id: int | None = None, history=None, mode: str = "au
     text = ans["text"]
     if switched and ctx.get("type") == "item" and mhn != focus:
         text = pick(lang, f"_{label} hakkında konuşuyorum._\n\n", f"_Talking about {label}._\n\n") + text
+    elif switched and ctx.get("type") == "market" and (item_id or skin):
+        text = pick(lang, "_Bu soru piyasa geneliyle ilgili, tüm piyasaya baktım._\n\n",
+                    "_That's a market-wide question, so I looked at the whole market._\n\n") + text
     return {"reply": text, "source": "rules", "notice": notice, "facts": ans["facts"],
             "suggestions": ans["suggestions"], **extra}
