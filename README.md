@@ -2,6 +2,8 @@
 
 A full-stack web app that tracks Counter-Strike 2 skin prices from the Steam Community Market, analyzes their price history and forecasts future prices with models that are evaluated by a walk-forward backtest.
 
+**🔗 Live demo: [cs2-market-analytics.onrender.com](https://cs2-market-analytics.onrender.com)** (free hosting: the first visit after a quiet period can take about a minute to wake up)
+
 <!-- ![Market overview](docs/screenshots/market.png) -->
 
 ## Features
@@ -114,7 +116,7 @@ The repo is ready for a one-service deploy: one Docker container serves both the
 1. Sign in to [render.com](https://render.com) with GitHub (no credit card needed for the free plan).
 2. **New > Blueprint**, pick this repository. Render reads `render.yaml` and creates the `cs2-market-analytics` web service (free plan, Frankfurt).
 3. Optional: paste an `ANTHROPIC_API_KEY` when asked. Without it CS2 AI uses its built-in rule engine.
-4. Wait for the first build (a few minutes). The site is live at `https://cs2-market-analytics.onrender.com` (or the name Render shows).
+4. Wait for the first build (a few minutes). The site is live at `https://cs2-market-analytics.onrender.com` (or the name Render shows). This project's own deploy: https://cs2-market-analytics.onrender.com
 
 How the public version behaves:
 
@@ -201,6 +203,8 @@ The tests use a temporary database and block all network calls, so they never to
 This project is not affiliated with Valve or Steam.
 
 ## Türkçe özet
+
+**🔗 Canlı site: [cs2-market-analytics.onrender.com](https://cs2-market-analytics.onrender.com)** (ücretsiz sunucu: bir süre kimse girmezse ilk açılış yaklaşık bir dakika sürer)
 
 CS2 skin fiyatlarını Steam'den takip eden, geçmiş fiyatları analiz eden ve geri testle seçilen modellerle fiyat tahmini yapan bir web uygulaması. Arka uç FastAPI ve SQLite, ön yüz HTML, CSS, JavaScript ve Chart.js ile yazıldı. Kurulum için yukarıdaki "Running it locally" adımlarını izleyin.
 
