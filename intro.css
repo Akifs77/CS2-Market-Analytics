@@ -1,5 +1,5 @@
 /* =========================================================
-   CS2 MARKET ANALYTICS - TANITIM SAYFASI (intro.css)
+   SKINPULSE - TANITIM SAYFASI (intro.css)
    Sadece index.html (tanıtım) kullanır; market.html ve
    item.html'i etkilemez. Renkler theme.css ile aynıdır.
 ========================================================= */
@@ -520,3 +520,13 @@ html[data-theme="light"] .i-step-num { -webkit-text-stroke-color: var(--i-yellow
     .i-ticker-viewport { overflow-x: auto; }
     html { scroll-behavior: auto; }
 }
+
+/* ---------- SkinPulse logosu (Aralık 2026) ---------- */
+.i-brand-icon.i-brand-logo {
+    display: block;
+    padding: 0;
+    background: none;
+    object-fit: contain;
+    flex-shrink: 0;
+}
+.i-brand-text strong span { color: var(--i-yellow); }

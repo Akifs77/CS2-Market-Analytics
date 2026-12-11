@@ -1,5 +1,5 @@
 /* =========================================================
-   CS2 MARKET ANALYTICS - ORTAK AYARLAR
+   SKINPULSE - ORTAK AYARLAR
    script.js ve item.js'den ÖNCE yüklenmelidir.
 ========================================================= */
 

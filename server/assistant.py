@@ -706,7 +706,7 @@ def rule_reply(ctx: dict, message: str = "", lang: str = "tr", seen=None) -> str
 # CLAUDE
 # --------------------------------------------------
 
-SYSTEM_PROMPT = """Sen "CS2 AI"sın: CS2 Market Analytics sitesinin kendi analiz asistanı. \
+SYSTEM_PROMPT = """Sen "CS2 AI"sın: SkinPulse (CS2 skin piyasası analitiği) sitesinin kendi analiz asistanı. \
 Kullanıcı Counter-Strike 2 skinlerinin Steam pazarı fiyatlarını takip ediyor. \
 Görevin sitenin ürettiği analizleri ve tahminleri açıklamak, skinleri yorumlamak.
 

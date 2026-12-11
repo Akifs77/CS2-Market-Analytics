@@ -1,5 +1,5 @@
 /* =========================================================
-   CS2 MARKET ANALYTICS - TANITIM SAYFASI (intro.js)
+   SKINPULSE - TANITIM SAYFASI (intro.js)
    config.js'ten SONRA yüklenir (API_URL, getSkinImage).
    Backend kapalıysa sayfa yine düzgün görünür; sadece canlı
    rakamlar yerine bilgi notu çıkar.

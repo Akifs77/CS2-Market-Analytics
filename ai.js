@@ -1,5 +1,5 @@
 /* =========================================================
-   CS2 MARKET ANALYTICS - YAPAY ZEKA ASİSTANI (ai.js)
+   SKINPULSE - YAPAY ZEKA ASİSTANI (ai.js)
    Sağ alttaki "CS2 AI" düğmesi sohbet panelini açar.
    - Detay sayfasında o skin hakkında, ana sayfada tüm piyasa
      hakkında konuşur.

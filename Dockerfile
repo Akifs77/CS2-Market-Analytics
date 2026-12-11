@@ -1,4 +1,4 @@
-# CS2 Market Analytics: ön yüz + API tek konteynerde.
+# SkinPulse (CS2 Skin Market Analytics): ön yüz + API tek konteynerde.
 # Render, Koyeb, Fly.io veya herhangi bir Docker sunucusunda çalışır.
 FROM python:3.12-slim
 

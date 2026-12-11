@@ -1,5 +1,5 @@
 /* =========================================================
-   CS2 MARKET ANALYTICS - DETAY SAYFASI EKLERİ (item-extras.js)
+   SKINPULSE - DETAY SAYFASI EKLERİ (item-extras.js)
    item.js ve extras.js'ten SONRA yüklenir.
    - 2 Wear karşılaştırması
    - 5 Fiyat grafiğinin altında olay listesi

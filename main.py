@@ -1,5 +1,5 @@
 """
-CS2 Market Analytics API
+SkinPulse API (CS2 Skin Market Analytics)
 
 Çalıştırma:
     python -m uvicorn main:app --reload
@@ -36,7 +36,7 @@ from server.tasks import (
 # UYGULAMA AYARLARI
 # --------------------------------------------------
 
-app = FastAPI(title="CS2 Market Analytics API")
+app = FastAPI(title="SkinPulse API")
 
 # Herkese açık mod / yönetici kuralları (server/deploy.py). CORS en dışta
 # olsun diye ondan önce eklenir.

@@ -1,5 +1,5 @@
 /* =========================================================
-   CS2 MARKET ANALYTICS
+   SKINPULSE · CS2 SKIN MARKET ANALYTICS
    Frontend - script.js
    API: FastAPI / SQLite / Steam Market
 ========================================================= */
@@ -3474,6 +3474,6 @@ document.addEventListener("DOMContentLoaded", async () => {
         startNotificationPolling();
     }
 
-    console.log("CS2 Market Analytics initialized.");
+    console.log("SkinPulse initialized.");
 
 });

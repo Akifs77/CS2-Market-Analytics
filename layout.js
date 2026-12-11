@@ -1,5 +1,5 @@
 /* =========================================================
-   CS2 MARKET ANALYTICS - DETAY SAYFASI SEKMELERİ
+   SKINPULSE - DETAY SAYFASI SEKMELERİ
    Genel Bakış / Analiz / Tahmin / Aşınma / Skin Bilgisi
    Seçili sekme adres çubuğunda (#tahmin gibi) tutulur.
 ========================================================= */

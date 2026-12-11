@@ -1,5 +1,5 @@
 /* =========================================================
-   CS2 MARKET ANALYTICS - SAYFA ALTI VE KİŞİSEL VERİ YEDEĞİ
+   SKINPULSE - SAYFA ALTI VE KİŞİSEL VERİ YEDEĞİ
    market.html ve item.html'de en son yüklenir.
    - Alt bilgi: veri kaynağı, son güncelleme, yasal not, GitHub
    - Verilerimi indir / yükle: favoriler, alarmlar, envanter,
@@ -39,7 +39,7 @@
 
         const left = el("div", { class: "yy-col" });
         left.append(
-            el("strong", {}, "CS2 Exchange"),
+            el("strong", {}, "SkinPulse"),
             el("span", { class: "yy-muted" }, T("Veriler: Skinport ve Steam Topluluk Pazarı. Yatırım tavsiyesi değildir. Valve ile bağlantısı yoktur."))
         );
 
@@ -84,7 +84,7 @@
         const payload = store.exportAll();
         const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
         const url = URL.createObjectURL(blob);
-        const a = el("a", { href: url, download: `cs2-market-yedek-${new Date().toISOString().slice(0, 10)}.json` });
+        const a = el("a", { href: url, download: `skinpulse-yedek-${new Date().toISOString().slice(0, 10)}.json` });
         document.body.appendChild(a);
         a.click();
         a.remove();
@@ -94,7 +94,7 @@
 
     function importData(fileObj) {
         if (!store) return;
-        if (fileObj.size > 2 * 1024 * 1024) { say(T("Bu dosya bir CS2 Market yedeği değil."), true); return; }
+        if (fileObj.size > 2 * 1024 * 1024) { say(T("Bu dosya bir SkinPulse yedeği değil."), true); return; }
         const reader = new FileReader();
         reader.onload = () => {
             try {
@@ -102,7 +102,7 @@
                 say(T("Yedek yüklendi ({n} ayar). Sayfa yenileniyor...").replace("{n}", count));
                 setTimeout(() => window.location.reload(), 900);
             } catch {
-                say(T("Bu dosya bir CS2 Market yedeği değil."), true);
+                say(T("Bu dosya bir SkinPulse yedeği değil."), true);
             }
         };
         reader.readAsText(fileObj);

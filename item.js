@@ -1,5 +1,5 @@
 /* ==========================================
-   CS2 MARKET ANALYTICS - ITEM DETAIL
+   SKINPULSE - ITEM DETAIL
    ========================================== */
 
 const params = new URLSearchParams(window.location.search);
@@ -432,7 +432,7 @@ async function loadItemDetails() {
 
         // Ürün adı
         setText("itemName", item.name || "Unknown Item");
-        if (item.name) document.title = `${item.name} | CS2 Exchange`;
+        if (item.name) document.title = `${item.name} | SkinPulse`;
         setText(
     "itemWear",
     item.wear ? item.wear.toUpperCase() + " CONDITION" : "STANDARD ITEM"

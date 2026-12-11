@@ -1,5 +1,5 @@
 /* =========================================================
-   CS2 MARKET ANALYTICS - KİŞİSEL VERİ DEPOSU
+   SKINPULSE - KİŞİSEL VERİ DEPOSU
    config.js'den hemen SONRA, diğer betiklerden ÖNCE yüklenir.
 
    Site herkese açık bir sunucudayken her ziyaretçinin alarm,

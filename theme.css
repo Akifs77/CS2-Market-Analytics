@@ -1,5 +1,5 @@
 /* =========================================================
-   CS2 MARKET ANALYTICS - GÖRSEL CİLA KATMANI (theme.css)
+   SKINPULSE - GÖRSEL CİLA KATMANI (theme.css)
    style.css'ten SONRA yüklenir. style.css'e dokunmaz.
    Geri almak için: HTML'lerdeki theme.css <link> satırını silin.
 ========================================================= */
@@ -1174,3 +1174,19 @@ body {
     .ov-index-wrapper { height: 220px; }
     .ov-period button { padding: 6px 9px; }
 }
+
+/* ---------- SkinPulse logosu (Aralık 2026) ---------- */
+.brand-icon.brand-logo {
+    display: block;
+    padding: 0;
+    background: none;
+    object-fit: contain;
+    border-radius: 10px;
+    box-shadow: 0 6px 22px rgba(245, 197, 24, 0.22);
+    flex-shrink: 0;
+}
+.brand h1 { white-space: nowrap; }
+.brand h1 span { color: var(--t-yellow); }
+.brand p { white-space: nowrap; }
+html[data-theme="light"] .brand h1 { color: var(--t-text); }
+html[data-theme="light"] .brand h1 span { color: var(--t-yellow); }

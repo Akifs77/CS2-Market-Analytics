@@ -1,5 +1,5 @@
 /* =========================================================
-   CS2 MARKET ANALYTICS - TÜM SKİNLER
+   SKINPULSE - TÜM SKİNLER
    ---------------------------------------------------------
    market.html'de script.js / extras.js'den SONRA yüklenir.
    1) Akıllı arama: #searchInput'a resimli otomatik tamamlama,

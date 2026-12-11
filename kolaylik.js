@@ -1,5 +1,5 @@
 /* =========================================================
-   CS2 MARKET ANALYTICS - KOLAYLIK ÖZELLİKLERİ (kolaylik.js)
+   SKINPULSE - KOLAYLIK ÖZELLİKLERİ (kolaylik.js)
    ---------------------------------------------------------
    market.html ve item.html'de, diğer script'lerden SONRA yüklenir.
    - Klavye kısayolları (? ile liste)

@@ -1,5 +1,5 @@
 /* =========================================================
-   CS2 MARKET ANALYTICS - PİYASA OLAYLARI (events.js)
+   SKINPULSE - PİYASA OLAYLARI (events.js)
    Grafiklerde dikey çizgi olarak gösterilir.
    Yeni olay eklemek için listeye bir satır ekle:
      { date: "YYYY-MM-DD", end: "YYYY-MM-DD" (isteğe bağlı), type: "case" | "update" | "major" | "market", title: "..." }

@@ -1,5 +1,5 @@
 /* =========================================================
-   CS2 MARKET ANALYTICS - ÇEVİRİ SÖZLÜĞÜ
+   SKINPULSE - ÇEVİRİ SÖZLÜĞÜ
    Her satır: ["Türkçe", "English"]
    - Büyük/küçük harf önemli değil (BÜYÜK yazılan metin büyük kalır).
    - Baştaki/sondaki "· : … ." gibi işaretler otomatik korunur.
@@ -667,8 +667,8 @@ window.I18N_PAIRS = [
     ["Analizler kaydedilen Steam Market gözlemlerinden hesaplanır. Sınırlı geçmiş veri istatistiksel güvenilirliği etkileyebilir. Hareketli ortalamalar ve getiri hesapları açıklayıcı göstergelerdir; yatırım tavsiyesi ya da garanti edilmiş fiyat tahmini değildir.", "Analytics are calculated from recorded Steam Market observations. Limited historical data may affect statistical reliability. Moving averages and return calculations are descriptive indicators, not investment advice or guaranteed price predictions."],
 
     /* ---------- Tanıtım sayfası ---------- */
-    ["CS2 Exchange | Skin Piyasası Analitiği", "CS2 Exchange | Skin Market Analytics"],
-    ["CS2 Exchange ana sayfa", "CS2 Exchange home"],
+    ["SkinPulse | CS2 Skin Piyasası Analitiği", "SkinPulse | CS2 Skin Market Analytics"],
+    ["SkinPulse ana sayfa", "SkinPulse home"],
     ["Sayfa bölümleri", "Page sections"],
     ["Özellikler", "Features"],
     ["ÖZELLİKLER", "FEATURES"],
@@ -755,9 +755,9 @@ window.I18N_PAIRS = [
     ["Cevap alınamadı: {x}", "No answer received: {x}"],
 
     /* ---------- Market: üst başlıklar (İngilizce kaynak metinler) ---------- */
-    ["Market Intelligence - CS2 Market Analytics", "Market Intelligence - CS2 Market Analytics"],
-    ["CS2 Exchange | Piyasa Analitiği", "CS2 Exchange | Market Analytics"],
-    ["CS2 Exchange | Skin Detayı", "CS2 Exchange | Skin Detail"],
+    ["SkinPulse · CS2 Skin Market Analytics", "SkinPulse · CS2 Skin Market Analytics"],
+    ["SkinPulse | Piyasa Analitiği", "SkinPulse | Market Analytics"],
+    ["SkinPulse | Skin Detayı", "SkinPulse | Skin Detail"],
     /* ---------- Sunucudan gelen analiz metinleri (analysis.py) ---------- */
     ["Dengeli", "Balanced"],
     ["Aşırı satım bölgesi", "Oversold zone"],
@@ -1109,7 +1109,7 @@ window.I18N_PAIRS = [
     ["Favorilerin, alarmların ve envanterin sadece bu tarayıcıda saklanır. Başka cihaza taşımak için “Verilerimi indir” ile yedek al.", "Your favorites, alerts and inventory are stored only in this browser. Use “Download my data” to move them to another device."],
     ["Yedek dosyası indirildi.", "Backup file downloaded."],
     ["Yedek yüklendi ({n} ayar). Sayfa yenileniyor...", "Backup restored ({n} settings). Reloading..."],
-    ["Bu dosya bir CS2 Market yedeği değil.", "This file isn't a CS2 Market backup."],
+    ["Bu dosya bir SkinPulse yedeği değil.", "This file isn't a SkinPulse backup."],
     ["{n} skin · son güncelleme {x}", "{n} skins · updated {x}"],
     ["Piyasa verisi henüz yok", "No market data yet"],
     ["Sunucuya ulaşılamadı", "Server unreachable"],
@@ -1117,7 +1117,7 @@ window.I18N_PAIRS = [
     ["Aradığın sayfa bulunamadı. Bağlantı eski ya da yanlış yazılmış olabilir.", "The page you're looking for wasn't found. The link may be old or mistyped."],
     ["Piyasaya git", "Go to market"],
     ["Ana sayfa", "Home"],
-    ["Sayfa bulunamadı | CS2 Exchange", "Page not found | CS2 Exchange"],
+    ["Sayfa bulunamadı | SkinPulse", "Page not found | SkinPulse"],
     ["Derin analiz sitenin kendi günlük kayıtlarıyla yapılır.", "Deep analysis uses the site's own daily records."],
     ["Bu skin için uzun geçmiş henüz yok. Site her gün kendi kaydını tutar; birkaç gün sonra burada grafik oluşur.", "No long history for this skin yet. The site records a price every day; a chart appears here after a few days."],
     ["Yalnızca güncel fiyatlar gösteriliyor.", "Only current prices are shown."],
@@ -1135,8 +1135,8 @@ window.I18N_KEEP = [
     /^(Consumer Grade|Industrial Grade|Mil-Spec( Grade)?|Restricted|Classified|Covert|Contraband|Extraordinary|COVERT|STATTRAK|StatTrak™?)$/i,
     /Case$|Collection$|Capsule$|Package$|Knife$|Gloves$|Wraps$|Daggers$|Bayonet$|Karambit$/,
     /Major|Operation|BLAST|PGL|IEM|StarLadder|Perfect World/,
-    /^(CS2|CS2 AI|CS2 EXCHANGE|CS2 Exchange|AI|Claude|USD|TL|TRY|RSI|RSI \(14\)|SMA 30\/90|GitHub|VS|MAE|MAPE|RMSE|USD · STEAM|STEAM MARKET · USD|EN|TR)$/,
-    /^CS2 Exchange/, /python -m uvicorn/, /^(?=.*[\d-])[A-Z0-9][A-Za-z0-9\- ]{0,14}$/,
+    /^(CS2|CS2 AI|SkinPulse|SKIN|PULSE|CS2 SKIN MARKET ANALYTICS|AI|Claude|USD|TL|TRY|RSI|RSI \(14\)|SMA 30\/90|GitHub|VS|MAE|MAPE|RMSE|USD · STEAM|STEAM MARKET · USD|EN|TR)$/,
+    /^SkinPulse/, /python -m uvicorn/, /^(?=.*[\d-])[A-Z0-9][A-Za-z0-9\- ]{0,14}$/,
     /^RSI/, /^((Factory New|Minimal Wear|Field-Tested|Well-Worn|Battle-Scarred)(, )?)+$/,
     /^(AWP|AUG|FAMAS|Nova|Negev|Sawed-Off|Desert Eagle|Dual Berettas|Galil AR|Karambit|Shadow Daggers|Zeus x27|Bayonet)$/
 ];

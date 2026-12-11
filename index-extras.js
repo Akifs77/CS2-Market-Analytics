@@ -1,5 +1,5 @@
 /* =========================================================
-   CS2 MARKET ANALYTICS - ANA SAYFA EKLERİ (index-extras.js)
+   SKINPULSE - ANA SAYFA EKLERİ (index-extras.js)
    script.js ve extras.js'ten SONRA yüklenir.
    - 1 Skin Explorer: tek tıkla ekleme, "takipte" durumu, geçmiş aktarımı takibi
    - 3 Envanter: alış fiyatı, güncel değer, kâr/zarar

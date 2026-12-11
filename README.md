@@ -1,6 +1,13 @@
-# CS2 Market Analytics
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="images/skinpulse-logo-dark.svg">
+    <img src="images/skinpulse-logo-light.svg" alt="SkinPulse - CS2 Skin Market Analytics" width="440">
+  </picture>
+</p>
 
-A full-stack web app that tracks Counter-Strike 2 skin prices from the Steam Community Market, analyzes their price history and forecasts future prices with models that are evaluated by a walk-forward backtest.
+# SkinPulse: CS2 Skin Market Analytics
+
+**SkinPulse** (formerly "CS2 Market Analytics") is a full-stack web app that tracks Counter-Strike 2 skin prices from the Steam Community Market, analyzes their price history and forecasts future prices with models that are evaluated by a walk-forward backtest.
 
 **🔗 Live demo: [cs2-market-analytics.onrender.com](https://cs2-market-analytics.onrender.com)** (free hosting: the first visit after a quiet period can take about a minute to wake up)
 
@@ -206,7 +213,7 @@ This project is not affiliated with Valve or Steam.
 
 **🔗 Canlı site: [cs2-market-analytics.onrender.com](https://cs2-market-analytics.onrender.com)** (ücretsiz sunucu: bir süre kimse girmezse ilk açılış yaklaşık bir dakika sürer)
 
-CS2 skin fiyatlarını Steam'den takip eden, geçmiş fiyatları analiz eden ve geri testle seçilen modellerle fiyat tahmini yapan bir web uygulaması. Arka uç FastAPI ve SQLite, ön yüz HTML, CSS, JavaScript ve Chart.js ile yazıldı. Kurulum için yukarıdaki "Running it locally" adımlarını izleyin.
+**SkinPulse** (piyasanın nabzı), CS2 skin fiyatlarını Steam'den takip eden, geçmiş fiyatları analiz eden ve geri testle seçilen modellerle fiyat tahmini yapan bir web uygulaması. Arka uç FastAPI ve SQLite, ön yüz HTML, CSS, JavaScript ve Chart.js ile yazıldı. Kurulum için yukarıdaki "Running it locally" adımlarını izleyin.
 
 Market sekmesindeki **Tüm Skinler** tablosu takip listesinden bağımsız olarak bütün skinleri (yaklaşık 14 bin eşya) fiyat, değişim, hacim, 30 günlük tahmin ve sinyal ile gösterir; veri Skinport'tan tek istekte gelir ve 15 dakikada bir yenilenir. Arama çubuğu resimli otomatik tamamlama, yazım hatası toleransı ve "ak redline ft", "st awp", "kelebek fade" gibi kısaltmalarla çalışır. İlk kurulumda `pip install -r requirements.txt` (yeni: `brotli`) çalıştırın.
 

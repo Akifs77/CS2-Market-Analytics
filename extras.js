@@ -1,5 +1,5 @@
 /* =========================================================
-   CS2 MARKET ANALYTICS - ORTAK EKLER (extras.js)
+   SKINPULSE - ORTAK EKLER (extras.js)
    İki sayfada da script.js / item.js'ten SONRA yüklenir.
    - 4 TL desteği (USD ↔ TL düğmesi)
    - 5 Grafiklerde olay işaretleri (events.js)
@@ -418,7 +418,7 @@
             }
             updateBell();
             if (permission === "granted") {
-                new Notification("CS2 Exchange", {
+                new Notification("SkinPulse", {
                     body: window.I18N ? I18N.t("Bildirimler açık. Alarm tetiklenince burada haber vereceğim.") : "Bildirimler açık. Alarm tetiklenince burada haber vereceğim.",
                     tag: "cs2-test"
                 });

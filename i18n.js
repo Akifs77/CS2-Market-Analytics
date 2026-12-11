@@ -1,5 +1,5 @@
 /* =========================================================
-   CS2 MARKET ANALYTICS - DİL (TR / EN)
+   SKINPULSE - DİL (TR / EN)
    ---------------------------------------------------------
    <head> içinde, i18n-dict.js'den SONRA yüklenir.
    - Seçili dil localStorage "cs2Lang" içinde tutulur ("tr" | "en").
