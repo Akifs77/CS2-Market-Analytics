@@ -1173,8 +1173,8 @@ function renderMarketIndex(data) {
                             const label = this.getLabelForValue(value);
                             const d = new Date(`${label}T00:00:00`);
                             return overviewDays > 365
-                                ? d.toLocaleDateString("en-US", { month: "short", year: "2-digit" })
-                                : d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+                                ? d.toLocaleDateString(window.I18N ? I18N.locale : "en-US", { month: "short", year: "2-digit" })
+                                : d.toLocaleDateString(window.I18N ? I18N.locale : "en-US", { month: "short", day: "numeric" });
                         }
                     }
                 },
@@ -2626,13 +2626,16 @@ function showPriceNotification(entry) {
             ? "düştü"
             : "yükseldi";
 
+    // Bildirim metni DOM'da olmadığı için burada çevrilir (i18n.js).
+    const T = text => (window.I18N ? I18N.t(text) : text);
+
     const notification = new Notification(
-        `CS2 Price Alert: ${entry.item_name}`,
+        T(`CS2 Fiyat Alarmı: ${entry.item_name}`),
         {
             body:
-                `Fiyat ${conditionText}!\n` +
-                `Hedef: ${formatPrice(entry.target_price)}\n` +
-                `Tetiklenen fiyat: ${formatPrice(entry.triggered_price)}`,
+                T(`Fiyat ${conditionText}!`) + "\n" +
+                T(`Hedef: ${formatPrice(entry.target_price)}`) + "\n" +
+                T(`Tetiklenen fiyat: ${formatPrice(entry.triggered_price)}`),
             tag: `cs2-alert-${entry.id}`
         }
     );
@@ -2723,7 +2726,7 @@ function displayNotificationHistory(history) {
                 Date:
                 ${escapeHTML(
                     record.triggered_at
-                        ? new Date(record.triggered_at).toLocaleString()
+                        ? new Date(record.triggered_at).toLocaleString(window.I18N ? I18N.locale : undefined)
                         : "N/A"
                 )}
             </p>

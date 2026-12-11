@@ -18,8 +18,31 @@
         return onItemPage && id && /^\d+$/.test(id) ? Number(id) : null;
     })();
 
-    const STORE_KEY = `cs2AiChat:${ITEM_ID ?? "market"}`;
+    // Seçili dil (i18n.js). Asistan cevapları bu dilde gelir.
+    const LANG = (window.I18N && I18N.lang) || "tr";
+    const tr = (s) => (window.I18N ? I18N.t(s) : s);
+
+    // Sohbet geçmişi dile göre ayrı tutulur (dil değişince eski dildeki cevaplar karışmasın).
+    const STORE_KEY = `cs2AiChat:${ITEM_ID ?? "market"}:${LANG}`;
+    const FOCUS_KEY = `${STORE_KEY}:focus`;
     const MAX_KEEP = 30;
+
+    // Piyasa sayfasında açık skin penceresi (#skin=...) varsa asistan o skin hakkında konuşur.
+    function currentSkin() {
+        if (ITEM_ID !== null) return null;
+        const hash = window.location.hash || "";
+        if (!hash.startsWith("#skin=")) return null;
+        try { return decodeURIComponent(hash.slice(6)) || null; } catch (_) { return null; }
+    }
+
+    const QUICK_ITEM = [
+            "Bu tahmini açıkla",
+            "Tahmin ne kadar güvenilir?",
+            "Sinyal ne diyor, almak mantıklı mı?",
+            "Riskleri neler?",
+            "Fiyat neden bu kadar oynadı?",
+            "Aşınmalar arasında hangisi mantıklı?"
+        ];
 
     const QUICK = ITEM_ID !== null
         ? [
@@ -33,11 +56,33 @@
         : [
             "Piyasayı özetle",
             "Hangi skin ucuz görünüyor?",
+            "Bu hafta en çok yükselenler",
+            "100 dolara ne alınır?",
             "En riskli skin hangisi?",
             "30 günlük tahminleri karşılaştır"
         ];
 
-    let state = { messages: [], status: null, busy: false, opened: false };
+    let state = { messages: [], status: null, busy: false, opened: false, focus: null, suggestions: [] };
+
+    function loadFocus() {
+        try { return sessionStorage.getItem(FOCUS_KEY) || null; } catch (_) { return null; }
+    }
+
+    function saveFocus() {
+        try {
+            if (state.focus) sessionStorage.setItem(FOCUS_KEY, state.focus);
+            else sessionStorage.removeItem(FOCUS_KEY);
+        } catch (_) { /* önemli değil */ }
+    }
+
+    // Daha önce söylenen bilgi anahtarları: sunucu aynı şeyleri tekrar etmesin diye.
+    function seenFacts() {
+        const out = [];
+        for (const m of state.messages) {
+            if (m.role === "assistant" && Array.isArray(m.facts)) out.push(...m.facts);
+        }
+        return out.slice(-300);
+    }
 
     /* ---------------- yardımcılar ---------------- */
 
@@ -124,7 +169,7 @@
         <div class="ai-chips" id="aiChips"></div>
         <form class="ai-form" id="aiForm" autocomplete="off">
             <textarea id="aiInput" rows="1" maxlength="1000"
-                placeholder="Bir şey sor..." title="Enter: gönder, Shift+Enter: yeni satır"></textarea>
+                placeholder="Soru sor ya da skin adı yaz..." title="Enter: gönder, Shift+Enter: yeni satır"></textarea>
             <button type="submit" id="aiSend" aria-label="Gönder">➤</button>
         </form>
         <footer class="ai-foot">Geçmiş verilere dayalı yorumdur, yatırım tavsiyesi değildir. Fiyatlar USD.</footer>
@@ -139,12 +184,15 @@
     function setContextLabel() {
         const box = $("aiContext");
         if (ITEM_ID === null) {
-            box.textContent = "Konu: takip ettiğin tüm skinler";
+            const skin = currentSkin() || state.focus;
+            box.textContent = skin
+                ? tr("Konu: {x}").replace("{x}", skin)
+                : tr("Konu: tüm piyasa ve takip ettiğin skinler");
             return;
         }
         const nameEl = document.getElementById("itemName");
         const name = nameEl && nameEl.textContent.trim();
-        box.textContent = `Konu: ${name && !/loading|yükleniyor/i.test(name) ? name : "bu skin"}`;
+        box.textContent = tr("Konu: {x}").replace("{x}", name && !/loading|yükleniyor/i.test(name) ? name : tr("bu skin"));
     }
 
     function setMode() {
@@ -168,11 +216,12 @@
     }
 
     function bubble(msg) {
-        const node = el("div", { class: `ai-msg ai-${msg.role}` });
+        // Mesaj metni sözlükle çevrilmez: sunucu zaten seçili dilde cevap verir.
+        const node = el("div", { class: `ai-msg ai-${msg.role}`, "data-no-i18n": "" });
         node.innerHTML = msg.role === "user" ? `<p>${esc(msg.content)}</p>` : render(msg.content);
         if (msg.role === "assistant" && (msg.source || msg.notice)) {
             const meta = el("div", { class: "ai-meta" });
-            const src = msg.source === "claude" ? "Claude" : "kural motoru · ücretsiz";
+            const src = msg.source === "claude" ? "Claude" : tr("kural motoru · ücretsiz");
             meta.innerHTML = esc(src) + (msg.notice ? ` · <span class="ai-notice">${esc(msg.notice)}</span>` : "");
             node.appendChild(meta);
         }
@@ -192,8 +241,12 @@
     function drawChips() {
         const box = $("aiChips");
         box.innerHTML = "";
-        for (const q of QUICK) {
-            const chip = el("button", { type: "button", class: "ai-chip" });
+        // Sunucunun önerdiği (henüz konuşulmamış) sorular varsa onlar, yoksa varsayılanlar.
+        const server = (state.suggestions || []).slice(0, 4);
+        const defaults = (currentSkin() ? QUICK_ITEM : QUICK).map(tr);
+        const list = server.length ? server : defaults;
+        for (const q of list) {
+            const chip = el("button", { type: "button", class: "ai-chip", "data-no-i18n": "" });
             chip.textContent = q;
             chip.addEventListener("click", () => ask(q));
             box.appendChild(chip);
@@ -217,7 +270,7 @@
 
     async function fetchStatus() {
         try {
-            const r = await fetch(`${API_URL}/assistant/status`);
+            const r = await fetch(`${API_URL}/assistant/status?lang=${LANG}`);
             state.status = r.ok ? await r.json() : null;
         } catch (_) {
             state.status = null;
@@ -228,15 +281,22 @@
     async function intro() {
         setBusy(true);
         try {
-            const q = ITEM_ID !== null ? `?item_id=${ITEM_ID}` : "";
+            const skin = currentSkin();
+            const q = `?lang=${LANG}` + (ITEM_ID !== null ? `&item_id=${ITEM_ID}` : "")
+                + (skin ? `&skin=${encodeURIComponent(skin)}` : "");
             const r = await fetch(`${API_URL}/assistant/explain${q}`);
             if (!r.ok) throw new Error(`HTTP ${r.status}`);
             const data = await r.json();
-            state.messages.push({ role: "assistant", content: data.reply, source: "rules", intro: true });
+            state.messages.push({
+                role: "assistant", content: data.reply, source: "rules", intro: true,
+                facts: data.facts || []
+            });
+            state.suggestions = data.suggestions || [];
+            drawChips();
         } catch (error) {
             state.messages.push({
                 role: "assistant",
-                content: "Sunucuya ulaşamadım. Backend açık mı? (python -m uvicorn main:app --reload)",
+                content: tr("Sunucuya ulaşamadım. Backend açık mı? (python -m uvicorn main:app --reload)"),
                 source: "rules"
             });
         }
@@ -265,7 +325,15 @@
             const r = await fetch(`${API_URL}/assistant/chat`, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ message, item_id: ITEM_ID, history })
+                body: JSON.stringify({
+                    message,
+                    item_id: ITEM_ID,
+                    history,
+                    lang: LANG,
+                    skin: currentSkin(),
+                    focus: ITEM_ID === null ? state.focus : null,
+                    seen: seenFacts()
+                })
             });
             if (!r.ok) {
                 const detail = await r.json().catch(() => ({}));
@@ -276,8 +344,17 @@
                 role: "assistant",
                 content: data.reply,
                 source: data.source,
-                notice: data.notice || null
+                notice: data.notice || null,
+                facts: data.facts || []
             });
+            if (ITEM_ID === null && !currentSkin()) {
+                // Piyasa sayfasında adı geçen skin hatırlanır: "peki riskleri?" gibi devam soruları için.
+                if (data.skin) state.focus = data.skin;
+                saveFocus();
+                setContextLabel();
+            }
+            state.suggestions = data.suggestions || [];
+            drawChips();
             if (data.source === "claude" && state.status) {
                 state.status.used_today = (state.status.used_today || 0) + 1;
                 setMode();
@@ -285,7 +362,7 @@
         } catch (error) {
             state.messages.push({
                 role: "assistant",
-                content: `Cevap alınamadı: ${error.message}`,
+                content: tr("Cevap alınamadı: {x}").replace("{x}", error.message),
                 source: "rules",
                 error: true
             });
@@ -311,6 +388,8 @@
         if (!state.opened) {
             state.opened = true;
             state.messages = load();
+            state.focus = loadFocus();
+            setContextLabel();
             drawChips();
             redraw();
             await fetchStatus();
@@ -330,7 +409,12 @@
     $("aiClear").addEventListener("click", async () => {
         if (state.busy) return;
         state.messages = [];
+        state.focus = null;
+        state.suggestions = [];
+        saveFocus();
         save();
+        setContextLabel();
+        drawChips();
         redraw();
         await intro();
     });
@@ -348,6 +432,19 @@
     document.addEventListener("keydown", (e) => {
         if (e.key === "Escape" && !panel.hidden) close();
     });
+    // Skin penceresi açılıp kapanınca (#skin=... değişir) konu etiketi ve hazır sorular güncellenir.
+    // market-all.js history.replaceState kullandığı için hashchange gelmez; panel açıkken hafifçe kontrol edilir.
+    let lastSkin = currentSkin();
+    function watchSkin() {
+        const now = currentSkin();
+        if (now === lastSkin) return;
+        lastSkin = now;
+        if (now) state.suggestions = [];
+        setContextLabel();
+        drawChips();
+    }
+    window.addEventListener("hashchange", watchSkin);
+    setInterval(() => { if (state.opened && !panel.hidden) watchSkin(); }, 1000);
 
     // Diğer betiklerden kullanmak için: CS2AI.ask("soru")
     window.CS2AI = {

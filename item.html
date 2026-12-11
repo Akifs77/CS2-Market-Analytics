@@ -8,6 +8,9 @@
     <link rel="stylesheet" href="theme.css">
     <link rel="stylesheet" href="extras.css">
     <link rel="stylesheet" href="ai.css">
+    <link rel="stylesheet" href="layout.css">
+    <script src="i18n-dict.js"></script>
+    <script src="i18n.js"></script>
     <script>
         // Tema seçimini sayfa çizilmeden uygula (beyaz/siyah yanıp sönmesin).
         try { if (localStorage.getItem("cs2Theme") === "light") document.documentElement.dataset.theme = "light"; } catch (e) {}
@@ -24,49 +27,50 @@
             </div>
         </a>
         <nav class="main-nav">
-            <a href="market.html">Overview</a>
-            <a class="active" href="item.html">Asset Detail</a>
+            <a href="market.html">Genel Bakış</a>
+            <a class="active" href="item.html">Skin Detayı</a>
         </nav>
     </header>
 
     <main class="detail-page">
 
-        <a class="back-link" href="market.html">← Back to Market</a>
-
-        <div class="terminal-heading">
-            <div>
-                <span class="detail-eyebrow">MARKET INTELLIGENCE TERMINAL</span>
-                <h2>Asset Analysis</h2>
-                <p>Real-time market data · Historical performance · Quantitative insights</p>
-            </div>
-            <div class="terminal-status">
-                <span class="status-dot"></span>
-                <span>ANALYTICS ENGINE</span>
-            </div>
-        </div>
+        <a class="back-link" href="market.html">← Markete dön</a>
 
         <section class="detail-hero">
             <div class="detail-image-area">
                 <div class="image-glow"></div>
-                <img id="itemImage" src="" alt="Skin image">
+                <img id="itemImage" src="" alt="Skin görseli">
             </div>
 
             <div class="detail-info">
-                <span class="detail-eyebrow">CS2 MARKET ITEM</span>
-                <h2 id="itemName">Loading item...</h2>
-                <p id="itemWear" class="detail-condition">CONDITION NOT SPECIFIED</p>
+                <span class="detail-eyebrow">CS2 SKIN</span>
+                <h2 id="itemName" data-no-i18n>Yükleniyor...</h2>
+                <p id="itemWear" class="detail-condition">&nbsp;</p>
 
-                <p class="detail-label">CURRENT MARKET PRICE</p>
+                <p class="detail-label">GÜNCEL PİYASA FİYATI</p>
                 <h1 id="itemPrice">--</h1>
                 <p id="itemChange" class="detail-change">--</p>
 
-                <span id="priceStatus" class="price-status">DATA LOADING</span>
-                <p id="priceMessage" class="price-message">
-                    Market data is being loaded...
-                </p>
+                <span id="priceStatus" class="price-status">VERİ YÜKLENİYOR</span>
+                <p id="priceMessage" class="price-message">Piyasa verisi yükleniyor...</p>
+
+                <div class="lt-hero-meta">
+                    <div><span>STEAM MEDYAN</span><strong id="detailMedianPrice">--</strong></div>
+                    <div><span>24S SATIŞ</span><strong id="detailMarketVolume">--</strong></div>
+                    <div><span>SON GÜNCELLEME</span><strong id="detailMarketUpdated">--</strong></div>
+                </div>
             </div>
         </section>
 
+        <nav class="lt-tabs" id="detailTabs" role="tablist">
+            <button type="button" role="tab" data-tab="genel" class="active">Genel Bakış</button>
+            <button type="button" role="tab" data-tab="analiz">Analiz</button>
+            <button type="button" role="tab" data-tab="tahmin">Tahmin</button>
+            <button type="button" role="tab" data-tab="asinma">Aşınma</button>
+            <button type="button" role="tab" data-tab="bilgi">Skin Bilgisi</button>
+        </nav>
+
+        <div class="lt-pane active" data-pane="genel" role="tabpanel">
         <!-- AL / SAT SİNYALİ ÖZETİ -->
         <section class="x-panel x-signal-section" id="signalSection">
             <div class="chart-heading">
@@ -87,122 +91,45 @@
             <p class="x-disclaimer" id="signalDisclaimer">Yatırım tavsiyesi değildir.</p>
         </section>
 
-        <!-- SKIN TECHNICAL SPECIFICATIONS -->
-<section class="skin-specs-section">
+        <section class="chart-section detail-chart-section">
+            <div class="chart-heading">
+                <div>
+                    <span class="detail-eyebrow">FİYAT PERFORMANSI</span>
+                    <h2>Market Price History</h2>
+                    <p>Historical price movement and moving average</p>
+                </div>
 
-    <div class="chart-heading">
-        <div>
-            <span class="detail-eyebrow">01 / SKIN INFORMATION</span>
-            <h2>Skin Specifications</h2>
-            <p>Technical details and item characteristics</p>
-        </div>
-    </div>
+                <div class="chart-buttons">
+                    <button class="active" data-days="7" onclick="changeChart(7)">7D</button>
+                    <button data-days="30" onclick="changeChart(30)">30D</button>
+                    <button data-days="90" onclick="changeChart(90)">90D</button>
+                    <button data-days="365" onclick="changeChart(365)">1Y</button>
+                    <button data-days="9999" onclick="changeChart(9999)">TÜMÜ</button>
+                </div>
+            </div>
 
-    <div class="skin-specs-grid">
+            <div class="chart-legend">
+                <span><i class="legend-dot price-dot"></i> Market price</span>
+                <span><i class="legend-dot average-dot"></i> 7 günlük ortalama</span>
+                <span><i class="legend-dot sma30-dot"></i> 30 günlük ortalama</span>
+            </div>
 
-        <div class="skin-spec-card">
-            <span>FLOAT RANGE</span>
-            <strong id="detailFloatRange">Loading...</strong>
-        </div>
+            <div class="chart-container main-chart-container">
+                <canvas id="priceChart"></canvas>
+                <p id="chartMessage" class="chart-message">
+                    Loading price history...
+                </p>
+            </div>
 
-        <div class="skin-spec-card">
-            <span>RARITY</span>
-            <strong id="detailRarity">Loading...</strong>
-        </div>
+            <div class="chart-footer">
+                <span id="chartPeriodLabel">LAST 7 DAYS</span>
+                <span id="chartRecordCount">0 observations</span>
+            </div>
 
-        <div class="skin-spec-card">
-            <span>COLLECTION</span>
-            <strong id="detailCollections">Loading...</strong>
-        </div>
+            <div class="x-events" id="priceEvents" hidden></div>
+        </section>
 
-        <div class="skin-spec-card">
-            <span>AVAILABLE CASES</span>
-            <strong id="detailCases">Loading...</strong>
-        </div>
-
-        <div class="skin-spec-card">
-            <span>WEAR OPTIONS</span>
-            <strong id="detailWears">Loading...</strong>
-        </div>
-
-        <div class="skin-spec-card">
-            <span>PAINT INDEX</span>
-            <strong id="detailPaintIndex">Loading...</strong>
-        </div>
-
-    </div>
-
-</section>
-
-<!-- MARKET SNAPSHOT -->
-<section class="market-snapshot-section">
-
-    <div class="chart-heading">
-        <div>
-            <span class="detail-eyebrow">02 / MARKET INTELLIGENCE</span>
-            <h2>Market Snapshot</h2>
-            <p>Current Steam Market statistics</p>
-        </div>
-    </div>
-
-    <div class="market-snapshot-grid">
-
-        <div class="detail-stat-card">
-            <span>LOWEST PRICE</span>
-            <strong id="detailLowestPrice">--</strong>
-            <small>Steam lowest listing</small>
-        </div>
-
-        <div class="detail-stat-card">
-            <span>MEDIAN PRICE</span>
-            <strong id="detailMedianPrice">--</strong>
-            <small>Steam median price</small>
-        </div>
-
-        <div class="detail-stat-card">
-            <span>MARKET VOLUME</span>
-            <strong id="detailMarketVolume">--</strong>
-            <small>Reported sales volume</small>
-        </div>
-
-        <div class="detail-stat-card">
-            <span>LAST UPDATED</span>
-            <strong id="detailMarketUpdated">--</strong>
-            <small>Market data timestamp</small>
-        </div>
-
-    </div>
-
-    <p id="marketSnapshotMessage" class="chart-message">
-        Loading market statistics...
-    </p>
-
-</section>
-
-<!-- WEAR KARŞILAŞTIRMASI -->
-<section class="x-panel x-wear-section" id="wearSection">
-    <div class="chart-heading">
-        <div>
-            <span class="detail-eyebrow">WEAR KARŞILAŞTIRMASI</span>
-            <h2 id="wearTitle">Aynı skin, farklı aşınma</h2>
-            <p>Factory New'dan Battle-Scarred'a tüm wear fiyatları tek grafikte</p>
-        </div>
-        <div class="chart-buttons" id="wearButtons">
-            <button data-wear-days="90">90D</button>
-            <button class="active" data-wear-days="365">1Y</button>
-            <button data-wear-days="1095">3Y</button>
-            <button data-wear-days="9999">TÜMÜ</button>
-        </div>
-    </div>
-    <div class="x-wear-cards" id="wearCards"></div>
-    <div class="chart-container x-wear-chart">
-        <canvas id="wearCompareChart"></canvas>
-        <p id="wearMessage" class="chart-message">Wear fiyatları yükleniyor... (ilk seferde Steam'den 5 istek atıldığı için 20-30 sn sürebilir)</p>
-    </div>
-    <div class="x-events" id="wearEvents" hidden></div>
-</section>
-
-        <section class="detail-stats">
+        <section class="detail-stats lt-stat-strip">
             <div class="detail-stat-card">
                 <span>PERIOD LOW</span>
                 <strong id="lowestPrice">--</strong>
@@ -245,103 +172,13 @@
                 <div class="stat-accent"></div>
             </div>
         </section>
+        </div>
 
-        <section class="chart-section detail-chart-section">
-            <div class="chart-heading">
-                <div>
-                    <span class="detail-eyebrow">01 / PRICE PERFORMANCE</span>
-                    <h2>Market Price History</h2>
-                    <p>Historical price movement and moving average</p>
-                </div>
-
-                <div class="chart-buttons">
-                    <button class="active" data-days="7" onclick="changeChart(7)">7D</button>
-                    <button data-days="30" onclick="changeChart(30)">30D</button>
-                    <button data-days="90" onclick="changeChart(90)">90D</button>
-                    <button data-days="365" onclick="changeChart(365)">1Y</button>
-                    <button data-days="9999" onclick="changeChart(9999)">TÜMÜ</button>
-                </div>
-            </div>
-
-            <div class="chart-legend">
-                <span><i class="legend-dot price-dot"></i> Market price</span>
-                <span><i class="legend-dot average-dot"></i> 7 günlük ortalama</span>
-                <span><i class="legend-dot sma30-dot"></i> 30 günlük ortalama</span>
-            </div>
-
-            <div class="chart-container main-chart-container">
-                <canvas id="priceChart"></canvas>
-                <p id="chartMessage" class="chart-message">
-                    Loading price history...
-                </p>
-            </div>
-
-            <div class="chart-footer">
-                <span id="chartPeriodLabel">LAST 7 DAYS</span>
-                <span id="chartRecordCount">0 observations</span>
-            </div>
-
-            <div class="x-events" id="priceEvents" hidden></div>
-        </section>
-
-        <section class="analysis-grid">
-
-            <div class="analysis-panel">
-                <div class="panel-heading">
-                    <div>
-                        <span class="detail-eyebrow">02 / QUANTITATIVE ANALYSIS</span>
-                        <h2>Daily Returns</h2>
-                        <p>Percentage change between consecutive observations</p>
-                    </div>
-                </div>
-
-                <div class="returns-chart-container">
-                    <canvas id="returnsChart"></canvas>
-                    <p id="returnsMessage" class="chart-message">
-                        Waiting for sufficient price data...
-                    </p>
-                </div>
-            </div>
-
-            <div class="analysis-panel insight-panel">
-                <div class="panel-heading">
-                    <div>
-                        <span class="detail-eyebrow">03 / MARKET INSIGHT</span>
-                        <h2>Trend Monitor</h2>
-                        <p>Summary of the selected observation period</p>
-                    </div>
-                </div>
-
-                <div class="trend-indicator">
-                    <span class="trend-label">OBSERVED TREND</span>
-                    <strong id="trendDirection">ANALYZING...</strong>
-                    <p id="trendDescription">Waiting for market observations.</p>
-                </div>
-
-                <div class="insight-row">
-                    <span>First observation</span>
-                    <strong id="firstPrice">--</strong>
-                </div>
-                <div class="insight-row">
-                    <span>Latest observation</span>
-                    <strong id="lastPrice">--</strong>
-                </div>
-                <div class="insight-row">
-                    <span>Price range</span>
-                    <strong id="priceRange">--</strong>
-                </div>
-                <div class="insight-row">
-                    <span>Observations</span>
-                    <strong id="insightPoints">0</strong>
-                </div>
-            </div>
-
-        </section>
-
+        <div class="lt-pane" data-pane="analiz" role="tabpanel" hidden>
 <section class="insight-section" id="insightSection">
     <div class="chart-heading">
         <div>
-            <span class="detail-eyebrow">03B / MARKET INDICATORS</span>
+            <span class="detail-eyebrow">PİYASA GÖSTERGELERİ</span>
             <h2>Gelişmiş Analiz</h2>
             <p>Steam geçmişi ve sitenin kendi kayıtlarından hesaplanan göstergeler</p>
         </div>
@@ -412,10 +249,66 @@
     </div>
 </section>
 
+        <section class="analysis-grid">
+
+            <div class="analysis-panel">
+                <div class="panel-heading">
+                    <div>
+                        <span class="detail-eyebrow">GETİRİLER</span>
+                        <h2>Daily Returns</h2>
+                        <p>Percentage change between consecutive observations</p>
+                    </div>
+                </div>
+
+                <div class="returns-chart-container">
+                    <canvas id="returnsChart"></canvas>
+                    <p id="returnsMessage" class="chart-message">
+                        Waiting for sufficient price data...
+                    </p>
+                </div>
+            </div>
+
+            <div class="analysis-panel insight-panel">
+                <div class="panel-heading">
+                    <div>
+                        <span class="detail-eyebrow">TREND</span>
+                        <h2>Trend Monitor</h2>
+                        <p>Summary of the selected observation period</p>
+                    </div>
+                </div>
+
+                <div class="trend-indicator">
+                    <span class="trend-label">OBSERVED TREND</span>
+                    <strong id="trendDirection">ANALYZING...</strong>
+                    <p id="trendDescription">Waiting for market observations.</p>
+                </div>
+
+                <div class="insight-row">
+                    <span>First observation</span>
+                    <strong id="firstPrice">--</strong>
+                </div>
+                <div class="insight-row">
+                    <span>Latest observation</span>
+                    <strong id="lastPrice">--</strong>
+                </div>
+                <div class="insight-row">
+                    <span>Price range</span>
+                    <strong id="priceRange">--</strong>
+                </div>
+                <div class="insight-row">
+                    <span>Observations</span>
+                    <strong id="insightPoints">0</strong>
+                </div>
+            </div>
+
+        </section>
+        </div>
+
+        <div class="lt-pane" data-pane="tahmin" role="tabpanel" hidden>
 <section class="forecast-section">
     <div class="chart-heading">
         <div>
-            <span class="detail-eyebrow">04 / PREDICTIVE ANALYTICS</span>
+            <span class="detail-eyebrow">TAHMİN</span>
             <h2>Price Forecast</h2>
             <p>Projected market price based on historical observations</p>
         </div>
@@ -490,67 +383,79 @@
         </p>
     </div>
 </section>
-<section class="accuracy-section">
+        </div>
+
+        <div class="lt-pane" data-pane="asinma" role="tabpanel" hidden>
+<section class="x-panel x-wear-section" id="wearSection">
     <div class="chart-heading">
         <div>
-            <span class="detail-eyebrow">05 / MODEL PERFORMANCE</span>
-            <h2>Model Accuracy Dashboard</h2>
-            <p>Historical backtesting and prediction performance</p>
+            <span class="detail-eyebrow">AŞINMA KARŞILAŞTIRMASI</span>
+            <h2 id="wearTitle">Aynı skin, farklı aşınma</h2>
+            <p>Factory New'dan Battle-Scarred'a tüm aşınma fiyatları tek grafikte</p>
         </div>
-        <button onclick="loadPredictionAccuracy()" id="accuracyRefresh">
-            REFRESH
-        </button>
-    </div>
-
-    <div class="accuracy-status" id="accuracyStatus">
-        Backtesting results are loading...
-    </div>
-
-    <div class="accuracy-stats">
-        <div class="detail-stat-card">
-            <span>MAE</span>
-            <strong id="accuracyMAE">--</strong>
-            <small>Average dollar error</small>
-        </div>
-
-        <div class="detail-stat-card">
-            <span>MAPE</span>
-            <strong id="accuracyMAPE">--</strong>
-            <small>Average percentage error</small>
-        </div>
-
-        <div class="detail-stat-card">
-            <span>RMSE</span>
-            <strong id="accuracyRMSE">--</strong>
-            <small>Root mean squared error</small>
-        </div>
-
-        <div class="detail-stat-card">
-            <span>DIRECTION ACCURACY</span>
-            <strong id="accuracyDirection">--</strong>
-            <small>Correct market direction</small>
+        <div class="chart-buttons" id="wearButtons">
+            <button data-wear-days="90">90D</button>
+            <button class="active" data-wear-days="365">1Y</button>
+            <button data-wear-days="1095">3Y</button>
+            <button data-wear-days="9999">TÜMÜ</button>
         </div>
     </div>
-
-    <div class="accuracy-comparison">
-        <div>
-            <span>MODEL MAE</span>
-            <strong id="accuracyModelMAE">--</strong>
-        </div>
-        <div>
-            <span>NAIVE BASELINE MAE</span>
-            <strong id="accuracyNaiveMAE">--</strong>
-        </div>
-        <div>
-            <span>TEST OBSERVATIONS</span>
-            <strong id="accuracyTestPoints">--</strong>
-        </div>
+    <div class="x-wear-cards" id="wearCards"></div>
+    <div class="chart-container x-wear-chart">
+        <canvas id="wearCompareChart"></canvas>
+        <p id="wearMessage" class="chart-message">Aşınma fiyatları yükleniyor... (ilk seferde Steam'den 5 istek atıldığı için 20-30 sn sürebilir)</p>
     </div>
-
-    <div class="accuracy-warning" id="accuracyWarning">
-        Accuracy results will appear when sufficient historical data is available.
-    </div>
+    <div class="x-events" id="wearEvents" hidden></div>
 </section>
+        </div>
+
+        <div class="lt-pane" data-pane="bilgi" role="tabpanel" hidden>
+<section class="skin-specs-section">
+
+    <div class="chart-heading">
+        <div>
+            <span class="detail-eyebrow">SKIN BİLGİSİ</span>
+            <h2>Skin Specifications</h2>
+            <p>Technical details and item characteristics</p>
+        </div>
+    </div>
+
+    <div class="skin-specs-grid">
+
+        <div class="skin-spec-card">
+            <span>FLOAT RANGE</span>
+            <strong id="detailFloatRange">Loading...</strong>
+        </div>
+
+        <div class="skin-spec-card">
+            <span>RARITY</span>
+            <strong id="detailRarity">Loading...</strong>
+        </div>
+
+        <div class="skin-spec-card">
+            <span>COLLECTION</span>
+            <strong id="detailCollections">Loading...</strong>
+        </div>
+
+        <div class="skin-spec-card">
+            <span>AVAILABLE CASES</span>
+            <strong id="detailCases">Loading...</strong>
+        </div>
+
+        <div class="skin-spec-card">
+            <span>WEAR OPTIONS</span>
+            <strong id="detailWears">Loading...</strong>
+        </div>
+
+        <div class="skin-spec-card">
+            <span>PAINT INDEX</span>
+            <strong id="detailPaintIndex">Loading...</strong>
+        </div>
+
+    </div>
+
+</section>
+
         <div class="data-disclaimer">
             <span class="disclaimer-icon">i</span>
             <p>
@@ -560,12 +465,14 @@
                 not investment advice or guaranteed price predictions.
             </p>
         </div>
+        </div>
 
     </main>
 
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <script src="config.js"></script>
     <script src="item.js"></script>
+    <script src="layout.js"></script>
     <script src="events.js"></script>
     <script src="extras.js"></script>
     <script src="item-extras.js"></script>

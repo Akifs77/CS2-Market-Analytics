@@ -19,14 +19,19 @@ Anahtar yalnızca sunucuda okunur; tarayıcıya hiçbir zaman gönderilmez.
 
 import json
 import os
+import random
 import re
 import threading
+from collections import Counter
 from datetime import date, datetime, timedelta, timezone
 
 import analysis
 
+from . import ai_engine, skin_profile
+
 from .config import BASE_DIR, WEAR_ORDER, WEAR_SHORT, STEAM_SELLER_FEE_DIVISOR
 from .db import get_connection, load_item_series
+from .i18n import norm_lang, pick, tx
 
 ENV_PATH = BASE_DIR / ".env"
 EVENTS_PATH = BASE_DIR / "events.js"
@@ -35,10 +40,10 @@ DEFAULT_MODEL = "claude-opus-5-5"
 MAX_MESSAGE_CHARS = 1000
 MAX_HISTORY_TURNS = 10
 
-DISCLAIMER = (
-    "Bu yorumlar geçmiş fiyatlardan hesaplanan istatistiklere dayanır; "
-    "yatırım tavsiyesi değildir."
-)
+DISCLAIMER = {
+    "tr": "Bu yorumlar geçmiş fiyatlardan hesaplanan istatistiklere dayanır; yatırım tavsiyesi değildir.",
+    "en": "These comments are based on statistics calculated from past prices; they are not investment advice.",
+}
 
 
 # --------------------------------------------------
@@ -121,17 +126,21 @@ def _take_quota() -> bool:
         return True
 
 
-def status() -> dict:
+def status(lang: str = "tr") -> dict:
+    lang = norm_lang(lang)
     key = bool(_api_key())
     sdk = _sdk_available()
     used, limit = _used_today(), _daily_limit()
 
     if not key:
-        reason = ".env dosyasında ANTHROPIC_API_KEY yok: kural motoru kullanılıyor."
+        reason = pick(lang, ".env dosyasında ANTHROPIC_API_KEY yok: kural motoru kullanılıyor.",
+                      "No ANTHROPIC_API_KEY in the .env file: using the rule engine.")
     elif not sdk:
-        reason = "anthropic paketi kurulu değil (pip install anthropic): kural motoru kullanılıyor."
+        reason = pick(lang, "anthropic paketi kurulu değil (pip install anthropic): kural motoru kullanılıyor.",
+                      "The anthropic package isn't installed (pip install anthropic): using the rule engine.")
     elif used >= limit:
-        reason = f"Günlük Claude sınırı ({limit}) doldu: yarına kadar kural motoru kullanılıyor."
+        reason = pick(lang, f"Günlük Claude sınırı ({limit}) doldu: yarına kadar kural motoru kullanılıyor.",
+                      f"Daily Claude limit ({limit}) reached: using the rule engine until tomorrow.")
     else:
         reason = None
 
@@ -345,18 +354,8 @@ def _live_listing(item_id):
     }
 
 
-def item_context(item_id: int) -> dict:
-    item, series = load_item_series(item_id)
-    with get_connection() as conn:
-        row = conn.execute("SELECT name, wear FROM items WHERE id = ?", (item_id,)).fetchone()
-    name, wear = row["name"], row["wear"]
-
-    if not series:
-        return {"type": "item", "item_id": item_id, "name": name, "wear": wear,
-                "no_data": True}
-
-    events = load_events()
-    today = datetime.now(timezone.utc).date()
+def _series_block(series, events, today) -> dict:
+    """Günlük fiyat serisinden metrikler, tahminler, sinyal ve olaylar."""
     # Son kayıt eskiyse (ör. Steam'de artık satılmayan skin) pencereyi son kayda kadar uzat.
     stale_days = max(0, (today - series[-1]["date"]).days)
     m30 = analysis.compute_metrics(series, 30 + stale_days)
@@ -364,17 +363,7 @@ def item_context(item_id: int) -> dict:
     ind = m30.get("indicators") or {}
     sig = analysis.signal(series, 30)
     price = series[-1]["price"]
-
     return {
-        "type": "item",
-        "item_id": item_id,
-        "name": name,
-        "wear": wear,
-        "currency": "USD (Steam Community Market)",
-        "today": today.isoformat(),
-        "note_prices": "last_price = günlük medyan satış fiyatı (analizler buna dayanır); "
-                       "live_steam = sayfada görünen anlık en ucuz ilan.",
-        "live_steam": _live_listing(item_id),
         "last_price": round(price, 2),
         "last_price_date": series[-1]["date"].isoformat(),
         "days_since_last_price": stale_days,
@@ -395,12 +384,125 @@ def item_context(item_id: int) -> dict:
             "caution": sig.get("caution"),
         },
         "notable_moves_last_year": _notable_moves(series, events),
+    }
+
+
+def _events_block(events, today) -> dict:
+    return {
         "recent_events": [_event_public(e) for e in events
                           if today - timedelta(days=90) <= e["end"] and e["date"] <= today],
         "upcoming_events": [_event_public(e) for e in events if e["date"] > today],
-        "wear_compare_cached": _wear_cache(name),
-        "my_inventory": _inventory_for(item_id, price),
     }
+
+
+def _safe_profile(market_hash_name, steam_price=None):
+    if not market_hash_name:
+        return None
+    try:
+        return skin_profile.profile(market_hash_name, steam_price)
+    except Exception as error:  # profil yoksa asistan yine çalışsın
+        print(f"Skin profili alınamadı ({market_hash_name}): {error}")
+        return None
+
+
+def item_context(item_id: int) -> dict:
+    item, series = load_item_series(item_id)
+    with get_connection() as conn:
+        row = conn.execute("SELECT name, wear, market_hash_name FROM items WHERE id = ?", (item_id,)).fetchone()
+    name, wear = row["name"], row["wear"]
+    mhn = row["market_hash_name"] or (f"{name} ({wear})" if wear else name)
+    display = name + (f" ({wear})" if wear else "")
+
+    if not series:
+        return {"type": "item", "item_id": item_id, "name": name, "wear": wear,
+                "display_name": display, "market_hash_name": mhn,
+                "profile": _safe_profile(mhn), "no_data": True}
+
+    events = load_events()
+    today = datetime.now(timezone.utc).date()
+    block = _series_block(series, events, today)
+    live = _live_listing(item_id)
+    steam_ref = (live or {}).get("lowest_listing") or block["last_price"]
+
+    return {
+        "type": "item",
+        "item_id": item_id,
+        "name": name,
+        "wear": wear,
+        "display_name": display,
+        "market_hash_name": mhn,
+        "currency": "USD (Steam Community Market)",
+        "today": today.isoformat(),
+        "note_prices": "last_price = günlük medyan satış fiyatı (analizler buna dayanır); "
+                       "live_steam = sayfada görünen anlık en ucuz ilan; "
+                       "profile.skinport = Skinport satış özeti (Steam'den genelde ucuzdur).",
+        "live_steam": live,
+        **block,
+        **_events_block(events, today),
+        "wear_compare_cached": _wear_cache(name),
+        "my_inventory": _inventory_for(item_id, block["last_price"]),
+        "profile": _safe_profile(mhn, steam_ref),
+    }
+
+
+def skin_context(market_hash_name: str, allow_fetch: bool = True) -> dict | None:
+    """Takip listesinde olmayan herhangi bir skin için bağlam (Skinport + varsa Steam geçmişi)."""
+    prof = _safe_profile(market_hash_name)
+    if prof is None:
+        return None
+    if prof["skinport"] is not None:
+        tracked = (skin_profile._state().get("by_name") or {}).get(market_hash_name, {}).get("tracked_id")
+        if tracked:
+            try:
+                ctx = item_context(tracked)
+                if not ctx.get("no_data"):
+                    return ctx
+            except Exception:
+                pass
+
+    events = load_events()
+    today = datetime.now(timezone.utc).date()
+    ctx = {
+        "type": "item",
+        "item_id": None,
+        "name": prof["base_name"],
+        "wear": prof["wear"],
+        "display_name": market_hash_name,
+        "market_hash_name": market_hash_name,
+        "currency": "USD (Skinport, Steam geçmişi varsa Steam)",
+        "today": today.isoformat(),
+        "profile": prof,
+        **_events_block(events, today),
+    }
+    # Günlük seri: önce Steam geçmişi (önbellek/çerez), yoksa kendi Skinport kayıtlarımız
+    rows = []
+    try:
+        from . import market_all
+        if allow_fetch:
+            rows, _status = market_all._steam_history_series(market_hash_name)
+        if len(rows) < 30:
+            with get_connection() as conn:
+                snaps = conn.execute(
+                    "SELECT date, price, volume FROM market_snap_daily WHERE market_hash_name = ? ORDER BY date",
+                    (market_hash_name,)).fetchall()
+            if len(snaps) > len(rows):
+                rows = [(r["date"], r["price"], r["volume"]) for r in snaps]
+    except Exception as error:
+        print(f"Skin geçmişi alınamadı ({market_hash_name}): {error}")
+        rows = []
+    if len(rows) >= 30:
+        try:
+            series = analysis.build_series(rows, [])
+            if series:
+                ctx.update(_series_block(series, events, today))
+                ctx["series_source"] = "steam_history"
+        except Exception as error:
+            print(f"Skin analizi yapılamadı ({market_hash_name}): {error}")
+    if ctx.get("last_price") is not None and prof.get("skinport", {}) and prof["skinport"].get("price"):
+        prof["skinport"]["steam_price"] = ctx["last_price"]
+        prof["skinport"]["steam_vs_skinport_percent"] = round(
+            (ctx["last_price"] / prof["skinport"]["price"] - 1) * 100, 1)
+    return ctx
 
 
 # --------------------------------------------------
@@ -451,285 +553,129 @@ def market_context() -> dict:
 
     today = datetime.now(timezone.utc).date()
     events = load_events()
+    all_market, rows = None, []
+    try:
+        from . import market_all
+        if skin_profile.has_market_data():
+            all_market = market_all.movers(limit=30)
+            for key in ("gainers", "losers", "most_traded"):
+                all_market[key + "_long"] = all_market[key]
+                all_market[key] = all_market[key][:6]
+            rows = market_all._state.get("rows") or []
+    except Exception as error:
+        print(f"Tüm piyasa özeti alınamadı: {error}")
     return {
         "type": "market",
         "today": today.isoformat(),
-        "currency": "USD (Steam Community Market)",
+        "currency": "USD (Steam Community Market; all_market = Skinport)",
         "items": items,
-        "recent_events": [_event_public(e) for e in events
-                          if today - timedelta(days=90) <= e["end"] and e["date"] <= today],
-        "upcoming_events": [_event_public(e) for e in events if e["date"] > today],
+        "all_market": all_market,
+        "_rows": rows,
+        **_events_block(events, today),
     }
 
 
 # --------------------------------------------------
-# KURAL MOTORU (ücretsiz, her zaman çalışır)
+# KURAL MOTORU (ücretsiz, her zaman çalışır) -> server/ai_engine.py
 # --------------------------------------------------
 
-RELIABILITY_TR = {"high": "yüksek", "medium": "orta", "low": "düşük"}
-
-INTENTS = {
-    "forecast": r"tahmin|forecast|gelecek|ileride|olacak|ne olur|yüksel|düşer|artar|azalır|model|hedef",
-    "reliability": r"güven|doğru|isabet|hata|backtest|geri test|mae|mape|tutar",
-    "signal": r"\b(al|alayım|alınır|almalı|alsam|sat|satayım|satmalı|satsam|tut)\b|ucuz|pahalı|sinyal|yatırım|mantıklı|fırsat",
-    "risk": r"risk|volatil|oynak|dalgalan|drawdown|kayıp|zarar|tehlike",
-    "wear": r"wear|aşınma|factory|minimal|field|battle|well|\b(fn|mw|ft|ww|bs)\b",
-    "events": r"neden|niye|niçin|olay|major|kasa|güncelleme|turnuva|sebep",
-    "liquidity": r"likidite|hacim|satış adedi|kaç tane satıl|volume",
-}
+FOLLOW_UP_RE = re.compile(
+    r"\b(bu|bunun|buna|bunu|onun|ona|onu|o skin|peki|ya|its|it|this|that|this one|that one)\b")
+SKIN_TOPICS = {"wear", "stattrak", "profit", "reliability", "history", "info", "similar",
+               "liquidity", "fee", "timing", "forecast", "risk", "signal", "price", "events", "more"}
 
 
-def _detect(message: str) -> list[str]:
-    text = (message or "").lower()
-    return [name for name, pattern in INTENTS.items() if re.search(pattern, text)]
+def rule_answer(ctx: dict, message: str = "", lang: str = "tr", seen=None, rng=None) -> dict:
+    """Kural motoru cevabı: {"text", "facts", "suggestions"}."""
+    lang = norm_lang(lang)
+    rng = rng or random.Random()
+    seen_counts = Counter(seen or [])
+    message = message or ""
+    intents = ai_engine.detect(message) if message else set()
+    words = ai_engine.fold(message).split()
+    subject = ctx.get("display_name")
 
+    # Selam / teşekkür / yardım
+    for kind in ("help", "thanks", "greet"):
+        if kind in intents and (kind == "help" or len(words) <= 4):
+            return {"text": ai_engine.small_talk(kind, lang, rng, subject), "facts": [kind],
+                    "suggestions": _default_suggestions(ctx, lang, rng)}
 
-def _usd(v):
-    return "--" if v is None else f"${v:,.2f}"
+    if ctx.get("type") == "compare":
+        return {"text": ai_engine.compare_text(ctx["a"], ctx["b"], lang), "facts": ["compare"],
+                "suggestions": []}
 
-
-def _sgn(v, suffix="%"):
-    return "--" if v is None else f"{v:+.1f}{suffix}"
-
-
-def _num(v):
-    return "--" if v is None else v
-
-
-def _rule_forecast(ctx):
-    lines = []
-    for key in ("forecast_7d", "forecast_30d"):
-        fc = ctx.get(key) or {}
-        if not fc.get("success"):
-            lines.append(f"- {key[9:-1]} günlük tahmin üretilemedi: {fc.get('message') or 'yeterli veri yok'}.")
-            continue
-        lo, hi = fc["band_90"]
-        lines.append(
-            f"- **{fc['horizon_days']} gün** sonra ({fc['target_date']}) beklenen fiyat "
-            f"**{_usd(fc['predicted_price'])}** ({_sgn(fc['predicted_change_percent'])}). "
-            f"%90 aralık: {_usd(lo)} – {_usd(hi)}. Model: {fc['model']}, "
-            f"güvenilirlik: {RELIABILITY_TR.get(fc['reliability'], fc['reliability'])}."
-        )
-    fc = ctx.get("forecast_30d") or {}
-    text = "**Tahmin**\n" + "\n".join(lines)
-    if fc.get("success"):
-        text += (
-            "\n\nBu tahmin, sitedeki 5 modelin geçmiş veride yarıştırılmasıyla seçildi: "
-            f"geri testte en az hatayı **{fc['model']}** yaptı. Aralığın genişliği, "
-            "modelin geçmişte ne kadar yanıldığından hesaplanır; aralık genişse belirsizlik yüksektir."
-        )
-        if not fc["backtest"].get("beats_naive"):
-            text += (
-                "\n\n⚠️ Ancak bu skinde hiçbir model 'fiyat aynı kalır' varsayımından belirgin şekilde "
-                "iyi değil. Yani tahmin, bugünkü fiyattan çok farklı bir bilgi taşımıyor."
-            )
-    return text
-
-
-def _rule_reliability(ctx):
-    fc = ctx.get("forecast_30d") or ctx.get("forecast_7d") or {}
-    if not fc.get("success"):
-        return "**Güvenilirlik**\nGeri test için yeterli günlük veri yok."
-    bt = fc["backtest"]
-    models = bt.get("models") or {}
-    naive = next((v for k, v in models.items() if "naive" in (k or "").lower()), None)
-    best = models.get(bt.get("best_model")) or {}
-    lines = [f"**Güvenilirlik ({fc['horizon_days']} günlük ufuk)**"]
-    lines.append(
-        f"Model {bt['test_window'][0]} – {bt['test_window'][1]} arasında {bt['test_points']} kez "
-        "geçmişe dönük denendi (walk-forward geri test)."
-    )
-    if best:
-        lines.append(
-            f"- En iyi model **{bt['best_model']}**: ortalama hata {_usd(best.get('mae'))} "
-            f"(%{best.get('mape_percent')}), yön isabeti "
-            f"{'%' + str(best.get('directional_accuracy_percent')) if best.get('directional_accuracy_percent') is not None else '--'}."
-        )
-    if naive:
-        lines.append(f"- Kıyas: 'fiyat aynı kalır' varsayımının hatası {_usd(naive.get('mae'))} (%{naive.get('mape_percent')}).")
-    if bt.get("beats_naive"):
-        lines.append("Model basit varsayımdan daha iyi; yani tahminde gerçek bir bilgi var.")
-    else:
-        lines.append("Model 'fiyat aynı kalır' varsayımını geçemedi; bu tahmini zayıf kabul et.")
-    return "\n".join(lines)
-
-
-def _rule_signal(ctx):
-    sig = ctx.get("signal") or {}
-    lines = [f"**Sinyal: {sig.get('label', '--')}** (puan {sig.get('score')} / ±{sig.get('max_score')})"]
-    for f in sig.get("factors") or []:
-        pts = f.get("points") or 0
-        mark = "🟢" if pts > 0 else ("🔴" if pts < 0 else "⚪")
-        lines.append(f"- {mark} {f['name']}: {f['value']} — {f.get('note', '')}")
-    if sig.get("caution"):
-        lines.append(f"\n⚠️ {sig['caution']}")
-    lines.append(
-        "\nPuan, ucuzluk göstergelerini (RSI, 90 günlük ortalamaya uzaklık, 1 yıllık aralıktaki yer) "
-        "trend ve tahminle toplar. +1.5 üstü 'ucuz', -1.5 altı 'pahalı' sayılır."
-    )
-    return "\n".join(lines)
-
-
-def _rule_risk(ctx):
-    ind = ctx.get("indicators") or {}
-    vol = ind.get("daily_volatility_percent")
-    level = "düşük" if vol is not None and vol < 2 else ("orta" if vol is not None and vol < 4 else "yüksek")
-    lines = ["**Risk**"]
-    if vol is None:
-        lines.append(f"- Son 30 günde fiyat kaydı yok (son kayıt {ctx.get('last_price_date')}), oynaklık hesaplanamadı.")
-    else:
-        lines.append(f"- Günlük oynaklık %{vol} (yıllık %{_num(ind.get('annual_volatility_percent'))}): {level}.")
-    lines.append(f"- Son dönem en büyük düşüş: %{_num(ind.get('max_drawdown_percent'))}.")
-    lines.append(
-        f"- Tüm zamanların zirvesi {_usd(ind.get('all_time_high'))} ({ind.get('all_time_high_date')}), "
-        f"dibi {_usd(ind.get('all_time_low'))} ({ind.get('all_time_low_date')})."
-    )
-    lines.append(f"- Likidite: {_num(ind.get('liquidity'))} (30 günlük ortalama {_num(ind.get('avg_daily_volume_30d'))} satış/gün).")
-    lines.append("Steam satışta yaklaşık %15 kesinti alır; kâr için fiyatın en az bu kadar yükselmesi gerekir.")
-    return "\n".join(lines)
-
-
-def _rule_wear(ctx):
-    wears = ctx.get("wear_compare_cached")
-    if not wears:
-        return ("**Aşınma karşılaştırması**\nBu skin için kayıtlı aşınma verisi yok. "
-                "Detay sayfasındaki 'Wear karşılaştırması' bölümü açılınca veriler çekilir, sonra tekrar sor.")
-    lines = ["**Aşınma karşılaştırması**"]
-    priced = [w for w in wears if w.get("price")]
-    for w in wears:
-        lines.append(f"- {w['wear']}: {_usd(w.get('price'))}" + (f", hacim {w['volume']}" if w.get("volume") else ""))
-    if len(priced) >= 2:
-        cheap = min(priced, key=lambda w: w["price"])
-        dear = max(priced, key=lambda w: w["price"])
-        lines.append(f"En ucuz {cheap['wear']}, en pahalı {dear['wear']} (fark x{dear['price'] / cheap['price']:.1f}).")
-    return "\n".join(lines)
-
-
-def _rule_events(ctx):
-    lines = ["**Fiyatı oynatan dönemler (son 1 yıl)**"]
-    moves = ctx.get("notable_moves_last_year") or []
-    if not moves:
-        lines.append("Belirgin bir hareket bulunamadı.")
-    for m in moves:
-        ev = ", ".join(e["title"] for e in m["events_nearby"]) or "yakınında kayıtlı olay yok"
-        lines.append(f"- {m['week_ending']} haftası: {_sgn(m['change_7d_percent'])} "
-                     f"({_usd(m['from_price'])} → {_usd(m['to_price'])}). Olay: {ev}.")
-    up = ctx.get("upcoming_events") or []
-    if up:
-        lines.append("Yaklaşan: " + ", ".join(f"{e['title']} ({e['date']})" for e in up[:3]) + ".")
-    lines.append("Olay eşleşmesi zaman yakınlığına dayanır; nedensellik kanıtı değildir.")
-    return "\n".join(lines)
-
-
-def _rule_liquidity(ctx):
-    ind = ctx.get("indicators") or {}
-    return (
-        "**Likidite**\n"
-        f"- Seviye: {ind.get('liquidity')}\n"
-        f"- Son 7 gün ortalama {ind.get('avg_daily_volume_7d')} satış/gün, 30 gün {ind.get('avg_daily_volume_30d')}.\n"
-        f"- Hacim trendi {_sgn(ind.get('volume_trend_percent'))}.\n"
-        "Likidite düşükse hem alırken hem satarken fiyat beklediğinden kötü olabilir."
-    )
-
-
-def _rule_summary(ctx):
-    ind = ctx.get("indicators") or {}
-    fc = ctx.get("forecast_30d") or {}
-    sig = ctx.get("signal") or {}
-    name = ctx["name"] + (f" ({ctx['wear']})" if ctx.get("wear") else "")
-    stale = ctx.get("days_since_last_price") or 0
-    parts = [
-        f"**{name}** son günlük satış fiyatı **{_usd(ctx['last_price'])}** ({ctx['last_price_date']})."
-        + (f" ⚠️ Son fiyat {stale} gün önce; değişimler o tarihe göredir." if stale > 7 else ""),
-    ]
-    live = ctx.get("live_steam") or {}
-    if live.get("lowest_listing"):
-        parts.append(
-            f"(Steam'deki anlık en ucuz ilan {_usd(live['lowest_listing'])}; analizler günlük satış fiyatına dayanır.)"
-        )
-    parts += [
-        f"Değişim: 7 gün {_sgn(ind.get('change_7d_percent'))}, 30 gün {_sgn(ind.get('change_30d_percent'))}, "
-        f"1 yıl {_sgn(ind.get('change_365d_percent'))}. Trend: {ind.get('trend_signal', '--')}, RSI {ind.get('rsi_14', '--')}.",
-    ]
-    if fc.get("success"):
-        parts.append(
-            f"30 günlük tahmin {_usd(fc['predicted_price'])} ({_sgn(fc['predicted_change_percent'])}), "
-            f"model {fc['model']}, güvenilirlik {RELIABILITY_TR.get(fc['reliability'], fc['reliability'])}"
-            + ("." if fc["backtest"].get("beats_naive") else ", ama model basit 'sabit fiyat' varsayımını geçemedi.")
-        )
-    parts.append(f"Sinyal: **{sig.get('label', '--')}** (puan {sig.get('score')}).")
-    if sig.get("caution"):
-        parts.append(f"⚠️ {sig['caution']}")
-    inv = ctx.get("my_inventory")
-    if inv:
-        parts.append(f"Envanterinde {inv['quantity']} adet var; Steam kesintisi sonrası kâr/zarar {_usd(inv['profit_after_steam_fee'])}.")
-    return "\n".join(parts)
-
-
-def _rule_market(ctx, intents):
-    items = [i for i in ctx["items"] if not i.get("no_data")]
-    if not items:
-        return "Henüz fiyat verisi olan skin yok."
-
-    def row(i, extra):
-        return f"- **{i['name']}** ({i.get('wear') or '-'}) {_usd(i['price'])}: {extra}"
-
-    if "signal" in intents:
-        ranked = sorted(items, key=lambda i: i.get("signal_score") or 0, reverse=True)
-        lines = ["**Sinyal sıralaması (ucuzdan pahalıya)**"]
-        lines += [row(i, f"{i['signal']} (puan {i['signal_score']})") for i in ranked]
-    elif "risk" in intents:
-        ranked = sorted(items, key=lambda i: i.get("daily_volatility_percent") or -1, reverse=True)
-        lines = ["**Risk sıralaması (en oynaktan sakine)**"]
-        lines += [row(i, f"günlük oynaklık %{i['daily_volatility_percent']}, likidite {i['liquidity']}"
-                         if i.get("daily_volatility_percent") is not None
-                         else f"son 30 günde satış yok (son kayıt {i['last_price_date']}), oynaklık hesaplanamadı")
-                  for i in ranked]
-    elif "forecast" in intents or "reliability" in intents:
-        ranked = sorted(items, key=lambda i: i.get("forecast_30d_change_percent") or 0, reverse=True)
-        lines = ["**30 günlük tahminler**"]
-        lines += [row(i, f"{_sgn(i['forecast_30d_change_percent'])} ({i['forecast_model']}, "
-                         f"güvenilirlik {RELIABILITY_TR.get(i['forecast_reliability'], i['forecast_reliability'])}"
-                         f"{'' if i['forecast_beats_naive'] else ', sabit fiyatı geçemedi'})") for i in ranked]
-    else:
-        up = max(items, key=lambda i: i.get("change_30d_percent") or -999)
-        down = min(items, key=lambda i: i.get("change_30d_percent") or 999)
-        cheap = [i for i in items if i.get("signal") == "Ucuz görünüyor"]
-        dear = [i for i in items if i.get("signal") == "Pahalı görünüyor"]
-        lines = [f"**Piyasa özeti** ({len(items)} skin takipte)"]
-        lines.append(f"- 30 günde en çok yükselen: {up['name']} {_sgn(up['change_30d_percent'])}")
-        lines.append(f"- 30 günde en çok düşen: {down['name']} {_sgn(down['change_30d_percent'])}")
-        lines.append("- Ucuz görünenler: " + (", ".join(i["name"] for i in cheap) or "yok"))
-        lines.append("- Pahalı görünenler: " + (", ".join(i["name"] for i in dear) or "yok"))
-        up_ev = ctx.get("upcoming_events") or []
-        if up_ev:
-            lines.append("- Yaklaşan olay: " + ", ".join(f"{e['title']} ({e['date']})" for e in up_ev[:2]))
-        lines.append("\nBir skin hakkında ayrıntı için o skinin detay sayfasında bana sor.")
-    return "\n".join(lines)
-
-
-def rule_reply(ctx: dict, message: str = "") -> str:
-    intents = _detect(message)
+    if ctx.get("type") == "weapon":
+        facts = ai_engine.weapon_facts(ctx["weapon"], ctx.get("_rows") or [], lang, rng)
+        text, keys, sugg = ai_engine.compose(facts, intents & {"signal", "price", "traded"}, seen_counts,
+                                             lang, rng, max_n=3, suggest_map=ai_engine.SUGGEST_MARKET,
+                                             page_kind="market")
+        if text:
+            return {"text": text, "facts": keys, "suggestions": sugg}
 
     if ctx.get("type") == "market":
-        return _rule_market(ctx, intents) + f"\n\n_{DISCLAIMER}_"
+        facts = ai_engine.market_facts(ctx, message, lang, rng, seen_counts)
+        eff = set(intents)
+        if ai_engine.parse_budget(message):
+            eff = {"budget"}
+        elif any(re.search(p, ai_engine.fold(message)) for p in ai_engine.CATEGORY_WORDS.values()):
+            eff = (eff & {"signal", "risk", "forecast", "gainers", "losers"}) or {"category"}
+        eff -= {"more", "price"}
+        if not eff:
+            eff = {"summary"}
+        text, keys, sugg = ai_engine.compose(facts, eff, seen_counts, lang, rng, max_n=4,
+                                             suggest_map=ai_engine.SUGGEST_MARKET, page_kind="market")
+        if not text:
+            text = pick(lang, "Henüz piyasa verisi yok. Backend açıkken birkaç dakika içinde gelir.",
+                        "There's no market data yet. It arrives within a few minutes while the backend runs.")
+            keys = []
+        return _with_disclaimer(text, keys, eff, seen_counts, lang, sugg)
 
-    if ctx.get("no_data"):
-        return f"**{ctx['name']}** için henüz fiyat verisi yok. Önce Steam geçmişini içe aktar."
+    if ctx.get("no_data") and not ctx.get("profile"):
+        return {"text": pick(lang,
+                             f"**{ctx.get('display_name') or ctx.get('name')}** için henüz fiyat verisi yok. Önce Steam geçmişini içe aktar.",
+                             f"There's no price data for **{ctx.get('display_name') or ctx.get('name')}** yet. Import the Steam history first."),
+                "facts": [], "suggestions": []}
 
-    builders = {
-        "forecast": _rule_forecast,
-        "reliability": _rule_reliability,
-        "signal": _rule_signal,
-        "risk": _rule_risk,
-        "wear": _rule_wear,
-        "events": _rule_events,
-        "liquidity": _rule_liquidity,
-    }
-    sections = [builders[i](ctx) for i in intents if i in builders]
-    if not sections:
-        sections = [_rule_summary(ctx), _rule_forecast(ctx)]
-    return "\n\n".join(sections) + f"\n\n_{DISCLAIMER}_"
+    facts = ai_engine.item_facts(ctx, message, lang, rng)
+    eff = set(intents)
+    if not message:
+        eff = {"summary"}
+    elif eff <= {"more"}:
+        eff = set(ai_engine.TOPIC_TAGS) | {"summary", "price"} if eff else {"summary"}
+    max_n = 5 if eff == {"summary"} else 3 if len(eff) <= 2 else 4
+    text, keys, sugg = ai_engine.compose(facts, eff, seen_counts, lang, rng, max_n=max_n,
+                                         allow_closer=bool(message), forced=ai_engine.forced_facts(message))
+    if not text:
+        # Sorulan konuda veri yok: söylenmemiş bir şey anlat
+        text, keys, sugg = ai_engine.compose(facts, set(ai_engine.TOPIC_TAGS) | {"summary"},
+                                             seen_counts, lang, rng, max_n=3)
+        if text:
+            text = pick(lang, "Bu soruya doğrudan cevap verecek veri yok, ama işine yarayabilecekler:\n",
+                        "I don't have data that answers that directly, but here's what might help:\n") + text
+    if not text:
+        text = pick(lang, "Bu skin için yorum yapacak kadar veri yok.", "There isn't enough data on this skin to comment.")
+        keys = []
+    return _with_disclaimer(text, keys, eff, seen_counts, lang, sugg)
+
+
+def _with_disclaimer(text, keys, intents, seen_counts, lang, sugg):
+    if intents & {"signal", "timing", "profit", "budget"} and seen_counts.get("disclaimer", 0) < 1:
+        text += "\n\n" + ai_engine.DISCLAIMER[lang]
+        keys = keys + ["disclaimer"]
+    return {"text": text, "facts": keys, "suggestions": sugg}
+
+
+def _default_suggestions(ctx, lang, rng):
+    table = ai_engine.SUGGEST_MARKET if ctx.get("type") in ("market", "weapon") else ai_engine.SUGGEST_ITEM
+    keys = list(table)
+    rng.shuffle(keys)
+    return [table[k][1] if lang == "en" else table[k][0] for k in keys[:3]]
+
+
+def rule_reply(ctx: dict, message: str = "", lang: str = "tr", seen=None) -> str:
+    """Geriye dönük uyumluluk: yalnızca metni döndürür."""
+    return rule_answer(ctx, message, lang, seen)["text"]
 
 
 # --------------------------------------------------
@@ -741,8 +687,10 @@ Kullanıcı Counter-Strike 2 skinlerinin Steam pazarı fiyatlarını takip ediyo
 Görevin sitenin ürettiği analizleri ve tahminleri açıklamak, skinleri yorumlamak.
 
 Kurallar:
-- Her zaman Türkçe, samimi ama net yaz. Kısa tut: genelde 3-8 cümle ya da kısa maddeler. \
-Kullanıcı ayrıntı isterse uzat.
+- Cevap dili aşağıdaki CEVAP DİLİ satırında yazar; kullanıcı başka dilde yazsa bile o dilde cevap ver. \
+Samimi ama net yaz. Kısa tut: genelde 3-8 cümle ya da kısa maddeler. Kullanıcı ayrıntı isterse uzat.
+- SİTE VERİSİ'ndeki etiketler (model adı, trend, sinyal notları) Türkçe olabilir; İngilizce cevapta \
+bunları İngilizceye çevirerek kullan.
 - Yalnızca aşağıdaki SİTE VERİSİ'ne dayan. Veride olmayan bir fiyatı, olayı ya da sayıyı uydurma; \
 bilmiyorsan "sitede bu veri yok" de. Sayıları veriden aynen kullan, para birimi USD.
 - Tahmini açıklarken: hangi modelin neden seçildiğini (walk-forward geri testte en düşük hata), \
@@ -753,6 +701,15 @@ ne anlama geldiğini sade dille anlat. Model naive'i geçemiyorsa bunu açıkça
 - Kesin "al" ya da "sat" emri verme; veri ne gösteriyor onu söyle, riskleri (oynaklık, likidite, \
 Steam'in ~%15 satış kesintisi, kasa/güncelleme/major etkisi) hatırlat. Gerekirse bunun yatırım \
 tavsiyesi olmadığını tek cümleyle ekle, her cevapta tekrarlama.
+- SPESİFİK OL: genel laflar yerine bu skine özgü sayıları kullan. profile alanında Skinport fiyatı, \
+aşınma (wear) fiyatları, StatTrak/Souvenir primi, float aralığı (hangi aşınmaların hiç olmadığı), \
+nadirlik, koleksiyon/kasa, benzer fiyatlı alternatifler (peers), silah içindeki fiyat sırası (ranks), \
+arz (listings, supply_days) ve Steam-Skinport farkı var; soruyla ilgili olanları kullan.
+- TEKRARLAMA: sohbet geçmişinde zaten söylediğin bilgiyi ve cümle kalıbını tekrar etme; aynı soru \
+yeniden gelirse farklı bir açıdan, henüz söylemediğin verilerle cevap ver. Her cevaba aynı girişle başlama.
+- type "compare" ise iki skini (a, b) yan yana kıyasla; type "weapon" ise o silahın skinlerini (top_skins) yorumla. \
+type "market" ise all_market (Skinport'taki tüm piyasa: yükselen/düşen/en çok satılan) ve takip listesini (items) kullan.
+- Kullanıcı "X dolara aldım" derse Steam kesintisiyle (fiyat/1.15) kâr/zararı hesapla.
 - Konu CS2 skinleri ve bu sitenin dışına çıkarsa kibarca konuya geri dön.
 - Biçim: düz metin, gerekirse **kalın** ve "- " ile başlayan maddeler. Tablo ve başlık kullanma."""
 
@@ -777,14 +734,23 @@ def _clean_history(history) -> list[dict]:
     return out
 
 
-def _call_claude(ctx: dict, message: str, history: list[dict]) -> tuple[str | None, str | None]:
+LANGUAGE_LINE = {
+    "tr": "CEVAP DİLİ: Türkçe. Her cevabı Türkçe yaz.",
+    "en": "ANSWER LANGUAGE: English. Write every answer in English, even if the user writes in Turkish.",
+}
+
+
+def _call_claude(ctx: dict, message: str, history: list[dict], lang: str = "tr") -> tuple[str | None, str | None]:
     """(cevap, hata_notu) döndürür. Cevap None ise kural motoruna düşülür."""
     import anthropic
 
+    lang = norm_lang(lang)
+    L = lambda tr, en: pick(lang, tr, en)
     client = anthropic.Anthropic(api_key=_api_key(), timeout=90, max_retries=2)
     data = json.dumps(ctx, ensure_ascii=False, default=str)
     system = [
         {"type": "text", "text": SYSTEM_PROMPT},
+        {"type": "text", "text": LANGUAGE_LINE[lang]},
         {"type": "text", "text": "SİTE VERİSİ (JSON):\n" + data},
     ]
     messages = _clean_history(history) + [{"role": "user", "content": message}]
@@ -809,31 +775,31 @@ def _call_claude(ctx: dict, message: str, history: list[dict]) -> tuple[str | No
         else:
             response = client.messages.create(**kwargs)
     except anthropic.AuthenticationError:
-        return None, "API anahtarı geçersiz (.env içindeki ANTHROPIC_API_KEY'i kontrol et)."
+        return None, L("API anahtarı geçersiz (.env içindeki ANTHROPIC_API_KEY'i kontrol et).", "Invalid API key (check ANTHROPIC_API_KEY in .env).")
     except anthropic.PermissionDeniedError:
-        return None, "API anahtarının bu modele izni yok."
+        return None, L("API anahtarının bu modele izni yok.", "The API key has no access to this model.")
     except anthropic.NotFoundError:
-        return None, f"Model bulunamadı: {model}. .env içindeki CS2_AI_MODEL'i kontrol et."
+        return None, L(f"Model bulunamadı: {model}. .env içindeki CS2_AI_MODEL'i kontrol et.", f"Model not found: {model}. Check CS2_AI_MODEL in .env.")
     except anthropic.RateLimitError:
-        return None, "Claude API hız sınırına takıldı, biraz sonra tekrar dene."
+        return None, L("Claude API hız sınırına takıldı, biraz sonra tekrar dene.", "Hit the Claude API rate limit, try again shortly.")
     except anthropic.BadRequestError as error:
         text = str(getattr(error, "message", error))
         if "credit" in text.lower() or "billing" in text.lower():
-            return None, "Anthropic hesabında kredi yok (console.anthropic.com > Billing)."
-        return None, f"Claude isteği reddetti: {text[:200]}"
+            return None, L("Anthropic hesabında kredi yok (console.anthropic.com > Billing).", "No credit on the Anthropic account (console.anthropic.com > Billing).")
+        return None, L(f"Claude isteği reddetti: {text[:200]}", f"Claude rejected the request: {text[:200]}")
     except anthropic.APIStatusError as error:
-        return None, f"Claude API hatası ({error.status_code})."
+        return None, L(f"Claude API hatası ({error.status_code}).", f"Claude API error ({error.status_code}).")
     except anthropic.APIConnectionError:
-        return None, "Claude API'ye bağlanılamadı (internet bağlantısını kontrol et)."
+        return None, L("Claude API'ye bağlanılamadı (internet bağlantısını kontrol et).", "Couldn't connect to the Claude API (check your internet connection).")
 
     if response.stop_reason == "refusal":
-        return None, "Claude bu soruyu yanıtlamadı."
+        return None, L("Claude bu soruyu yanıtlamadı.", "Claude didn't answer this question.")
 
     text = "".join(b.text for b in response.content if getattr(b, "type", None) == "text").strip()
     if not text:
-        return None, "Claude boş cevap döndürdü."
+        return None, L("Claude boş cevap döndürdü.", "Claude returned an empty answer.")
     if response.stop_reason == "max_tokens":
-        text += "\n\n(Cevap uzunluk sınırında kesildi.)"
+        text += L("\n\n(Cevap uzunluk sınırında kesildi.)", "\n\n(The answer was cut off at the length limit.)")
     return text, None
 
 
@@ -841,27 +807,141 @@ def _call_claude(ctx: dict, message: str, history: list[dict]) -> tuple[str | No
 # ANA GİRİŞ
 # --------------------------------------------------
 
-def build_context(item_id: int | None) -> dict:
+def build_context(item_id: int | None, skin: str | None = None) -> dict:
+    if skin:
+        ctx = skin_context(skin)
+        if ctx is not None:
+            return ctx
     return item_context(item_id) if item_id is not None else market_context()
 
 
-def chat(message: str, item_id: int | None = None, history=None, mode: str = "auto") -> dict:
-    message = (message or "").strip()[:MAX_MESSAGE_CHARS]
-    ctx = build_context(item_id)
+def _context_for_mention(found: dict):
+    if not found or found.get("weapon_only"):
+        return None
+    tracked = found.get("tracked_id")
+    if tracked:
+        try:
+            ctx = item_context(tracked)
+            if not ctx.get("no_data"):
+                return ctx
+        except Exception:
+            pass
+    return skin_context(found["market_hash_name"])
 
+
+def resolve_context(message: str, item_id=None, skin=None, focus=None):
+    """Sorunun hangi skin(ler) hakkında olduğunu bulur.
+    Dönüş: (ctx, switched) — switched=True ise sayfadakinden farklı bir skine geçildi."""
+    base = build_context(item_id, skin)
+    if not message or not skin_profile.has_market_data():
+        return base, False
+
+    intents = ai_engine.detect(message)
+    cur_wear = base.get("wear") if base.get("type") == "item" else None
+
+    # Karşılaştırma: "AK Redline mı AWP Asiimov mu?"
+    if re.search(r"(\bmi\b|\bmu\b|\bmı\b|\bmü\b|\bvs\b|karsilastir|kiyasla|compare|versus|\bor\b|yoksa|veya)",
+                 ai_engine.fold(message)):
+        parts = skin_profile.split_compare(message)
+        if parts:
+            fa = skin_profile.find_skin_in_text(parts[0])
+            fb = skin_profile.find_skin_in_text(parts[1])
+            ca = _context_for_mention(fa) if fa else None
+            cb = _context_for_mention(fb) if fb else None
+            if ca is None and cb is not None and base.get("type") == "item":
+                ca = base
+            if cb is None and ca is not None and base.get("type") == "item" and ca is not base:
+                cb = base
+            if ca is not None and cb is not None and ca.get("market_hash_name") != cb.get("market_hash_name"):
+                return {"type": "compare", "a": ca, "b": cb,
+                        "display_name": f"{ca.get('display_name')} vs {cb.get('display_name')}"}, True
+
+    found = skin_profile.find_skin_in_text(message)
+    if found and found.get("weapon_only"):
+        if base.get("type") == "market" and found.get("weapon"):
+            from . import market_all
+            return {"type": "weapon", "weapon": found["weapon"], "display_name": found["weapon"],
+                    "_rows": market_all._state.get("rows") or []}, True
+        found = None
+    if found:
+        same_base = base.get("type") == "item" and (base.get("profile") or {}).get("base_name") == found["base_name"]
+        if same_base and not found.get("explicit_wear") and found.get("variant") == (base.get("profile") or {}).get("variant"):
+            return base, False
+        if not (base.get("type") == "item" and base.get("market_hash_name") == found["market_hash_name"]):
+            ctx = _context_for_mention(found)
+            if ctx is not None:
+                return ctx, True
+
+    # Piyasa sayfasında son konuşulan skine dair devam sorusu
+    if base.get("type") == "market" and focus:
+        follow = FOLLOW_UP_RE.search(ai_engine.fold(message)) or (
+            intents & {"wear", "stattrak", "profit", "reliability", "history", "info", "similar", "fee"})
+        if follow and not (intents & {"gainers", "losers", "traded", "summary"}):
+            ctx = skin_context(focus)
+            if ctx is not None:
+                return ctx, True
+    return base, False
+
+
+def _public_ctx(ctx: dict) -> dict:
+    """Claude'a gidecek bağlam: büyük iç listeler ayıklanır."""
+    if ctx.get("type") == "compare":
+        return {"type": "compare", "a": _public_ctx(ctx["a"]), "b": _public_ctx(ctx["b"])}
+    out = {k: v for k, v in ctx.items() if not str(k).startswith("_")}
+    am = out.get("all_market")
+    if am:
+        out["all_market"] = {k: v for k, v in am.items() if not k.endswith("_long")}
+    if ctx.get("type") == "weapon":
+        rows = [r for r in ctx.get("_rows") or [] if r.get("weapon") == ctx["weapon"] and r["variant"] == "normal"]
+        rows.sort(key=lambda r: -r["volume_30d"])
+        out["top_skins"] = [{k: r.get(k) for k in ("market_hash_name", "price", "change_7d", "change_30d",
+                                                     "volume_30d", "liquidity")} | {"signal": r["signal"]["key"]}
+                            for r in rows[:15]]
+    return out
+
+
+def _skin_info(ctx):
+    if ctx.get("type") == "item":
+        return ctx.get("market_hash_name"), ctx.get("display_name")
+    return None, ctx.get("display_name")
+
+
+def explain(item_id: int | None = None, lang: str = "tr", skin: str | None = None) -> dict:
+    ctx = build_context(item_id, skin)
+    ans = rule_answer(ctx, "", lang)
+    mhn, label = _skin_info(ctx)
+    return {"reply": ans["text"], "source": "rules", "facts": ans["facts"],
+            "suggestions": ans["suggestions"], "skin": mhn, "skin_label": label}
+
+
+def chat(message: str, item_id: int | None = None, history=None, mode: str = "auto", lang: str = "tr",
+         skin: str | None = None, focus: str | None = None, seen=None) -> dict:
+    lang = norm_lang(lang)
+    message = (message or "").strip()[:MAX_MESSAGE_CHARS]
     if not message:
-        return {"reply": rule_reply(ctx, ""), "source": "rules", "notice": None}
+        return {**explain(item_id, lang, skin), "notice": None}
+
+    ctx, switched = resolve_context(message, item_id, skin, focus)
+    mhn, label = _skin_info(ctx)
+    extra = {"skin": mhn, "skin_label": label, "switched": switched}
 
     notice = None
     if mode != "rules":
-        st = status()
+        st = status(lang)
         if st["claude_enabled"] and _take_quota():
-            reply, notice = _call_claude(ctx, message, history)
+            reply, notice = _call_claude(_public_ctx(ctx), message, history, lang)
             if reply:
-                return {"reply": reply, "source": "claude", "model": _model(), "notice": None}
+                return {"reply": reply, "source": "claude", "model": _model(), "notice": None,
+                        "facts": [], "suggestions": [], **extra}
         elif _api_key() and _sdk_available():
-            notice = st["reason"] or f"Günlük Claude sınırı ({_daily_limit()}) doldu."
+            notice = st["reason"] or pick(lang, f"Günlük Claude sınırı ({_daily_limit()}) doldu.",
+                                          f"Daily Claude limit ({_daily_limit()}) reached.")
         elif _api_key():
             notice = st["reason"]
 
-    return {"reply": rule_reply(ctx, message), "source": "rules", "notice": notice}
+    ans = rule_answer(ctx, message, lang, seen)
+    text = ans["text"]
+    if switched and ctx.get("type") == "item" and mhn != focus:
+        text = pick(lang, f"_{label} hakkında konuşuyorum._\n\n", f"_Talking about {label}._\n\n") + text
+    return {"reply": text, "source": "rules", "notice": notice, "facts": ans["facts"],
+            "suggestions": ans["suggestions"], **extra}

@@ -1,0 +1,212 @@
+/* =========================================================
+   CS2 MARKET ANALYTICS - SADE DÜZEN (Aralık 2026)
+   theme.css / extras.css'ten SONRA yüklenir.
+   Geri almak için HTML'deki layout.css bağlantısını silin.
+========================================================= */
+
+/* ---------- Detay: üst bilgi ---------- */
+
+.detail-page .back-link { margin-bottom: 14px; display: inline-block; }
+
+.detail-page .detail-hero { margin-bottom: 18px; }
+
+.lt-hero-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px 26px;
+    margin-top: 18px;
+    padding-top: 16px;
+    border-top: 1px solid var(--t-border);
+}
+
+.lt-hero-meta div { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+
+.lt-hero-meta span {
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    color: var(--t-muted);
+}
+
+.lt-hero-meta strong {
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--t-text);
+    font-variant-numeric: tabular-nums;
+}
+
+/* ---------- Detay: sekme çubuğu ---------- */
+
+.lt-tabs {
+    position: sticky;
+    top: 0;
+    z-index: 30;
+    display: flex;
+    gap: 4px;
+    margin: 0 0 22px;
+    padding: 6px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    background: color-mix(in srgb, var(--t-bg) 88%, transparent);
+    backdrop-filter: blur(10px);
+    border: 1px solid var(--t-border);
+    border-radius: 14px;
+}
+
+.lt-tabs::-webkit-scrollbar { display: none; }
+
+.lt-tabs button {
+    flex: 0 0 auto;
+    padding: 10px 18px;
+    border: 0;
+    border-radius: 10px;
+    background: transparent;
+    color: var(--t-muted);
+    font: 600 14px var(--t-font);
+    letter-spacing: 0.01em;
+    cursor: pointer;
+    transition: background 0.15s, color 0.15s;
+    box-shadow: none;
+}
+
+.lt-tabs button:hover { color: var(--t-text); background: var(--t-yellow-soft); transform: none; }
+
+.lt-tabs button.active {
+    background: var(--t-yellow);
+    color: #111;
+}
+
+.lt-pane[hidden] { display: none !important; }
+
+.lt-pane > section:first-child,
+.lt-pane > .x-panel:first-child { margin-top: 0; }
+
+.lt-pane > section + section,
+.lt-pane > section + div,
+.lt-pane > div + section { margin-top: 22px; }
+
+/* Dönem istatistikleri: 6 büyük kart yerine tek satır şerit */
+.lt-stat-strip {
+    display: grid !important;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 0 !important;
+    padding: 0 !important;
+    border: 1px solid var(--t-border);
+    border-radius: 14px;
+    overflow: hidden;
+    background: var(--t-panel);
+}
+
+.lt-stat-strip .detail-stat-card {
+    margin: 0 !important;
+    padding: 14px 16px !important;
+    border: 0 !important;
+    border-right: 1px solid var(--t-border) !important;
+    border-radius: 0 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    transform: none !important;
+    min-height: 0 !important;
+}
+
+.lt-stat-strip .detail-stat-card:last-child { border-right: 0 !important; }
+.lt-stat-strip .detail-stat-card strong { font-size: 19px !important; margin: 4px 0 2px; }
+.lt-stat-strip .detail-stat-card small { font-size: 11px; }
+.lt-stat-strip .stat-accent { display: none; }
+
+@media (max-width: 900px) {
+    .lt-stat-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .lt-stat-strip .detail-stat-card:nth-child(3n) { border-right: 0 !important; }
+    .lt-stat-strip .detail-stat-card:nth-child(-n+3) { border-bottom: 1px solid var(--t-border) !important; }
+}
+
+@media (max-width: 520px) {
+    .lt-stat-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .lt-stat-strip .detail-stat-card { border-right: 1px solid var(--t-border) !important; border-bottom: 1px solid var(--t-border) !important; }
+    .lt-stat-strip .detail-stat-card:nth-child(2n) { border-right: 0 !important; }
+    .lt-tabs button { padding: 9px 13px; font-size: 13px; }
+}
+
+/* ---------- Market: özet kartları ---------- */
+
+/* İlk 4 kart büyük kalır, kalan 4'ü ince bir bilgi şeridine dönüşür. */
+.ov-kpis-secondary {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0;
+    margin: 12px 0 20px;
+    border: 1px solid var(--t-border);
+    border-radius: 12px;
+    overflow: hidden;
+    background: var(--t-panel);
+}
+
+.ov-kpis-secondary .analytics-card {
+    margin: 0 !important;
+    padding: 12px 16px !important;
+    border: 0 !important;
+    border-right: 1px solid var(--t-border) !important;
+    border-radius: 0 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    min-height: 0 !important;
+    transform: none !important;
+}
+
+.ov-kpis-secondary .analytics-card:last-child { border-right: 0 !important; }
+.ov-kpis-secondary .analytics-card::before,
+.ov-kpis-secondary .analytics-card::after { display: none !important; }
+.ov-kpis-secondary .analytics-card p { font-size: 18px !important; margin: 4px 0 2px !important; }
+.ov-kpis-secondary .analytics-card .ov-kpi-name { font-size: 18px !important; }
+.ov-kpis-secondary .analytics-card .ov-kpi-name small,
+.ov-kpis-secondary .ov-sub { font-size: 11px !important; }
+
+.ov-kpis-primary { margin-bottom: 0 !important; }
+
+@media (max-width: 900px) {
+    .ov-kpis-secondary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .ov-kpis-secondary .analytics-card:nth-child(2n) { border-right: 0 !important; }
+    .ov-kpis-secondary .analytics-card:nth-child(-n+2) { border-bottom: 1px solid var(--t-border) !important; }
+}
+
+/* ---------- Market: detaylı doğruluk metrikleri katlanır ---------- */
+
+.lt-more {
+    margin: 14px 0;
+    border: 1px solid var(--t-border);
+    border-radius: 12px;
+    background: var(--t-panel);
+}
+
+.lt-more > summary {
+    padding: 12px 16px;
+    cursor: pointer;
+    font-weight: 600;
+    font-size: 13px;
+    color: var(--t-muted);
+    list-style: none;
+}
+
+.lt-more > summary::-webkit-details-marker { display: none; }
+.lt-more > summary::before { content: "▸ "; color: var(--t-yellow); }
+.lt-more[open] > summary::before { content: "▾ "; }
+.lt-more > summary:hover { color: var(--t-text); }
+.lt-more > .stats-grid { padding: 0 16px 16px; margin: 0; }
+
+/* Bildirim geçmişi artık Alarmlar sekmesinde */
+#tab-alerts .notification-history-section { margin-top: 22px; }
+
+/* İnce şeritte skin adı fiyatın altında, küçük ve soluk */
+.ov-kpis-secondary .ov-kpi-name small {
+    display: block;
+    margin-top: 3px;
+    font-size: 11px !important;
+    font-weight: 500;
+    color: var(--t-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* Detay: grafiğin kendi lejantı var, HTML lejantı tekrar ediyordu */
+.detail-chart-section > .chart-legend { display: none; }

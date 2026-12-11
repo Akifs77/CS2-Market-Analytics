@@ -20,7 +20,8 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from server.db import init_db, ensure_history_table, init_feature_tables
-from server.routes import items, analytics, forecast, alerts, wear, inventory, fx, assistant
+from server.routes import items, analytics, forecast, alerts, wear, inventory, fx, assistant, market
+from server.market_all import init_market_tables, automatic_market_refresher
 from server.tasks import (
     automatic_price_updater,
     automatic_history_importer,
@@ -55,9 +56,10 @@ app.add_middleware(
 init_db()
 ensure_history_table()
 init_feature_tables()
+init_market_tables()
 
 # Uç noktaları ekle
-for module in (items, analytics, forecast, alerts, wear, inventory, fx, assistant):
+for module in (items, analytics, forecast, alerts, wear, inventory, fx, assistant, market):
     app.include_router(module.router)
 
 
@@ -77,6 +79,10 @@ async def start_price_updater():
     app.state.alert_watcher_task = asyncio.create_task(
         automatic_alert_watcher()
     )
+    # Tüm skinler (Skinport özeti) 30 dakikada bir tazelenir.
+    app.state.market_refresher_task = asyncio.create_task(
+        automatic_market_refresher()
+    )
 
     print("Otomatik fiyat takip görevi başlatıldı.")
 
@@ -91,6 +97,10 @@ async def stop_price_updater():
     alert_task = getattr(app.state, "alert_watcher_task", None)
     if alert_task:
         alert_task.cancel()
+
+    market_task = getattr(app.state, "market_refresher_task", None)
+    if market_task:
+        market_task.cancel()
 
     task = getattr(
         app.state,

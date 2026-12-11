@@ -109,7 +109,7 @@
             message.hidden = false;
             message.textContent = wearData
                 ? "Yükleniyor..."
-                : "Wear fiyatları yükleniyor... (ilk seferde Steam'den 5 istek atıldığı için 20-30 sn sürebilir)";
+                : "Aşınma fiyatları yükleniyor... (ilk seferde Steam'den 5 istek atıldığı için 20-30 sn sürebilir)";
         }
 
         try {
@@ -127,7 +127,7 @@
             if (message) {
                 message.hidden = false;
                 message.textContent =
-                    `Wear karşılaştırması alınamadı: ${error.message}. Backend'i yeniden başlattın mı?`;
+                    `Aşınma karşılaştırması alınamadı: ${error.message}. Backend'i yeniden başlattın mı?`;
             }
         }
     }
@@ -151,11 +151,11 @@
                 return `<div class="x-wear-card ${w.is_current ? "x-current" : ""}" style="--wc:${color}">
                     <div class="x-wear-head"><i></i><b>${esc(w.short)}</b><span>${esc(w.wear)}</span></div>
                     <strong>${w.current_price ? formatPrice(w.current_price) : "Fiyat yok"}</strong>
-                    <small>${w.premium_vs_cheapest_percent ? `En ucuzdan ${signed(w.premium_vs_cheapest_percent)} pahalı` : (w.current_price ? "En ucuz wear" : "")}</small>
+                    <small>${w.premium_vs_cheapest_percent ? `En ucuzdan ${signed(w.premium_vs_cheapest_percent)} pahalı` : (w.current_price ? "En ucuz aşınma" : "")}</small>
                     <small>Dönem: ${signed(w.period_change_percent)} · Günlük satış: ${w.avg_daily_volume_30d ?? "--"}</small>
                     ${link}
                 </div>`;
-            }).join("") : `<p class="x-muted">Bu skin için Steam'de wear fiyatı bulunamadı.</p>`;
+            }).join("") : `<p class="x-muted">Bu skin için Steam'de aşınma fiyatı bulunamadı.</p>`;
         }
 
         const message = document.getElementById("wearMessage");
@@ -253,7 +253,7 @@
                         callback: function (value) {
                             const label = String(this.getLabelForValue(value));
                             return /^\d{4}-\d{2}-\d{2}$/.test(label)
-                                ? new Date(label + "T00:00:00").toLocaleDateString("tr-TR", wearDays > 365
+                                ? new Date(label + "T00:00:00").toLocaleDateString(window.I18N ? I18N.locale : "tr-TR", wearDays > 365
                                     ? { month: "short", year: "2-digit" }
                                     : { day: "2-digit", month: "short" })
                                 : label;

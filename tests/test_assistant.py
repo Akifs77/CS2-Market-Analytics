@@ -22,11 +22,70 @@ def _make_item(client, name="AI Test Skin", days=60):
             f"/items/{item_id}/history",
             json={
                 "recorded_at": (now - timedelta(days=days - day)).isoformat(),
-                "price": 10 + day * 0.1,
+                "price": 10 + day * 0.1 + (0.4 if day % 3 == 0 else 0),
             },
         )
     return item_id
 
+
+def _ask(client, message, seen=None, **extra):
+    body = {"message": message, "seen": seen or [], **extra}
+    return client.post("/assistant/chat", json=body).json()
+
+
+# --------------------------------------------------
+# Örnek tüm-piyasa verisi (Skinport özeti + katalog)
+# --------------------------------------------------
+
+@pytest.fixture
+def market_data(client):
+    from server import market_all
+    from server.db import get_connection
+
+    now = datetime.now(timezone.utc).isoformat()
+    catalog = [
+        ("AWP | Asiimov", "AWP", "Rifles", "Covert", 1, 1, 0.18, 1.0,
+         "The Phoenix Collection", "Operation Phoenix Weapon Case"),
+        ("AK-47 | Redline", "AK-47", "Rifles", "Classified", 1, 1, 0.10, 0.70,
+         "The Phoenix Collection", "Operation Phoenix Weapon Case"),
+        ("M4A1-S | Hyper Beast", "M4A1-S", "Rifles", "Covert", 1, 0, 0.0, 1.0,
+         "The Falchion Collection", "Falchion Case"),
+    ]
+
+    def row(name, base, wear, variant, p, vol30=150):
+        return (name, base, wear, variant, p * 0.98, p * 1.1, 40,
+                p, p, 3, p * 0.99, p * 0.99, vol30 // 4, p * 0.95, p * 0.95, p * 0.8, p * 1.2, vol30,
+                p * 1.05, p * 1.05, vol30 * 3, now)
+
+    items = [
+        row("AWP | Asiimov (Field-Tested)", "AWP | Asiimov", "Field-Tested", "normal", 90.0),
+        row("AWP | Asiimov (Well-Worn)", "AWP | Asiimov", "Well-Worn", "normal", 62.0, 60),
+        row("AWP | Asiimov (Battle-Scarred)", "AWP | Asiimov", "Battle-Scarred", "normal", 69.0, 120),
+        row("StatTrak™ AWP | Asiimov (Field-Tested)", "AWP | Asiimov", "Field-Tested", "stattrak", 176.0, 24),
+        row("AK-47 | Redline (Field-Tested)", "AK-47 | Redline", "Field-Tested", "normal", 21.0, 260),
+        row("AK-47 | Redline (Minimal Wear)", "AK-47 | Redline", "Minimal Wear", "normal", 45.0, 90),
+        row("M4A1-S | Hyper Beast (Field-Tested)", "M4A1-S | Hyper Beast", "Field-Tested", "normal", 82.0, 140),
+    ]
+    with get_connection() as conn:
+        conn.executemany("""
+            INSERT OR REPLACE INTO skin_catalog
+            (base_name, weapon, category, rarity, stattrak, souvenir, min_float, max_float, collection, crate)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""", catalog)
+        conn.executemany("INSERT OR REPLACE INTO market_items VALUES (" + ",".join("?" * 22) + ")", items)
+        conn.execute("INSERT OR REPLACE INTO market_meta (key, value) VALUES ('market_fetched_at', ?)", (now,))
+    market_all._state["rows"] = None
+    yield
+    with get_connection() as conn:
+        conn.execute("DELETE FROM skin_catalog")
+        conn.execute("DELETE FROM market_items")
+        conn.execute("DELETE FROM market_meta")
+    market_all._state["rows"] = None
+    market_all._state["loaded_at"] = None
+
+
+# --------------------------------------------------
+# Testler
+# --------------------------------------------------
 
 def test_status_without_key(client):
     data = client.get("/assistant/status").json()
@@ -34,37 +93,85 @@ def test_status_without_key(client):
     assert "ANTHROPIC_API_KEY" in data["reason"]
 
 
-def test_item_explain_and_chat_use_rules(client):
+def test_item_explain_and_topic_answers(client):
     item_id = _make_item(client)
 
     intro = client.get(f"/assistant/explain?item_id={item_id}").json()
     assert intro["source"] == "rules"
     assert "AI Test Skin" in intro["reply"]
+    assert intro["facts"] and intro["suggestions"]
 
-    reply = client.post(
-        "/assistant/chat",
-        json={"message": "Bu tahmin ne kadar güvenilir?", "item_id": item_id},
-    ).json()
-    assert reply["source"] == "rules"
-    assert "Güvenilirlik" in reply["reply"]
+    rel = _ask(client, "Bu tahmin ne kadar güvenilir?", item_id=item_id)
+    assert rel["source"] == "rules"
+    assert set(rel["facts"]) & {"bt_naive", "bt_dir", "fc_why", "fc_rel", "bt_window"}
 
-    risk = client.post(
-        "/assistant/chat", json={"message": "riskleri neler", "item_id": item_id}
-    ).json()
-    assert "Risk" in risk["reply"]
+    risk = _ask(client, "riskleri neler", item_id=item_id)
+    assert set(risk["facts"]) & {"vol", "dd", "ath", "liq", "fee", "big_move"}
+
+
+def test_repeated_question_gives_new_information(client):
+    item_id = _make_item(client, name="AI Repeat Skin")
+    first = _ask(client, "Bu tahmini açıkla", item_id=item_id)
+    second = _ask(client, "Bu tahmini açıkla", seen=first["facts"], item_id=item_id)
+    assert first["reply"] != second["reply"]
+    assert set(second["facts"]) - set(first["facts"]), "ikinci cevap yeni bilgi içermeli"
+
+
+def test_profit_calculation(client):
+    item_id = _make_item(client, name="AI Profit Skin")
+    r = _ask(client, "12 dolara aldım, durumum ne?", item_id=item_id)
+    assert "profit_calc" in r["facts"]
+    assert "$12.00" in r["reply"]
+
+
+def test_small_talk(client):
+    assert _ask(client, "selam")["facts"] == ["greet"]
+    assert "help" in _ask(client, "ne yapabilirsin?")["facts"]
 
 
 def test_market_chat(client):
     _make_item(client, name="AI Market Skin")
-    data = client.post("/assistant/chat", json={"message": "hangisi ucuz?"}).json()
+    data = _ask(client, "hangisi ucuz?")
     assert data["source"] == "rules"
-    assert "Sinyal sıralaması" in data["reply"]
+    assert "sinyal sıralaması" in data["reply"].lower()
 
 
 def test_chat_missing_item_404(client):
     assert client.post(
         "/assistant/chat", json={"message": "x", "item_id": 999999}
     ).status_code == 404
+
+
+def test_skin_mentioned_on_market_page(client, market_data):
+    r = _ask(client, "AWP Asiimov hangi aşınma mantıklı?")
+    assert r["skin"] == "AWP | Asiimov (Field-Tested)"
+    assert r["switched"] is True
+    assert "wear_table" in r["facts"]
+    # Devam sorusu aynı skin hakkında; float 0.18'den başladığı için FN / MW yok
+    follow = _ask(client, "peki float aralığı?", focus=r["skin"], seen=r["facts"])
+    assert follow["skin"] == "AWP | Asiimov (Field-Tested)"
+    assert "FN" in follow["reply"]
+
+
+def test_skin_window_context_and_stattrak(client, market_data):
+    intro = client.get("/assistant/explain", params={"skin": "AWP | Asiimov (Field-Tested)"}).json()
+    assert "AWP | Asiimov (Field-Tested)" in intro["reply"]
+    r = _ask(client, "StatTrak farkı ne kadar?", skin="AWP | Asiimov (Field-Tested)")
+    assert "st_premium" in r["facts"]
+    assert "StatTrak" in r["reply"]
+
+
+def test_compare_two_skins(client, market_data):
+    r = _ask(client, "AK Redline mı AWP Asiimov mu?")
+    assert r["facts"] == ["compare"]
+    assert "AK-47 | Redline" in r["reply"] and "AWP | Asiimov" in r["reply"]
+
+
+def test_budget_and_weapon_questions(client, market_data):
+    r = _ask(client, "100 dolara ne alınır?")
+    assert any(k.startswith("m_budget") for k in r["facts"])
+    w = _ask(client, "awp")
+    assert any(k.startswith("w_") for k in w["facts"])
 
 
 def test_history_cleaning():
@@ -86,3 +193,67 @@ def test_events_parsed_from_events_js():
 
     events = load_events()
     assert events and all(e["title"] for e in events)
+
+
+def test_english_replies(client):
+    item_id = _make_item(client, name="AI English Skin")
+
+    status = client.get("/assistant/status?lang=en").json()
+    assert "rule engine" in status["reason"]
+
+    intro = client.get(f"/assistant/explain?item_id={item_id}&lang=en").json()
+    assert "AI English Skin" in intro["reply"]
+    for turkish in ("günlük", "Fiyat", "tahmin"):
+        assert turkish not in intro["reply"]
+
+    reply = _ask(client, "How reliable is the forecast?", item_id=item_id, lang="en")
+    assert "reliab" in reply["reply"].lower()
+    assert "güven" not in reply["reply"]
+
+    market = _ask(client, "which one is cheap?", lang="en")
+    assert "signal ranking" in market["reply"].lower()
+
+
+def test_intent_detection():
+    from server.ai_engine import detect, parse_bought_price, parse_budget
+
+    assert "wear" in detect("Hangi aşınma mantıklı?")
+    assert "stattrak" in detect("StatTrak farkı ne kadar")
+    assert "gainers" in detect("en çok yükselenler")
+    assert "forecast" not in detect("en çok yükselenler")
+    assert parse_bought_price("80 dolara aldım") == 80
+    assert parse_bought_price("I bought it for $45.5") == 45.5
+    assert parse_budget("100 dolara ne alınır") == 100
+
+
+def test_server_label_translation():
+    from server.i18n import tx
+
+    assert tx("Doğrusal regresyon (60 gün)", "en") == "Linear regression (60 days)"
+    assert tx("Pahalı görünüyor", "en") == "Looks expensive"
+    assert tx("Pahalı görünüyor", "tr") == "Pahalı görünüyor"
+    assert tx("Holt üstel düzeltme · güvenilirlik düşük, yarım ağırlık", "en") == \
+        "Holt exponential smoothing · low reliability, half weight"
+
+
+def test_weekly_skins_and_importance(client, market_data):
+    data = client.get("/market/weekly").json()
+    assert data["week"] >= 1 and data["important"]
+    assert {c["key"] for c in data["cards"]} & {"popular", "premium"}
+    rows = client.get("/market/all").json()["rows"]
+    scores = [r["importance"] for r in rows]
+    assert scores == sorted(scores, reverse=True)
+    # AWP Asiimov (pahalı + çok satılan) ucuz ve az satılan skinlerin önünde
+    names = [r["market_hash_name"] for r in rows]
+    assert names.index("AWP | Asiimov (Field-Tested)") < names.index("AWP | Asiimov (Well-Worn)")
+
+
+def test_movers_skip_thin_weekly_sales():
+    from server.market_all import analyze_row
+
+    # Ortalama tek bir aşırı satışla bozulmuş; medyana göre değişim küçük.
+    row = {"h24_vol": 0, "d7_avg": 60.0, "d7_med": 5.1, "d7_vol": 2,
+           "d30_avg": 6.0, "d30_med": 5.0, "d30_min": 4.5, "d30_max": 110, "d30_vol": 40,
+           "d90_avg": 5.0, "d90_med": 5.0, "d90_vol": 120, "min_price": 5.2, "quantity": 10}
+    result = analyze_row(row)
+    assert abs(result["change_7d"]) < 15

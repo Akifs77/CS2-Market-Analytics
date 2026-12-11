@@ -1,0 +1,1309 @@
+"""CS2 AI kural motoru (ücretsiz, API anahtarı gerektirmez).
+
+Eski motor her soruya aynı kalıp metni basıyordu. Bu motor:
+  - Skin verisinden onlarca "bilgi" (fact) üretir: fiyat hikâyesi, yıllık
+    aralıktaki yeri, zirveye uzaklık, aşınma fiyat farkları, float aralığı,
+    StatTrak primi, Steam-Skinport farkı, arz/talep, benzer skinler,
+    koleksiyon, olaylar, tahmin ve geri test ayrıntıları...
+  - Sorunun niyetini (tahmin, risk, aşınma, kâr hesabı...) bulur ve yalnızca
+    o niyete uyan bilgileri seçer.
+  - Sohbette daha önce söylenen bilgileri (seen) hatırlar; aynı soru tekrar
+    gelirse önce henüz söylenmemiş bilgileri verir.
+  - Her bilgi için birden fazla cümle kalıbı vardır; giriş/kapanış cümleleri
+    ve öneriler de değişir, böylece cevaplar birbirinin kopyası olmaz.
+Diller: Türkçe ve İngilizce.
+"""
+
+import math
+import random
+import re
+import unicodedata
+from dataclasses import dataclass, field
+from datetime import date
+
+from .i18n import tx
+
+STEAM_FEE = 1.15
+
+
+# --------------------------------------------------
+# YARDIMCILAR
+# --------------------------------------------------
+
+def fold(text: str) -> str:
+    """Küçük harf + Türkçe karakterleri sadeleştir (ş->s, ı->i...)."""
+    text = str(text or "").replace("İ", "i").replace("I", "ı").lower()
+    text = text.replace("ı", "i")
+    text = unicodedata.normalize("NFKD", text)
+    return "".join(ch for ch in text if not unicodedata.combining(ch))
+
+
+def usd(v):
+    if v is None:
+        return "--"
+    sign = "-" if v < 0 else ""
+    if abs(v) >= 1000:
+        return f"{sign}${abs(v):,.0f}"
+    return f"{sign}${abs(v):,.2f}"
+
+
+def pc(v, lang, signed=True, digits=1):
+    """TR: +%9.9   EN: +9.9%"""
+    if v is None:
+        return "--"
+    num = f"{abs(v):.{digits}f}"
+    sign = ("+" if v > 0 else "-" if v < 0 else "") if signed else ("-" if v < 0 else "")
+    return f"{sign}%{num}" if lang == "tr" else f"{sign}{num}%"
+
+
+def short_name(name: str) -> str:
+    """'AWP | Asiimov (Field-Tested)' -> 'Asiimov'"""
+    if not name:
+        return name
+    part = name.split("|", 1)[1] if "|" in name else name
+    return re.sub(r"\s*\(.*?\)\s*$", "", part).strip() or name
+
+
+WEAR_SHORT = {"Factory New": "FN", "Minimal Wear": "MW", "Field-Tested": "FT",
+              "Well-Worn": "WW", "Battle-Scarred": "BS"}
+
+
+def ws(wear):
+    return WEAR_SHORT.get(wear or "", wear or "")
+
+
+def month_name(iso, lang):
+    try:
+        d = date.fromisoformat(str(iso)[:10])
+    except ValueError:
+        return str(iso)
+    tr = ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos",
+          "Eylül", "Ekim", "Kasım", "Aralık"]
+    en = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+    return f"{(tr if lang == 'tr' else en)[d.month - 1]} {d.year}"
+
+
+@dataclass
+class Fact:
+    key: str
+    tags: set
+    prio: float
+    text: str
+    bullet: bool = False      # metin zaten madde listesi içeriyorsa True
+    order: int = 0
+
+
+@dataclass
+class Builder:
+    lang: str
+    rng: random.Random
+    facts: list = field(default_factory=list)
+
+    def say(self, options):
+        """options: [(tr, en), ...] -> rastgele birinin seçili dildeki hali."""
+        tr, en = self.rng.choice(options)
+        return en if self.lang == "en" else tr
+
+    def add(self, key, tags, prio, options, bullet=False):
+        if not options:
+            return
+        text = self.say(options) if isinstance(options, list) else options
+        if text:
+            self.facts.append(Fact(key, set(tags), prio, text, bullet, len(self.facts)))
+
+
+# --------------------------------------------------
+# NİYET (soru ne istiyor?)
+# --------------------------------------------------
+
+INTENT_PATTERNS = {
+    "greet": r"^\s*(selam|merhaba|sa|slm|hey|hi|hello|naber|selamun|iyi aksamlar|gunaydin)\b",
+    "thanks": r"\b(tesekkur|sagol|sag ol|eyvallah|eyv|thanks|thank you|thx|ty)\b",
+    "help": r"(ne yapabilirsin|neler sorabilirim|ne sorabilirim|yardim|help|what can you|nasil kullan|neler biliyorsun)",
+    "price": r"(kac para|kaca|kac dolar|fiyat|ne kadar|price|how much|cost|deger|worth|kac \$)",
+    "forecast": r"(tahmin|forecast|gelecek|ileride|olacak|ne olur|yukselir|yukselecek|duser|dusecek|artar|artacak|azalir|"
+                r"hedef|predict|future|will it|go up|go down|target|outlook|beklenti|projeksiyon|model)",
+    "reliability": r"(guven|dogru mu|dogruluk|isabet|hata|backtest|geri test|\bmae\b|mape|tutar mi|reliab|"
+                   r"accura|trust|error|confiden)",
+    "signal": r"(\b(al|alayim|alinir|almali|alsam|alir miyim|sat|satayim|satmali|satsam|tut|tutayim|buy|sell|hold)\b|"
+              r"ucuz|pahali|sinyal|yatirim|mantikli|firsat|cheap|expensive|signal|invest|deal|undervalued|"
+              r"overvalued|degerli mi|kazandirir|should i)",
+    "risk": r"(risk|volatil|oynak|dalgalan|drawdown|kayip|tehlike|danger|swing|guvenli mi|safe)",
+    "wear": r"(wear|asinma|factory|minimal|field|battle|well.worn|\b(fn|mw|ft|ww|bs)\b|condition|kondisyon|float)",
+    "stattrak": r"(stattrak|\bst\b|souvenir|hatira)",
+    "info": r"(kasa|koleksiyon|collection|\bcase\b|nadir|rarity|nereden cik|hangi kasa|float|cikis|covert|"
+            r"classified|restricted|bilgi|\binfo\b|kimlik)",
+    "events": r"(neden|niye|nicin|olay|major|guncelleme|turnuva|sebep|why|event|update|tournament|reason|cause|haber)",
+    "liquidity": r"(likidite|hacim|satis adedi|kac tane satil|volume|liquid|how many sold|satilir mi|satmak kolay|"
+                 r"ilan|arz|supply|listing)",
+    "history": r"(zirve|rekor|en yuksek|en dusuk|\bdip\b|dibi|tum zaman|all.time|\bath\b|gecen yil|last year|"
+               r"tarihi|history|gecmis|eskiden|ilk cikt)",
+    "profit": r"(aldim|almistim|bought|paid|maliyet|\bkar\b|kari|zarar|profit|loss|kazan|envanter|inventory|elimde)",
+    "fee": r"(komisyon|kesinti|\bfee\b|nereden al|nereden sat|where to buy|platform|skinport|steam mi)",
+    "similar": r"(benzer|alternatif|yerine|similar|alternative|instead|ona benzeyen)",
+    "timing": r"(ne zaman|when|zamanlama|beklemeli|bekleyeyim|wait|simdi mi|now or)",
+    "more": r"(baska|daha fazla|detay|devam|ayrinti|\bmore\b|\belse\b|another|ek olarak|baska bir sey|anlat)",
+    "gainers": r"(yukselen|kazandiran|gainer|en cok art|en cok cikan|rising|top gain|pump)",
+    "losers": r"(dusen|kaybettiren|loser|en cok dus|falling|dump|cakilan)",
+    "traded": r"(en cok satilan|populer|most traded|popular|hacimli|en likit|cok satan)",
+    "summary": r"(ozet|ozetle|durum|genel|summary|summarize|overview|nasil gidiyor|ne durumda|hakkinda|about|"
+               r"ne dusun|what do you think|yorumla|yorumun|thoughts)",
+}
+
+BUDGET_RE = re.compile(
+    r"(?:\$\s*(\d+(?:[.,]\d+)?)|(\d+(?:[.,]\d+)?)\s*(?:\$|dolar|usd|dollars?|bucks))", re.I)
+BOUGHT_RE = re.compile(
+    r"(\d+(?:[.,]\d+)?)\s*(?:\$|dolar|usd|dollars?)?\s*(?:'?(?:a|e|ya|ye|dan|den|tan|ten)\b)?\s*"
+    r"(?:aldim|almistim|aldik|bought|paid|odedim)|"
+    r"(?:bought|paid|aldim|almistim)\D{0,20}?\$?\s*(\d+(?:[.,]\d+)?)", re.I)
+TL_RE = re.compile(r"\b(tl|lira|₺)\b", re.I)
+
+CATEGORY_WORDS = {
+    "Knives": r"(bicak|knife|knives|karambit|kelebek|butterfly|bayonet|daggers)",
+    "Gloves": r"(eldiven|glove|wraps|sargi)",
+    "Rifles": r"(tufek|rifle)",
+    "Pistols": r"(tabanca|pistol)",
+    "SMGs": r"(smg|hafif makineli)",
+}
+
+
+FORCE_KEYWORDS = [
+    (r"float", "wear_float"), (r"stattrak|\bst\b", "st_premium"), (r"souvenir|hatira", "sv_premium"),
+    (r"kasa|\bcase\b|koleksiyon|collection", "identity"), (r"zirve|rekor|\bath\b|all.time", "ath"),
+    (r"\brsi\b", "rsi"), (r"skinport|steam mi", "spread"), (r"ilan|listing", "sp_listing_gap"),
+]
+
+
+def forced_facts(message: str) -> set:
+    text = fold(message)
+    return {key for pattern, key in FORCE_KEYWORDS if re.search(pattern, text)}
+
+
+def detect(message: str) -> set:
+    text = fold(message)
+    found = {name for name, pattern in INTENT_PATTERNS.items() if re.search(pattern, text)}
+    if "how" in text and "reliable" in text:
+        found.add("reliability")
+    return found
+
+
+def parse_number(text):
+    try:
+        return float(str(text).replace(",", "."))
+    except (TypeError, ValueError):
+        return None
+
+
+def parse_bought_price(message: str):
+    text = fold(message)
+    m = BOUGHT_RE.search(text)
+    if not m:
+        return None
+    return parse_number(m.group(1) or m.group(2))
+
+
+def parse_budget(message: str):
+    m = BUDGET_RE.search(fold(message))
+    if not m:
+        return None
+    return parse_number(m.group(1) or m.group(2))
+
+
+# --------------------------------------------------
+# TEK SKİN BİLGİLERİ
+# --------------------------------------------------
+
+SIGNAL_SP = {
+    "cheap": ("ucuz tarafta", "on the cheap side"),
+    "expensive": ("pahalı tarafta", "on the expensive side"),
+    "neutral": ("nötr", "neutral"),
+    "unknown": ("belirsiz (yeterli satış yok)", "unclear (not enough sales)"),
+}
+LIQ_SP = {
+    "high": ("yüksek", "high"), "medium": ("orta", "medium"),
+    "low": ("düşük", "low"), "none": ("yok denecek kadar az", "almost none"),
+}
+REL = {"high": ("yüksek", "high"), "medium": ("orta", "medium"), "low": ("düşük", "low")}
+
+
+def _L(lang, pair):
+    return pair[1] if lang == "en" else pair[0]
+
+
+def item_facts(ctx: dict, message: str, lang: str, rng: random.Random) -> list:
+    b = Builder(lang, rng)
+    T = lambda tr, en: en if lang == "en" else tr
+    prof = ctx.get("profile") or {}
+    sp = prof.get("skinport") or {}
+    ind = ctx.get("indicators") or {}
+    y = ctx.get("last_365d") or {}
+    m30 = ctx.get("last_30d") or {}
+    fc30 = ctx.get("forecast_30d") or {}
+    fc7 = ctx.get("forecast_7d") or {}
+    sig = ctx.get("signal") or {}
+    name = ctx.get("display_name") or ctx.get("name") or "?"
+    nick = short_name(name)
+    price = ctx.get("last_price") or sp.get("price")
+    has_series = ctx.get("last_price") is not None
+    fold_msg = fold(message)
+
+    # 1) Şu anki fiyat ---------------------------------------------
+    stale = ctx.get("days_since_last_price") or 0
+    if has_series:
+        live = (ctx.get("live_steam") or {}).get("lowest_listing")
+        live_tr = f" Steam'deki en ucuz ilan şu an {usd(live)}." if live else ""
+        live_en = f" The cheapest Steam listing right now is {usd(live)}." if live else ""
+        sp_tr = (f" Skinport'ta son satışların medyanı {usd(sp['price'])}, {sp.get('listings') or 0} ilan var."
+                 if sp.get("price") else "")
+        sp_en = (f" On Skinport recent sales sit around {usd(sp['price'])} with {sp.get('listings') or 0} listings."
+                 if sp.get("price") else "")
+        b.add("price_now", {"price", "summary"}, 9, [
+            (f"**{name}** Steam'de günlük medyan **{usd(price)}** seviyesinde ({ctx.get('last_price_date')}).{live_tr}{sp_tr}",
+             f"**{name}** trades around **{usd(price)}** (Steam daily median, {ctx.get('last_price_date')}).{live_en}{sp_en}"),
+            (f"Son günlük satış fiyatına göre **{name}** = **{usd(price)}**.{live_tr}{sp_tr}",
+             f"By the last daily sale price, **{name}** = **{usd(price)}**.{live_en}{sp_en}"),
+        ])
+        if stale > 7:
+            b.add("stale", {"price", "summary", "signal"}, 9, [
+                (f"⚠️ Dikkat: son Steam fiyat kaydı {stale} gün önce; bu skin Steam'de az el değiştiriyor olabilir.",
+                 f"⚠️ Heads up: the last Steam price record is {stale} days old; this skin may rarely trade on Steam."),
+            ])
+    elif sp.get("price"):
+        b.add("price_now", {"price", "summary"}, 9, [
+            (f"**{name}** Skinport'ta **{usd(sp['price'])}** civarında el değiştiriyor "
+             f"(en ucuz ilan {usd(sp.get('min_price'))}, {sp.get('listings') or 0} ilan).",
+             f"**{name}** changes hands around **{usd(sp['price'])}** on Skinport "
+             f"(cheapest listing {usd(sp.get('min_price'))}, {sp.get('listings') or 0} listings)."),
+            (f"Güncel piyasa: **{name}** için son satışların ortası **{usd(sp['price'])}**; "
+             f"şu an {sp.get('listings') or 0} satıcı var, en ucuzu {usd(sp.get('min_price'))}.",
+             f"Current market: recent sales of **{name}** center on **{usd(sp['price'])}**; "
+             f"{sp.get('listings') or 0} sellers right now, cheapest at {usd(sp.get('min_price'))}."),
+        ])
+    elif sp.get("min_price") or sp.get("suggested_price"):
+        b.add("price_now", {"price", "summary"}, 9, [
+            (f"**{name}** son 90 günde Skinport'ta neredeyse hiç satılmamış; yalnızca ilan fiyatı var "
+             f"({usd(sp.get('min_price') or sp.get('suggested_price'))}). Bu kadar az satışta fiyat güvenilir değil.",
+             f"**{name}** has barely sold on Skinport in 90 days; there's only a listing price "
+             f"({usd(sp.get('min_price') or sp.get('suggested_price'))}). With so few sales the price isn't reliable."),
+        ])
+
+    # 2) Fiyat hikâyesi (momentum) ----------------------------------
+    c7 = ind.get("change_7d_percent") if has_series else sp.get("change_7d")
+    c30 = ind.get("change_30d_percent") if has_series else sp.get("change_30d")
+    c365 = ind.get("change_365d_percent")
+    if c7 is not None or c30 is not None:
+        c7v, c30v = c7 or 0, c30 or 0
+        a, m = pc(c7, lang), pc(c30, lang)
+        if c7v >= 3 and c30v <= -5:
+            opts = [(f"Son 7 günde {a} toparlandı ama 30 günlük tabloda hâlâ {m}; bu, düşüş sonrası bir tepki yükselişine benziyor.",
+                     f"It bounced {a} over 7 days but is still {m} on the month; that looks like a relief rally after a drop."),
+                    (f"Kısa vadede yön yukarı döndü ({a} / 7 gün), fakat ay bazında kayıp sürüyor ({m}).",
+                     f"Short term it turned up ({a} / 7d), but the monthly loss is still there ({m}).")]
+        elif c7v <= -3 and c30v >= 5:
+            opts = [(f"30 günde {m} yükseldikten sonra son haftada {a} geri verdi; kâr satışı gibi duruyor.",
+                     f"After rising {m} in 30 days it gave back {a} this week; looks like profit-taking."),
+                    (f"Aylık yükseliş ({m}) son haftada soğudu ({a}).",
+                     f"The monthly rally ({m}) cooled off this week ({a}).")]
+        elif c7v >= 3 and c30v >= 3:
+            opts = [(f"Hem haftalık ({a}) hem aylık ({m}) yükselişte; ivme şu an yukarı.",
+                     f"Up both weekly ({a}) and monthly ({m}); momentum is currently upward."),
+                    (f"Alıcılar ağır basıyor: 7 günde {a}, 30 günde {m}.",
+                     f"Buyers are in control: {a} in 7 days, {m} in 30 days.")]
+        elif c7v <= -3 and c30v <= -3:
+            opts = [(f"Düşüş sürüyor: 7 günde {a}, 30 günde {m}.",
+                     f"The slide continues: {a} in 7 days, {m} in 30 days."),
+                    (f"Satıcılar baskın; haftalık {a}, aylık {m}.",
+                     f"Sellers dominate; {a} weekly, {m} monthly.")]
+        else:
+            opts = [(f"Son hafta nispeten sakin ({a}); 30 günlük değişim {m}.",
+                     f"The last week was fairly calm ({a}); the 30-day change is {m}."),
+                    (f"Fiyat kısa vadede yatay seyrediyor (7 gün {a}, 30 gün {m}).",
+                     f"Price is moving sideways short term (7d {a}, 30d {m}).")]
+        if c365 is not None:
+            yr = pc(c365, lang)
+            opts = [(t + f" Bir yıl öncesine göre {yr}.", e + f" Versus a year ago: {yr}.") for t, e in opts]
+        prio = 5 + min(4, abs(c7v) / 4 + abs(c30v) / 8)
+        b.add("momentum", {"price", "trend", "summary", "history", "events"}, prio, opts)
+
+    # 3) Yıllık aralıktaki yeri --------------------------------------
+    lo, hi = y.get("lowest_price"), y.get("highest_price")
+    if has_series and lo and hi and hi > lo and price:
+        pos = round((price - lo) / (hi - lo) * 100)
+        if pos <= 15:
+            opts = [(f"1 yıllık aralığın ({usd(lo)} – {usd(hi)}) en dibine yakın (aralığın %{pos} noktasında). Tarihsel olarak ucuz bölge.",
+                     f"It's near the very bottom of its 1-year range ({usd(lo)} – {usd(hi)}): the {pos}th percentile. Historically a cheap zone."),
+                    (f"Son bir yılın en düşük seviyelerinde dolaşıyor (yıl dibi {usd(lo)}, zirvesi {usd(hi)}).",
+                     f"It's hovering near its lowest levels of the past year (low {usd(lo)}, high {usd(hi)}).")]
+            prio = 8
+        elif pos >= 85:
+            opts = [(f"1 yıllık aralığın tepesine yakın (%{pos}); yıl zirvesi {usd(hi)}. Bu seviyeden alım daha riskli.",
+                     f"Near the top of its 1-year range ({pos}%); the yearly high is {usd(hi)}. Buying up here is riskier.")]
+            prio = 8
+        else:
+            opts = [(f"Yıllık aralıkta ortalarda (%{pos}): yıl dibi {usd(lo)}, zirvesi {usd(hi)}.",
+                     f"Mid-range for the year ({pos}%): low {usd(lo)}, high {usd(hi)}.")]
+            prio = 4
+        b.add("range_pos", {"signal", "history", "price", "summary", "timing"}, prio, opts)
+
+    # 4) Zirve / dip -------------------------------------------------
+    ath, atl = ind.get("all_time_high"), ind.get("all_time_low")
+    if has_series and ath and price:
+        off = (price / ath - 1) * 100
+        opts = [(f"Tüm zamanların zirvesi {usd(ath)} ({month_name(ind.get('all_time_high_date'), lang)}); şu an zirvenin {pc(abs(off), lang, signed=False)} altında. "
+                 f"En dip {usd(atl)} ({month_name(ind.get('all_time_low_date'), lang)}).",
+                 f"All-time high: {usd(ath)} ({month_name(ind.get('all_time_high_date'), lang)}); it's now {pc(abs(off), lang, signed=False)} below it. "
+                 f"All-time low: {usd(atl)} ({month_name(ind.get('all_time_low_date'), lang)})."),
+                (f"Rekor fiyatı {month_name(ind.get('all_time_high_date'), lang)} ayında gördü: {usd(ath)}. Bugünkü fiyat bunun {pc(abs(off), lang, signed=False)} gerisinde.",
+                 f"It set its record in {month_name(ind.get('all_time_high_date'), lang)}: {usd(ath)}. Today's price is {pc(abs(off), lang, signed=False)} below that.")]
+        b.add("ath", {"history", "risk"}, 7 if off > -10 else 5, opts)
+
+    # 5) 90 günlük ortalamaya uzaklık --------------------------------
+    sma90 = ind.get("sma_90")
+    if has_series and sma90 and price:
+        dev = (price / sma90 - 1) * 100
+        if abs(dev) >= 5:
+            word = T("altında", "below") if dev < 0 else T("üstünde", "above")
+            b.add("sma90", {"signal", "trend", "timing"}, 4 + min(4, abs(dev) / 5), [
+                (f"90 günlük ortalama {usd(sma90)}; fiyat bunun {pc(abs(dev), lang, signed=False)} {word}.",
+                 f"The 90-day average is {usd(sma90)}; price is {pc(abs(dev), lang, signed=False)} {word} it."),
+                (f"Son 3 ayın ortalamasına ({usd(sma90)}) göre {pc(abs(dev), lang, signed=False)} {word} işlem görüyor.",
+                 f"It's trading {pc(abs(dev), lang, signed=False)} {word} its 3-month average ({usd(sma90)})."),
+            ])
+
+    # 6) RSI ---------------------------------------------------------
+    rsi = ind.get("rsi_14")
+    if rsi is not None:
+        if rsi < 30:
+            opts = [(f"RSI {rsi}: aşırı satım bölgesinde. Satıcılar yorulmuş olabilir; bu bölgeden tepki gelmesi sık görülür.",
+                     f"RSI {rsi}: oversold. Sellers may be exhausted; bounces from here are common.")]
+            prio = 8
+        elif rsi > 70:
+            opts = [(f"RSI {rsi}: aşırı alım bölgesinde; kısa vadede soluklanma (geri çekilme) ihtimali artar.",
+                     f"RSI {rsi}: overbought; a short-term pullback becomes more likely.")]
+            prio = 8
+        else:
+            opts = [(f"RSI {rsi}: ne aşırı alım ne aşırı satım, dengeli.",
+                     f"RSI {rsi}: neither overbought nor oversold, balanced.")]
+            prio = 2
+        b.add("rsi", {"signal", "timing"}, prio, opts)
+
+    # 7) Sinyal kararı -----------------------------------------------
+    if sig.get("label"):
+        pros, cons = [], []
+        for f in sig.get("factors") or []:
+            pts = f.get("points") or 0
+            if not pts:
+                continue
+            if f["name"].endswith("günlük tahmin"):
+                note = T(f"model 30 günde {pc(fc30.get('predicted_change_percent'), lang)} bekliyor",
+                         f"the model expects {pc(fc30.get('predicted_change_percent'), lang)} in 30 days")
+            else:
+                note = tx(f.get("note") or f["name"], lang)
+            (pros if pts > 0 else cons).append(note)
+        label = tx(sig["label"], lang)
+        pro_txt = ", ".join(pros[:3]).lower() if pros else T("belirgin bir artı yok", "no clear positives")
+        con_txt = ", ".join(cons[:3]).lower() if cons else T("belirgin bir eksi yok", "no clear negatives")
+        b.add("signal_verdict", {"signal", "summary", "timing"}, 8, [
+            (f"Sitenin sinyali: **{label}** (puan {sig.get('score')} / ±{sig.get('max_score')}). Lehine: {pro_txt}. Aleyhine: {con_txt}.",
+             f"The site's signal: **{label}** (score {sig.get('score')} / ±{sig.get('max_score')}). For: {pro_txt}. Against: {con_txt}."),
+            (f"Artılar ({pro_txt}) ile eksiler ({con_txt}) toplanınca sonuç **{label}** çıkıyor (puan {sig.get('score')}).",
+             f"Adding the pluses ({pro_txt}) and minuses ({con_txt}) gives **{label}** (score {sig.get('score')})."),
+        ])
+        if sig.get("caution"):
+            b.add("signal_caution", {"signal"}, 7, [(f"⚠️ {tx(sig['caution'], 'tr')}", f"⚠️ {tx(sig['caution'], 'en')}")])
+    elif sp.get("signal"):
+        s = sp["signal"]
+        notes = []
+        for f in s.get("factors") or []:
+            v = f.get("value")
+            if f["key"] == "vs30" and v is not None and abs(v) >= 3:
+                notes.append(T(f"30 günlük medyanın {pc(abs(v), lang, signed=False)} {'altında' if v < 0 else 'üstünde'}",
+                               f"{pc(abs(v), lang, signed=False)} {'below' if v < 0 else 'above'} the 30-day median"))
+            if f["key"] == "vs90" and v is not None and abs(v) >= 3:
+                notes.append(T(f"90 günlük medyanın {pc(abs(v), lang, signed=False)} {'altında' if v < 0 else 'üstünde'}",
+                               f"{pc(abs(v), lang, signed=False)} {'below' if v < 0 else 'above'} the 90-day median"))
+            if f["key"] == "forecast" and v is not None:
+                notes.append(T(f"trend 30 günde {pc(v, lang)} gösteriyor", f"the trend points to {pc(v, lang)} in 30 days"))
+        why = "; ".join(notes) or T("fiyat ortalamalara yakın", "price is close to its averages")
+        b.add("signal_verdict", {"signal", "summary", "timing"}, 8, [
+            (f"Skinport verisine göre sinyal **{_L(lang, SIGNAL_SP.get(s['key'], SIGNAL_SP['unknown']))}** (puan {s.get('score')}): {why}.",
+             f"Based on Skinport data the signal is **{_L(lang, SIGNAL_SP.get(s['key'], SIGNAL_SP['unknown']))}** (score {s.get('score')}): {why}."),
+        ])
+
+    # Skinport: ilan fiyatı ile son satışlar, 30 günlük aralık
+    if sp.get("price") and sp.get("min_price"):
+        gap = (sp["min_price"] / sp["price"] - 1) * 100
+        if gap <= -3:
+            opts = [(f"Şu an Skinport'ta son satış medyanının {pc(abs(gap), lang, signed=False)} altında bir ilan var ({usd(sp['min_price'])}); alıcı için iyi bir giriş noktası olabilir.",
+                     f"There's a Skinport listing {pc(abs(gap), lang, signed=False)} below the recent sales median right now ({usd(sp['min_price'])}); possibly a good entry for buyers.")]
+            prio = 8
+        elif gap >= 5:
+            opts = [(f"En ucuz ilan ({usd(sp['min_price'])}) son satışların {pc(gap, lang, signed=False)} üstünde; satıcılar fiyatı yüksek tutuyor, acele etmeden teklif beklemek mantıklı olabilir.",
+                     f"The cheapest listing ({usd(sp['min_price'])}) is {pc(gap, lang, signed=False)} above recent sales; sellers are holding out, so patience may pay.")]
+            prio = 6
+        else:
+            opts = [(f"En ucuz ilan ({usd(sp['min_price'])}) son satışlarla aynı seviyede; fiyat şu an adil görünüyor.",
+                     f"The cheapest listing ({usd(sp['min_price'])}) is in line with recent sales; pricing looks fair right now.")]
+            prio = 4
+        b.add("sp_listing_gap", {"signal", "timing", "price"}, prio, opts)
+    rng30 = sp.get("range_30d") or [None, None]
+    if sp.get("price") and rng30[0] and rng30[1] and rng30[1] > rng30[0] and not sp.get("outlier_high_30d"):
+        pos30 = round((sp["price"] - rng30[0]) / (rng30[1] - rng30[0]) * 100)
+        b.add("sp_range30", {"signal", "price", "risk"}, 6 if pos30 <= 20 or pos30 >= 80 else 3, [
+            (f"Son 30 günde Skinport'ta {usd(rng30[0])} ile {usd(rng30[1])} arasında satıldı; şu anki fiyat bu aralığın %{max(0, min(100, pos30))} noktasında.",
+             f"Over 30 days it sold between {usd(rng30[0])} and {usd(rng30[1])} on Skinport; today's price sits at {max(0, min(100, pos30))}% of that range."),
+        ])
+
+    # 8-13) Tahmin ve geri test --------------------------------------
+    if fc30.get("success"):
+        lo90, hi90 = fc30.get("band_90") or [None, None]
+        ch = fc30.get("predicted_change_percent")
+        direction = T("yükseliş", "a rise") if (ch or 0) > 1 else T("düşüş", "a drop") if (ch or 0) < -1 else T("yatay seyir", "a flat path")
+        b.add("fc30", {"forecast", "summary", "timing"}, 8, [
+            (f"30 günlük tahmin ({fc30.get('target_date')}): **{usd(fc30.get('predicted_price'))}** ({pc(ch, lang)}), yani {direction}. "
+             f"%90 ihtimalle {usd(lo90)} – {usd(hi90)} arasında kalması bekleniyor.",
+             f"30-day forecast ({fc30.get('target_date')}): **{usd(fc30.get('predicted_price'))}** ({pc(ch, lang)}), i.e. {direction}. "
+             f"There's a 90% chance it stays between {usd(lo90)} and {usd(hi90)}."),
+            (f"Model bir ay sonrası için {direction} öngörüyor: {usd(fc30.get('predicted_price'))} ({pc(ch, lang)}). "
+             f"Kötü senaryo {usd(lo90)}, iyi senaryo {usd(hi90)}.",
+             f"The model sees {direction} a month out: {usd(fc30.get('predicted_price'))} ({pc(ch, lang)}). "
+             f"Bad case {usd(lo90)}, good case {usd(hi90)}."),
+        ])
+        bt = fc30.get("backtest") or {}
+        models = bt.get("models") or {}
+        best = models.get(bt.get("best_model")) or {}
+        naive = next((v for k, v in models.items() if "naive" in (k or "").lower()), None)
+        model = tx(fc30.get("model"), lang)
+        if best:
+            b.add("fc_why", {"forecast", "reliability"}, 6, [
+                (f"Neden bu model? Site 5 modeli son {bt.get('test_points')} günde yarıştırdı; en az hatayı **{model}** yaptı "
+                 f"(ortalama sapma {usd(best.get('mae'))}, yani {pc(best.get('mape_percent'), lang, signed=False)}).",
+                 f"Why this model? The site raced 5 models over the last {bt.get('test_points')} days; **{model}** made the smallest error "
+                 f"(average miss {usd(best.get('mae'))}, i.e. {pc(best.get('mape_percent'), lang, signed=False)})."),
+            ])
+        if best and naive and naive.get("mae"):
+            gain = (1 - best["mae"] / naive["mae"]) * 100
+            if bt.get("beats_naive"):
+                opts = [(f"Model, 'fiyat aynı kalır' varsayımından {pc(gain, lang, signed=False)} daha az hata yapıyor; tahminde gerçek bilgi var.",
+                         f"The model errs {pc(gain, lang, signed=False)} less than assuming 'the price stays the same'; the forecast carries real information.")]
+                prio = 7
+            else:
+                opts = [(f"⚠️ Model, 'fiyat aynı kalır' varsayımını geçemedi (fark {pc(gain, lang)}). Bu skinde tahmini zayıf kabul et.",
+                         f"⚠️ The model couldn't beat 'the price stays the same' (difference {pc(gain, lang)}). Treat the forecast as weak for this skin.")]
+                prio = 9
+            b.add("bt_naive", {"reliability", "forecast"}, prio, opts)
+        dacc = best.get("directional_accuracy_percent")
+        if dacc is not None:
+            out_of_10 = round(dacc / 10)
+            b.add("bt_dir", {"reliability", "forecast"}, 6, [
+                (f"Geçmiş testte yönü (yükseliş mi düşüş mü) 10 denemenin yaklaşık {out_of_10} tanesinde doğru bildi ({pc(dacc, lang, signed=False)}).",
+                 f"In past tests it got the direction (up or down) right about {out_of_10} times out of 10 ({pc(dacc, lang, signed=False)})."),
+            ])
+        if bt.get("test_window") and bt["test_window"][0]:
+            b.add("bt_window", {"reliability"}, 3, [
+                (f"Geri test penceresi: {bt['test_window'][0]} – {bt['test_window'][1]}, {bt.get('test_points')} deneme (walk-forward).",
+                 f"Backtest window: {bt['test_window'][0]} – {bt['test_window'][1]}, {bt.get('test_points')} trials (walk-forward)."),
+            ])
+        rel = fc30.get("reliability")
+        if rel:
+            width = ((hi90 or 0) - (lo90 or 0)) / (fc30.get("predicted_price") or 1) * 100 if lo90 and hi90 else None
+            wtxt = (T(f" Aralık genişliği fiyatın {pc(width, lang, signed=False)} kadarı.", f" The range is {pc(width, lang, signed=False)} of the price wide.")
+                    if width else "")
+            b.add("fc_rel", {"reliability"}, 5, [
+                (f"Tahmin güvenilirliği: **{_L(lang, REL.get(rel, (rel, rel)))}**.{wtxt}",
+                 f"Forecast reliability: **{_L(lang, REL.get(rel, (rel, rel)))}**.{wtxt}"),
+            ])
+    elif fc30:
+        b.add("fc30", {"forecast"}, 6, [
+            (f"Steam geçmişinden 30 günlük model tahmini üretilemedi ({tx(fc30.get('message'), 'tr') or 'yeterli veri yok'}).",
+             f"Couldn't build a 30-day model forecast from Steam history ({tx(fc30.get('message'), 'en') or 'not enough data'})."),
+        ])
+    if fc7.get("success"):
+        ch7 = fc7.get("predicted_change_percent")
+        b.add("fc7", {"forecast"}, 6, [
+            (f"1 hafta sonrası için beklenti {usd(fc7.get('predicted_price'))} ({pc(ch7, lang)}).",
+             f"One week out the expectation is {usd(fc7.get('predicted_price'))} ({pc(ch7, lang)})."),
+            (f"Kısa vade (7 gün): {usd(fc7.get('predicted_price'))}, değişim {pc(ch7, lang)}.",
+             f"Short term (7 days): {usd(fc7.get('predicted_price'))}, change {pc(ch7, lang)}."),
+        ])
+    spf = sp.get("forecast")
+    if spf:
+        d30 = spf["d30"]
+        conf = _L(lang, REL.get(spf.get("confidence"), ("?", "?")))
+        b.add("sp_fc", {"forecast"} | ({"summary", "reliability"} if not fc30.get("success") else set()),
+              8 if not fc30.get("success") else 4, [
+            (f"Skinport satış trendine göre 30 gün sonra ~{usd(d30['price'])} ({pc(d30['change'], lang)}); olası aralık {usd(d30['low'])} – {usd(d30['high'])}, güven {conf}.",
+             f"From the Skinport sales trend: ~{usd(d30['price'])} in 30 days ({pc(d30['change'], lang)}); likely range {usd(d30['low'])} – {usd(d30['high'])}, confidence {conf}."),
+            (f"Satış özetlerinden çıkan trend (yarı ağırlıklı) bir ay için {pc(d30['change'], lang)} gösteriyor → {usd(d30['price'])}.",
+             f"The trend from sales summaries (half-weighted) points to {pc(d30['change'], lang)} over a month → {usd(d30['price'])}."),
+        ])
+
+    # 14-20) Risk, likidite, maliyet ---------------------------------
+    vol = ind.get("daily_volatility_percent")
+    if vol is not None and price:
+        swing = price * vol / 100
+        level = T("düşük", "low") if vol < 2 else T("orta", "moderate") if vol < 4 else T("yüksek", "high")
+        b.add("vol", {"risk", "summary"}, 7 if vol >= 4 else 5, [
+            (f"Günlük oynaklık {pc(vol, lang, signed=False)} ({level}): {usd(price)} değerindeki bir skin tek günde ±{usd(swing)} gidip gelebilir.",
+             f"Daily volatility is {pc(vol, lang, signed=False)} ({level}): a {usd(price)} skin can swing ±{usd(swing)} in a single day."),
+            (f"Bu skin günde ortalama {pc(vol, lang, signed=False)} oynuyor; kabaca günlük ±{usd(swing)} demek.",
+             f"This skin moves about {pc(vol, lang, signed=False)} a day; roughly ±{usd(swing)} daily."),
+        ])
+    elif sp.get("volatility") is not None:
+        b.add("vol", {"risk"}, 5, [
+            (f"Skinport'taki 30 günlük fiyat aralığına göre aylık oynaklık yaklaşık {pc(sp['volatility'], lang, signed=False)}.",
+             f"Based on the 30-day Skinport price range, monthly volatility is about {pc(sp['volatility'], lang, signed=False)}."),
+        ])
+    dd = ind.get("max_drawdown_percent")
+    if dd is not None:
+        b.add("dd", {"risk", "history"}, 5 if dd > -30 else 7, [
+            (f"Son dönemdeki en sert düşüş {pc(dd, lang)}; zirveden alan biri bir ara bu kadar ekside kaldı.",
+             f"The sharpest recent drawdown was {pc(dd, lang)}; someone who bought at the peak was that far down at one point."),
+        ])
+    if price:
+        need = price * STEAM_FEE
+        b.add("fee", {"risk", "profit", "fee", "signal", "timing"}, 5, [
+            (f"Steam satışta ~%15 keser: {usd(price)} fiyatından alıp Steam'de başa baş satmak için fiyatın ~{usd(need)} olması gerekir.",
+             f"Steam takes ~15% on sales: buying at {usd(price)} and breaking even on Steam needs the price at ~{usd(need)}."),
+            (f"Unutma, Steam'de satarsan eline fiyatın ~%87'si geçer; {usd(price)} tutarındaki satıştan ~{usd(price / STEAM_FEE)} kalır.",
+             f"Remember, selling on Steam leaves you ~87% of the price; a {usd(price)} sale nets ~{usd(price / STEAM_FEE)}."),
+        ])
+    per_day = ind.get("avg_daily_volume_30d")
+    if per_day is not None or sp.get("volume_30d"):
+        parts_tr, parts_en = [], []
+        if per_day is not None:
+            parts_tr.append(f"Steam'de günde ~{per_day} satış")
+            parts_en.append(f"~{per_day} sales a day on Steam")
+        if sp.get("volume_30d"):
+            parts_tr.append(f"Skinport'ta 30 günde {sp['volume_30d']} satış")
+            parts_en.append(f"{sp['volume_30d']} sales in 30 days on Skinport")
+        supply = ""
+        supply_en = ""
+        if sp.get("supply_days"):
+            supply = f" Skinport'taki {sp.get('listings')} ilan, mevcut satış hızıyla ~{sp['supply_days']:.0f} günde erir."
+            supply_en = f" The {sp.get('listings')} Skinport listings would clear in ~{sp['supply_days']:.0f} days at the current pace."
+        liq = ind.get("liquidity")
+        liq_word = tx(liq, lang) if liq else _L(lang, LIQ_SP.get(sp.get("liquidity"), ("?", "?")))
+        b.add("liq", {"liquidity", "risk"}, 6, [
+            (f"Likidite {str(liq_word).lower()}: " + ", ".join(parts_tr) + "." + supply,
+             f"Liquidity is {str(liq_word).lower()}: " + ", ".join(parts_en) + "." + supply_en),
+        ])
+    vt = ind.get("volume_trend_percent")
+    if vt is not None and abs(vt) >= 10:
+        b.add("vol_trend", {"liquidity"}, 4, [
+            (f"İşlem hacmi son haftada 30 günlük ortalamaya göre {pc(vt, lang)}; ilgi {'artıyor' if vt > 0 else 'azalıyor'}.",
+             f"Trading volume this week is {pc(vt, lang)} vs the 30-day average; interest is {'rising' if vt > 0 else 'fading'}."),
+        ])
+    if sp.get("outlier_high_30d"):
+        b.add("outlier", {"price", "risk", "wear"}, 5, [
+            (f"30 günde {usd(sp['outlier_high_30d'])} seviyesine kadar çıkan satışlar da olmuş; medyanın çok üstündeki bu satışlar büyük ihtimalle düşük float, nadir desen ya da değerli çıkartmalı (sticker) ürünler. Normal fiyat sanma.",
+             f"There were sales up to {usd(sp['outlier_high_30d'])} in 30 days; sales that far above the median are most likely low-float, rare-pattern or sticker-crafted items. Don't mistake them for the normal price."),
+        ])
+    spread = sp.get("steam_vs_skinport_percent")
+    if spread is not None and abs(spread) >= 5:
+        if spread > 0:
+            opts = [(f"Steam fiyatı Skinport'tan {pc(spread, lang, signed=False)} yüksek ({usd(sp.get('steam_price'))} vs {usd(sp.get('price'))}). Fark normal: Steam bakiyesi nakde çevrilemez, bu yüzden Steam'de fiyatlar şişer.",
+                     f"Steam's price is {pc(spread, lang, signed=False)} above Skinport ({usd(sp.get('steam_price'))} vs {usd(sp.get('price'))}). That's normal: Steam balance can't be cashed out, so Steam prices run higher."),
+                    (f"Aynı skin Skinport'ta {pc(spread, lang, signed=False)} daha ucuz. Nakit ile alacaksan Skinport, Steam bakiyen varsa Steam mantıklı olabilir.",
+                     f"The same skin is {pc(spread, lang, signed=False)} cheaper on Skinport. With cash Skinport makes sense; with Steam balance, Steam can.")]
+        else:
+            opts = [(f"İlginç: Skinport fiyatı Steam'den {pc(abs(spread), lang, signed=False)} yüksek; genelde tersi olur.",
+                     f"Interesting: the Skinport price is {pc(abs(spread), lang, signed=False)} above Steam; it's usually the other way round.")]
+        b.add("spread", {"price", "fee", "signal"}, 7 if abs(spread) >= 10 else 4, opts)
+
+    # 21-26) Aşınma ---------------------------------------------------
+    wears = [w for w in prof.get("wears") or [] if w.get("price")]
+    cur_wear = prof.get("wear") or ctx.get("wear")
+    asked_wear = None
+    for code, full in (("fn", "Factory New"), ("mw", "Minimal Wear"), ("ft", "Field-Tested"),
+                       ("ww", "Well-Worn"), ("bs", "Battle-Scarred")):
+        if re.search(rf"\b{code}\b", fold_msg) or full.lower() in fold_msg:
+            asked_wear = full
+    if wears:
+        lines = []
+        for w in wears:
+            mark = " ←" if w["wear"] == cur_wear else ""
+            ch = f", 7g {pc(w['change_7d'], lang)}" if lang == "tr" and w.get("change_7d") is not None else \
+                 (f", 7d {pc(w['change_7d'], lang)}" if w.get("change_7d") is not None else "")
+            lines.append(f"- {ws(w['wear'])}: {usd(w['price'])}{ch}{mark}")
+        b.add("wear_table", {"wear"}, 8, [
+            (f"{nick} aşınmalara göre (Skinport):\n" + "\n".join(lines),
+             f"{nick} by wear (Skinport):\n" + "\n".join(lines)),
+        ], bullet=True)
+        if len(wears) >= 2:
+            steps = []
+            for worse, better in zip(wears[1:], wears[:-1]):
+                if worse["price"] and better["price"]:
+                    steps.append((better["price"] / worse["price"], better, worse))
+            if steps:
+                cheap_step = min(steps, key=lambda s: s[0])
+                dear_step = max(steps, key=lambda s: s[0])
+                bits_tr, bits_en = [], []
+                if cheap_step[0] < 1:
+                    bits_tr.append(f"İlginç bir durum: {ws(cheap_step[1]['wear'])}, daha aşınmış {ws(cheap_step[2]['wear'])} sürümünden ucuz "
+                                   f"({usd(cheap_step[1]['price'])} vs {usd(cheap_step[2]['price'])}). Genelde görünüş tercihi ya da arz azlığından olur.")
+                    bits_en.append(f"Odd one: {ws(cheap_step[1]['wear'])} is cheaper than the more worn {ws(cheap_step[2]['wear'])} "
+                                   f"({usd(cheap_step[1]['price'])} vs {usd(cheap_step[2]['price'])}). Usually a look preference or low supply.")
+                elif cheap_step[0] < 1.25:
+                    bits_tr.append(f"{ws(cheap_step[2]['wear'])} → {ws(cheap_step[1]['wear'])} geçişi sadece {pc((cheap_step[0] - 1) * 100, lang, signed=False)} pahalı; fiyat/performans en iyi basamak bu.")
+                    bits_en.append(f"Going {ws(cheap_step[2]['wear'])} → {ws(cheap_step[1]['wear'])} costs only {pc((cheap_step[0] - 1) * 100, lang, signed=False)} more; that's the best value step.")
+                if dear_step[0] >= 1.5 and dear_step is not cheap_step:
+                    bits_tr.append(f"En pahalı sıçrama {ws(dear_step[2]['wear'])} → {ws(dear_step[1]['wear'])} arasında: x{dear_step[0]:.1f}.")
+                    bits_en.append(f"The steepest jump is {ws(dear_step[2]['wear'])} → {ws(dear_step[1]['wear'])}: {dear_step[0]:.1f}x.")
+                if bits_tr:
+                    b.add("wear_value", {"wear", "similar"}, 7, [(" ".join(bits_tr), " ".join(bits_en))])
+            liquid = max(wears, key=lambda w: w.get("volume_30d") or 0)
+            if liquid.get("volume_30d"):
+                b.add("wear_liquid", {"wear", "liquidity"}, 4, [
+                    (f"En çok el değiştiren aşınma {ws(liquid['wear'])} (30 günde {liquid['volume_30d']} satış); satması en kolay olan bu.",
+                     f"The most traded wear is {ws(liquid['wear'])} ({liquid['volume_30d']} sales in 30 days); the easiest one to resell."),
+                ])
+        if asked_wear and asked_wear != cur_wear:
+            hit = next((w for w in wears if w["wear"] == asked_wear), None)
+            if hit:
+                diff = (hit["price"] / price - 1) * 100 if price and sp.get("price") is None else \
+                    ((hit["price"] / sp["price"] - 1) * 100 if sp.get("price") else None)
+                dtxt = (T(f" (seçili {ws(cur_wear)} sürümüne göre {pc(diff, lang)})", f" ({pc(diff, lang)} vs the selected {ws(cur_wear)})")
+                        if diff is not None and cur_wear else "")
+                b.add("wear_specific", {"wear", "price"}, 11, [
+                    (f"**{ws(asked_wear)}**: Skinport'ta {usd(hit['price'])}{dtxt}; 7 günde {pc(hit.get('change_7d'), lang)}, 30 günde {hit.get('volume_30d') or 0} satış.",
+                     f"**{ws(asked_wear)}**: {usd(hit['price'])} on Skinport{dtxt}; {pc(hit.get('change_7d'), lang)} over 7 days, {hit.get('volume_30d') or 0} sales in 30 days."),
+                ])
+    fl = prof.get("float")
+    if fl:
+        miss = fl.get("missing_wears") or []
+        shares = ", ".join(f"{ws(w['wear'])} %{w['share_percent']}" if lang == "tr" else f"{ws(w['wear'])} {w['share_percent']}%"
+                           for w in fl["wears"])
+        if miss:
+            miss_txt = ", ".join(ws(m) for m in miss)
+            opts = [(f"Float aralığı {fl['min']:.2f} – {fl['max']:.2f}; bu yüzden {miss_txt} diye bir sürümü **hiç yok**. Aralığın dağılımı: {shares}.",
+                     f"Its float range is {fl['min']:.2f} – {fl['max']:.2f}, so there's **no** {miss_txt} version at all. Range split: {shares}.")]
+            prio = 7
+        else:
+            opts = [(f"Float aralığı {fl['min']:.2f} – {fl['max']:.2f}; tüm aşınmalar mevcut ({shares}).",
+                     f"Float range {fl['min']:.2f} – {fl['max']:.2f}; every wear exists ({shares}).")]
+            prio = 4
+        b.add("wear_float", {"wear", "info"}, prio, opts)
+
+    # 27) StatTrak / Souvenir ----------------------------------------
+    vs = prof.get("variants_same_wear") or {}
+    normal = (vs.get("normal") or {}).get("price")
+    st_p = (vs.get("stattrak") or {}).get("price")
+    sv_p = (vs.get("souvenir") or {}).get("price")
+    if normal and st_p:
+        prem = (st_p / normal - 1) * 100
+        b.add("st_premium", {"stattrak", "wear", "similar"}, 8 if "stattrak" in detect(message) else 4, [
+            (f"StatTrak™ sürümü {usd(st_p)}: normalin {pc(prem, lang, signed=False)} üstünde (x{st_p / normal:.2f}).",
+             f"The StatTrak™ version is {usd(st_p)}: {pc(prem, lang, signed=False)} over normal ({st_p / normal:.2f}x)."),
+            (f"StatTrak™ primi {pc(prem, lang, signed=False)}: aynı aşınmada normal {usd(normal)}, StatTrak™ {usd(st_p)}.",
+             f"StatTrak™ premium is {pc(prem, lang, signed=False)}: same wear normal {usd(normal)}, StatTrak™ {usd(st_p)}."),
+        ])
+    if normal and sv_p:
+        b.add("sv_premium", {"stattrak"}, 6, [
+            (f"Souvenir (hatıra) sürümü {usd(sv_p)} (x{sv_p / normal:.2f}); Major paketlerinden çıktığı için arzı daha sınırlı.",
+             f"The Souvenir version is {usd(sv_p)} ({sv_p / normal:.2f}x); it only drops from Major packages, so supply is more limited."),
+        ])
+    elif prof and not prof.get("has_stattrak") and prof.get("rarity") and "stattrak" in detect(message):
+        b.add("st_premium", {"stattrak"}, 8, [
+            ("Bu skinin StatTrak™ sürümü yok.", "This skin has no StatTrak™ version."),
+        ])
+
+    # 28-31) Kimlik, sıralama, koleksiyon, benzerler ------------------
+    if prof.get("rarity"):
+        where = prof.get("crate") or prof.get("collection")
+        src_tr = f"{prof.get('collection')}" + (f" ({prof['crate']} içinden çıkar)" if prof.get("crate") else "")
+        src_en = f"{prof.get('collection')}" + (f" (drops from the {prof['crate']})" if prof.get("crate") else "")
+        b.add("identity", {"info"}, 7, [
+            (f"{nick}: {prof.get('weapon')} için **{prof['rarity']}** nadirlikte bir skin; koleksiyon {src_tr}." if where else
+             f"{nick}: {prof.get('weapon')} için **{prof['rarity']}** nadirlikte bir skin.",
+             f"{nick}: a **{prof['rarity']}** {prof.get('weapon')} skin; collection {src_en}." if where else
+             f"{nick}: a **{prof['rarity']}** {prof.get('weapon')} skin."),
+        ])
+    ranks = prof.get("ranks") or {}
+    if ranks.get("weapon"):
+        r = ranks["weapon"]
+        top = 100 - (r.get("percentile") or 0)
+        b.add("rank", {"info", "price", "similar"}, 5, [
+            (f"{r['weapon']} skinleri ({ws(r.get('wear')) or '-'}) arasında {r['count']} skinin {r['position']}. en pahalısı; yani en pahalı %{max(1, top)} içinde.",
+             f"Among {r['weapon']} skins ({ws(r.get('wear')) or '-'}) it's #{r['position']} most expensive of {r['count']}; the top {max(1, top)}%."),
+        ])
+    if ranks.get("rarity"):
+        r = ranks["rarity"]
+        b.add("rank_rarity", {"info", "similar"}, 3, [
+            (f"Aynı nadirlikteki ({r['rarity']}) {r['category']} içinde {r['count']} skinden {r['position']}. sırada.",
+             f"Within {r['rarity']} {r['category']} it ranks #{r['position']} of {r['count']} by price."),
+        ])
+    if prof.get("collection_top"):
+        tops = ", ".join(f"{c['base_name']} ({usd(c['from_price'])}+)" for c in prof["collection_top"])
+        b.add("collection_top", {"info"}, 4, [
+            (f"Aynı koleksiyonun diğer değerli skinleri: {tops}.",
+             f"Other valuable skins from the same collection: {tops}."),
+        ])
+    peers = prof.get("peers") or []
+    if peers:
+        lines = []
+        for p in peers[:4]:
+            s_word = _L(lang, SIGNAL_SP.get(p.get("signal"), SIGNAL_SP["unknown"]))
+            lines.append(f"- {p['market_hash_name']}: {usd(p['price'])}, 7{'g' if lang == 'tr' else 'd'} {pc(p.get('change_7d'), lang)}, "
+                         + (f"sinyal {s_word}" if lang == "tr" else f"signal {s_word}"))
+        b.add("peers", {"similar"}, 7, [
+            ("Benzer fiyatlı, aynı nadirlikte alternatifler:\n" + "\n".join(lines),
+             "Similarly priced alternatives of the same rarity:\n" + "\n".join(lines)),
+            ("Bu bütçede şunlara da bakılabilir:\n" + "\n".join(lines),
+             "In this budget you could also look at:\n" + "\n".join(lines)),
+        ], bullet=True)
+
+    # 32-33) Olaylar -------------------------------------------------
+    moves = ctx.get("notable_moves_last_year") or []
+    if moves:
+        biggest = max(moves, key=lambda m: abs(m["change_7d_percent"]))
+        ev = [tx(e["title"], lang) for e in biggest.get("events_nearby") or []]
+        ev_tr = f" O sırada: {', '.join(ev)} (zaman yakınlığı; kesin neden değil)." if ev else " Yakınında kayıtlı bir olay yok; muhtemelen piyasa içi bir hareket."
+        ev_en = f" Around then: {', '.join(ev)} (timing only; not proof of cause)." if ev else " No recorded event nearby; likely an internal market move."
+        b.add("big_move", {"events", "history", "risk"}, 7, [
+            (f"Son bir yılın en sert haftası {biggest['week_ending']}: {pc(biggest['change_7d_percent'], lang)} ({usd(biggest['from_price'])} → {usd(biggest['to_price'])}).{ev_tr}",
+             f"The wildest week of the past year ended {biggest['week_ending']}: {pc(biggest['change_7d_percent'], lang)} ({usd(biggest['from_price'])} → {usd(biggest['to_price'])}).{ev_en}"),
+        ])
+        others = [m for m in moves if m is not biggest]
+        if others:
+            lines = []
+            for m in others:
+                ev = ", ".join(tx(e["title"], lang) for e in m.get("events_nearby") or [])
+                lines.append(f"- {m['week_ending']}: {pc(m['change_7d_percent'], lang)}" + (f" ({ev})" if ev else ""))
+            b.add("moves_list", {"events", "history"}, 5, [
+                ("Diğer sert haftalar:\n" + "\n".join(lines), "Other sharp weeks:\n" + "\n".join(lines)),
+            ], bullet=True)
+    ongoing = [e for e in ctx.get("recent_events") or [] if e.get("end") and e["end"] >= (ctx.get("today") or "")]
+    upcoming = ctx.get("upcoming_events") or []
+    if ongoing:
+        e = ongoing[0]
+        is_major = "major" in fold(e.get("type", "")) or "Major" in e.get("title", "")
+        extra_tr = " Major dönemlerinde souvenir paketleri ve çıkartmalar piyasaya girer, ilgi artar; bazı skinlerde oynaklık yükselir." if is_major else ""
+        extra_en = " During Majors souvenir packages and stickers hit the market and attention spikes; some skins get more volatile." if is_major else ""
+        b.add("event_now", {"events", "summary", "timing"}, 6, [
+            (f"Şu an süren olay: **{tx(e['title'], 'tr')}** ({e['date']} – {e.get('end')}).{extra_tr}",
+             f"Ongoing right now: **{tx(e['title'], 'en')}** ({e['date']} – {e.get('end')}).{extra_en}"),
+        ])
+    elif upcoming:
+        e = upcoming[0]
+        b.add("event_next", {"events", "timing"}, 5, [
+            (f"Yaklaşan olay: {tx(e['title'], 'tr')} ({e['date']}).", f"Upcoming: {tx(e['title'], 'en')} ({e['date']})."),
+        ])
+
+    # 34-35) Envanter ve kâr hesabı ----------------------------------
+    inv = ctx.get("my_inventory")
+    if inv:
+        b.add("inventory", {"profit", "summary"}, 9, [
+            (f"Envanterinde {inv['quantity']} adet var (ort. alış {usd(inv['avg_buy_price'])}); Steam kesintisinden sonra kâr/zarar **{usd(inv['profit_after_steam_fee'])}**.",
+             f"You hold {inv['quantity']} (avg buy {usd(inv['avg_buy_price'])}); after the Steam fee your P/L is **{usd(inv['profit_after_steam_fee'])}**."),
+        ])
+    bought = parse_bought_price(message)
+    if bought and price and not TL_RE.search(message):
+        net_steam = price / STEAM_FEE
+        pl = net_steam - bought
+        pl_pct = (net_steam / bought - 1) * 100
+        sp_line_tr = sp_line_en = ""
+        if sp.get("price"):
+            net_sp = sp["price"] * 0.92  # Skinport satıcı komisyonu ~%8
+            sp_line_tr = f" Skinport'ta (~%8 komisyon) satarsan ~{usd(net_sp)} alırsın ({pc((net_sp / bought - 1) * 100, lang)})."
+            sp_line_en = f" Selling on Skinport (~8% fee) nets ~{usd(net_sp)} ({pc((net_sp / bought - 1) * 100, lang)})."
+        b.add("profit_calc", {"profit"}, 12, [
+            (f"Alış fiyatın {usd(bought)} ise: bugün Steam'de {usd(price)} fiyatından satınca eline ~{usd(net_steam)} geçer → **{usd(pl)}** ({pc(pl_pct, lang)}).{sp_line_tr}"
+             f" Başa baş için Steam fiyatının {usd(bought * STEAM_FEE)} olması gerekir.",
+             f"If you paid {usd(bought)}: selling on Steam at {usd(price)} nets ~{usd(net_steam)} → **{usd(pl)}** ({pc(pl_pct, lang)}).{sp_line_en}"
+             f" To break even the Steam price needs to reach {usd(bought * STEAM_FEE)}."),
+        ])
+    elif bought and TL_RE.search(message):
+        b.add("profit_calc", {"profit"}, 12, [
+            ("Hesabı USD üzerinden yapıyorum; alış fiyatını dolar olarak yazarsan (ör. '80 dolara aldım') kâr/zararı Steam kesintisiyle hesaplarım.",
+             "I calculate in USD; give the buy price in dollars (e.g. 'bought at $80') and I'll work out P/L after the Steam fee."),
+        ])
+
+    # 36) Veri kalitesi ----------------------------------------------
+    dq = ctx.get("data_quality") or {}
+    if dq.get("history_start"):
+        b.add("data_quality", {"reliability", "history"}, 3, [
+            (f"Analiz {dq['history_start']} tarihinden beri {dq.get('total_points')} günlük fiyata dayanıyor.",
+             f"The analysis uses {dq.get('total_points')} daily prices going back to {dq['history_start']}."),
+        ])
+    elif not has_series and prof:
+        b.add("data_quality", {"reliability", "forecast"}, 6, [
+            ("Bu skin için uzun Steam geçmişi henüz çekilmedi; yorumlar Skinport'un 24s/7g/30g/90g satış özetlerine dayanıyor. "
+             "Skin penceresinde 'derin analiz' açılınca model tahmini ve geri test de gelir.",
+             "Long Steam history hasn't been fetched for this skin yet; comments rely on Skinport's 24h/7d/30d/90d sales summaries. "
+             "Opening the deep analysis in the skin window adds the model forecast and backtest."),
+        ])
+
+    return b.facts
+
+
+# --------------------------------------------------
+# PİYASA BİLGİLERİ (piyasa sayfası)
+# --------------------------------------------------
+
+def _row_line(r, lang, extra=""):
+    ch = r.get("change_7d")
+    return f"- {r['market_hash_name']}: {usd(r.get('price'))}" + (f" ({pc(ch, lang)})" if ch is not None else "") + extra
+
+
+def market_facts(ctx: dict, message: str, lang: str, rng: random.Random, seen_counts: dict) -> list:
+    b = Builder(lang, rng)
+    T = lambda tr, en: en if lang == "en" else tr
+    items = [i for i in ctx.get("items") or [] if not i.get("no_data")]
+    allm = ctx.get("all_market") or {}
+    rows = ctx.get("_rows") or []
+    def page(key):
+        return sum(n for k, n in seen_counts.items() if k.split(":")[0] == key)
+
+    # Tüm piyasa genel görünüm
+    if allm.get("liquid"):
+        med = allm.get("median_change_7d")
+        mood = (T("alıcılı", "bullish") if (allm["up"] > allm["down"] * 1.2) else
+                T("satıcılı", "bearish") if (allm["down"] > allm["up"] * 1.2) else T("kararsız", "mixed"))
+        b.add("m_breadth", {"summary", "gainers", "losers"}, 9, [
+            (f"Tüm piyasa ({allm.get('total'):,} ürün) bu hafta **{mood}**: likit {allm['liquid']:,} skinden yükselişte olan {allm['up']:,}, düşüşte olan {allm['down']:,}; medyan haftalık değişim {pc(med, lang)}.",
+             f"The whole market ({allm.get('total'):,} items) is **{mood}** this week: of {allm['liquid']:,} liquid skins, {allm['up']:,} are up and {allm['down']:,} down; median weekly change {pc(med, lang)}."),
+            (f"Genel hava {mood}: yükselen {allm['up']:,}, düşen {allm['down']:,}, yatay {allm.get('flat', 0):,} (medyan {pc(med, lang)} / 7 gün).",
+             f"Overall mood is {mood}: {allm['up']:,} rising, {allm['down']:,} falling, {allm.get('flat', 0):,} flat (median {pc(med, lang)} / 7d)."),
+        ])
+        sigs = allm.get("signals") or {}
+        if sigs:
+            b.add("m_signals", {"signal", "summary"}, 4, [
+                (f"Sinyal dağılımı: {sigs.get('cheap', 0):,} ucuz, {sigs.get('expensive', 0):,} pahalı, {sigs.get('neutral', 0):,} nötr görünüyor.",
+                 f"Signal split: {sigs.get('cheap', 0):,} look cheap, {sigs.get('expensive', 0):,} expensive, {sigs.get('neutral', 0):,} neutral."),
+            ])
+
+    def ranked_block(key, tags, prio, title_opts, pool, extra_fn=None, size=5):
+        if not pool:
+            return
+        start = page(key) * size
+        if start >= len(pool) or len(pool) - start < 3:
+            start = 0
+        chunk = pool[start:start + size] or pool[:size]
+        lines = "\n".join(_row_line(r, lang, extra_fn(r) if extra_fn else "") for r in chunk)
+        opts = [(t + ("" if start == 0 else " (devamı)") + ":\n" + lines,
+                 e + ("" if start == 0 else " (continued)") + ":\n" + lines) for t, e in title_opts]
+        b.add(f"{key}:{page(key)}", tags, prio, opts, bullet=True)
+
+    sane = lambda r: (r.get("price") or 0) >= 1 and abs(r.get("change_7d") or 0) <= 150
+    gainers = [r for r in allm.get("gainers_long") or allm.get("gainers") or [] if sane(r)]
+    losers = [r for r in allm.get("losers_long") or allm.get("losers") or [] if sane(r)]
+    ranked_block("m_gainers", {"gainers", "summary"}, 7,
+                 [("Bu hafta en çok yükselenler (30 günde 20+ satış)", "Top gainers this week (20+ sales in 30 days)"),
+                  ("Haftanın kazandıranları", "This week's winners")], gainers)
+    ranked_block("m_losers", {"losers"}, 7,
+                 [("Bu hafta en çok düşenler", "Biggest losers this week"),
+                  ("Haftanın kaybettirenleri", "This week's losers")], losers)
+    ranked_block("m_traded", {"traded", "liquidity"}, 7,
+                 [("En çok el değiştirenler (30 gün)", "Most traded (30 days)")],
+                 allm.get("most_traded_long") or allm.get("most_traded") or [],
+                 lambda r: T(f", {r.get('volume_30d')} satış", f", {r.get('volume_30d')} sales"))
+
+    # Ucuz / pahalı adaylar (likit olanlar)
+    cat = None
+    fm = fold(message)
+    for name, pattern in CATEGORY_WORDS.items():
+        if re.search(pattern, fm):
+            cat = name
+    budget = parse_budget(message)
+    liquid = [r for r in rows if r.get("liquidity") in ("high", "medium") and (r.get("price") or 0) >= 1]
+    if cat:
+        liquid = [r for r in liquid if r.get("category") == cat]
+    cheap = sorted([r for r in liquid if r["signal"]["key"] == "cheap"],
+                   key=lambda r: (-r["signal"]["score"], -r["volume_30d"]))
+    dear = sorted([r for r in liquid if r["signal"]["key"] == "expensive"],
+                  key=lambda r: (r["signal"]["score"], -r["volume_30d"]))
+    cat_tr = {"Knives": "bıçaklar", "Gloves": "eldivenler", "Rifles": "tüfekler", "Pistols": "tabancalar", "SMGs": "SMG'ler"}
+    scope_tr = f" ({cat_tr.get(cat, cat)})" if cat else ""
+    scope_en = f" ({cat.lower()})" if cat else ""
+    ranked_block("m_cheap" + (f"_{cat}" if cat else ""), {"signal"}, 8,
+                 [(f"Tüm piyasada ucuz görünen likit skinler{scope_tr}", f"Liquid skins looking cheap across the market{scope_en}"),
+                  (f"Ortalamalarının altında işlem gören, satışı bol skinler{scope_tr}", f"Well-traded skins trading below their averages{scope_en}")],
+                 cheap, lambda r: T(f", puan {r['signal']['score']:+}", f", score {r['signal']['score']:+}"))
+    if "signal" in detect(message) and re.search(r"(pahali|expensive|sat|sell|overvalued)", fm):
+        ranked_block("m_dear" + (f"_{cat}" if cat else ""), {"signal"}, 8,
+                     [(f"Pahalı görünen likit skinler{scope_tr}", f"Liquid skins looking expensive{scope_en}")],
+                     dear, lambda r: T(f", puan {r['signal']['score']:+}", f", score {r['signal']['score']:+}"))
+
+    if budget:
+        pool = [r for r in liquid if 0.6 * budget <= r["price"] <= budget]
+        pool.sort(key=lambda r: (-(r["signal"]["score"]), -r["volume_30d"]))
+        if pool:
+            ranked_block("m_budget", {"budget", "signal"}, 12,
+                         [(f"{usd(budget)} bütçeyle, satışı bol ve sinyali iyi olanlar{scope_tr}",
+                           f"With a {usd(budget)} budget, well-traded options with the best signal{scope_en}")],
+                         pool, lambda r: T(f", sinyal {_L(lang, SIGNAL_SP[r['signal']['key']])}",
+                                           f", signal {_L(lang, SIGNAL_SP[r['signal']['key']])}"))
+        else:
+            b.add("m_budget", {"budget"}, 12, [
+                (f"{usd(budget)} civarında yeterince likit skin bulamadım{scope_tr}.",
+                 f"I couldn't find enough liquid skins around {usd(budget)}{scope_en}.")])
+    elif cat:
+        pool = sorted(liquid, key=lambda r: -r["volume_30d"])
+        ranked_block(f"m_category_{cat}", {"summary", "traded", "category"}, 9,
+                     [(f"En çok işlem gören {cat_tr.get(cat, cat)}", f"Most traded {cat.lower()}")],
+                     pool, lambda r: T(f", sinyal {_L(lang, SIGNAL_SP[r['signal']['key']])}",
+                                       f", signal {_L(lang, SIGNAL_SP[r['signal']['key']])}"))
+
+    # Takip edilen skinler
+    if items:
+        up = max(items, key=lambda i: i.get("change_30d_percent") if i.get("change_30d_percent") is not None else -999)
+        down = min(items, key=lambda i: i.get("change_30d_percent") if i.get("change_30d_percent") is not None else 999)
+        b.add("t_overview", {"summary"}, 7, [
+            (f"Takip listende ({len(items)} skin) 30 günün yıldızı {up['name']} ({pc(up.get('change_30d_percent'), lang)}), en zayıfı {down['name']} ({pc(down.get('change_30d_percent'), lang)}).",
+             f"On your watchlist ({len(items)} skins) the 30-day star is {up['name']} ({pc(up.get('change_30d_percent'), lang)}), the weakest {down['name']} ({pc(down.get('change_30d_percent'), lang)})."),
+        ])
+        ranked = sorted(items, key=lambda i: i.get("signal_score") or 0, reverse=True)
+        lines = "\n".join(f"- {i['name']} ({ws(i.get('wear'))}) {usd(i['price'])}: {tx(i.get('signal'), lang)} ({i.get('signal_score')})" for i in ranked)
+        b.add("t_signal", {"signal"}, 8, [
+            ("Takip listendeki sinyal sıralaması (ucuzdan pahalıya):\n" + lines,
+             "Signal ranking of your watchlist (cheapest to most expensive):\n" + lines),
+        ], bullet=True)
+        vol_items = [i for i in items if i.get("daily_volatility_percent") is not None]
+        if vol_items:
+            vr = sorted(vol_items, key=lambda i: -i["daily_volatility_percent"])
+            lines = "\n".join(f"- {i['name']}: {pc(i['daily_volatility_percent'], lang, signed=False)} / " + T("gün", "day")
+                              + T(f", en sert düşüş {pc(i.get('max_drawdown_percent'), lang)}", f", max drawdown {pc(i.get('max_drawdown_percent'), lang)}")
+                              for i in vr)
+            b.add("t_risk", {"risk"}, 8, [
+                ("Takip listende risk sıralaması (en oynaktan sakine):\n" + lines,
+                 "Risk ranking on your watchlist (most to least volatile):\n" + lines),
+            ], bullet=True)
+            calm = vr[-1]
+            b.add("t_calm", {"risk"}, 5, [
+                (f"En sakini {calm['name']}: günde {pc(calm['daily_volatility_percent'], lang, signed=False)} oynuyor.",
+                 f"The calmest is {calm['name']}: it moves {pc(calm['daily_volatility_percent'], lang, signed=False)} a day."),
+            ])
+        fc_items = [i for i in items if i.get("forecast_30d_change_percent") is not None]
+        if fc_items:
+            fr = sorted(fc_items, key=lambda i: -(i["forecast_30d_change_percent"]))
+            lines = "\n".join(
+                f"- {i['name']}: {pc(i['forecast_30d_change_percent'], lang)} ({tx(i.get('forecast_model'), lang)}"
+                + ("" if i.get("forecast_beats_naive") else T(", sabit fiyatı geçemedi", ", didn't beat constant price")) + ")"
+                for i in fr)
+            b.add("t_forecast", {"forecast", "reliability"}, 8, [
+                ("Takip listendeki 30 günlük tahminler:\n" + lines, "30-day forecasts on your watchlist:\n" + lines),
+            ], bullet=True)
+            weak = [i["name"] for i in fc_items if not i.get("forecast_beats_naive")]
+            if weak:
+                b.add("t_weak", {"forecast", "reliability"}, 6, [
+                    (f"Şunlarda model 'fiyat aynı kalır' varsayımını geçemedi, tahminlerine az güven: {', '.join(weak)}.",
+                     f"For these the model couldn't beat 'price stays the same', so trust their forecasts less: {', '.join(weak)}."),
+                ])
+
+    if rows and ("forecast" in detect(message)):
+        proj = [r for r in rows if r.get("forecast") and r["forecast"]["confidence"] == "high" and r.get("liquidity") == "high"
+                and (r.get("price") or 0) >= 1]
+        proj.sort(key=lambda r: -r["forecast"]["d30"]["change"])
+        ranked_block("m_projected", {"forecast"}, 6,
+                     [("Satış trendine göre önümüzdeki 30 günde en güçlü görünen likit skinler",
+                       "Liquid skins with the strongest 30-day trend projection")],
+                     proj, lambda r: T(f" → 30g {pc(r['forecast']['d30']['change'], lang)}", f" → 30d {pc(r['forecast']['d30']['change'], lang)}"))
+
+    if rows and "risk" in detect(message):
+        vol_rows = [r for r in rows if r.get("volatility") and r.get("liquidity") == "high" and (r.get("price") or 0) >= 1]
+        vol_rows.sort(key=lambda r: -r["volatility"])
+        ranked_block("m_volatile", {"risk"}, 6,
+                     [("Tüm piyasada en oynak likit skinler (30 gün)", "Most volatile liquid skins market-wide (30 days)")],
+                     vol_rows, lambda r: T(f", oynaklık {pc(r['volatility'], lang, signed=False)}", f", volatility {pc(r['volatility'], lang, signed=False)}"))
+
+    ongoing = [e for e in ctx.get("recent_events") or [] if e.get("end") and e["end"] >= (ctx.get("today") or "")]
+    if ongoing:
+        e = ongoing[0]
+        b.add("m_event", {"events", "summary"}, 5, [
+            (f"Şu an {tx(e['title'], 'tr')} sürüyor (bitiş {e.get('end')}); Major dönemlerinde souvenir ve çıkartma piyasası hareketlenir.",
+             f"{tx(e['title'], 'en')} is running now (until {e.get('end')}); souvenir and sticker markets get busy during Majors."),
+        ])
+    elif ctx.get("upcoming_events"):
+        e = ctx["upcoming_events"][0]
+        b.add("m_event", {"events"}, 5, [(f"Yaklaşan olay: {tx(e['title'], 'tr')} ({e['date']}).",
+                                          f"Upcoming: {tx(e['title'], 'en')} ({e['date']}).")])
+
+    return b.facts
+
+
+def weapon_facts(weapon: str, rows: list, lang: str, rng: random.Random) -> list:
+    b = Builder(lang, rng)
+    pool = [r for r in rows if r.get("weapon") == weapon and r["variant"] == "normal" and r.get("price")]
+    if not pool:
+        return []
+    traded = sorted(pool, key=lambda r: -r["volume_30d"])[:6]
+    lines = "\n".join(_row_line(r, lang, (", " + ("sinyal " if lang == "tr" else "signal ") +
+                                          _L(lang, SIGNAL_SP[r["signal"]["key"]]))) for r in traded)
+    b.add("w_traded", {"summary", "traded", "signal", "price"}, 9, [
+        (f"{weapon} için en çok işlem gören skinler:\n" + lines, f"Most traded {weapon} skins:\n" + lines)], bullet=True)
+    cheap = sorted([r for r in pool if r["signal"]["key"] == "cheap" and r.get("liquidity") in ("high", "medium")],
+                   key=lambda r: -r["signal"]["score"])[:4]
+    if cheap:
+        lines = "\n".join(_row_line(r, lang) for r in cheap)
+        b.add("w_cheap", {"signal", "summary"}, 8, [
+            (f"{weapon} skinlerinden ucuz görünenler:\n" + lines, f"{weapon} skins that look cheap:\n" + lines)], bullet=True)
+    prices = sorted(r["price"] for r in pool)
+    b.add("w_range", {"price", "summary"}, 6, [
+        (f"Piyasada {len({r['base_name'] for r in pool})} farklı {weapon} skini var; fiyatlar {usd(prices[0])} ile {usd(prices[-1])} arasında, medyan {usd(prices[len(prices) // 2])}.",
+         f"There are {len({r['base_name'] for r in pool})} distinct {weapon} skins; prices run from {usd(prices[0])} to {usd(prices[-1])}, median {usd(prices[len(prices) // 2])}."),
+    ])
+    return b.facts
+
+
+# --------------------------------------------------
+# CEVAP OLUŞTURMA
+# --------------------------------------------------
+
+OPENERS = {
+    "forecast": [("Tahmin tarafına bakalım.", "Let's look at the forecast."), ("Kısaca ileriye dönük tablo:", "Here's the forward-looking picture:"), ("", "")],
+    "reliability": [("Tahmine ne kadar güvenebileceğine bakalım.", "Let's see how much to trust the forecast."), ("Dürüst cevap:", "Honest answer:"), ("", "")],
+    "signal": [("Rakamlar şunu söylüyor:", "Here's what the numbers say:"), ("Kesin al/sat demem ama veri şöyle:", "I won't say buy or sell outright, but the data says:"), ("", "")],
+    "risk": [("Risk tarafı:", "On the risk side:"), ("Dikkat etmen gerekenler:", "Things to watch out for:"), ("", "")],
+    "wear": [("Aşınma tarafında durum şöyle:", "Here's how the wears compare:"), ("", "")],
+    "events": [("Fiyatı oynatan şeylere bakınca:", "Looking at what moved the price:"), ("", "")],
+    "info": [("Skin kimliği:", "The skin's background:"), ("", "")],
+    "summary": [("", ""), ("Kısaca:", "In short:"), ("Genel tablo:", "The big picture:")],
+    "profit": [("Hesaplayalım:", "Let's do the math:"), ("", "")],
+    "stattrak": [("", ""), ("Varyant farkı:", "The variant gap:")],
+    "similar": [("", ""), ("Alternatiflere bakalım:", "Let's look at alternatives:")],
+    "liquidity": [("", ""), ("Alım-satım kolaylığı:", "How easy it is to trade:")],
+    "history": [("Geçmişe bakınca:", "Looking back:"), ("", "")],
+    "fee": [("", ""), ("Platform farkı:", "The platform gap:")],
+    "budget": [("", ""), ("Bütçene göre baktım:", "I checked against your budget:")],
+    "gainers": [("", "")], "losers": [("", "")], "traded": [("", "")],
+    "more": [("Bir de şunlar var:", "A few more things:"), ("Henüz söylemediklerim:", "Things I haven't mentioned yet:"), ("Ek olarak:", "On top of that:")],
+    "repeat": [("Bu konuda elimdeki veriyi az önce paylaştım; kısa bir hatırlatma ve henüz söylemediğim birkaç şey:",
+                "I've already shared what I have on this; a quick recap plus a few things I haven't mentioned:"),
+               ("Bunu konuşmuştuk. Özetini geçip yeni bir şey ekleyeyim:", "We covered this. Recap first, then something new:")],
+}
+
+TOPIC_TAGS = ["forecast", "reliability", "signal", "risk", "wear", "stattrak", "events", "liquidity", "info", "similar", "history", "fee"]
+
+SUGGEST_ITEM = {
+    "forecast": ("Önümüzdeki ay ne olur?", "What happens next month?"),
+    "reliability": ("Tahmin ne kadar güvenilir?", "How reliable is the forecast?"),
+    "signal": ("Şu an almak mantıklı mı?", "Is it a good time to buy?"),
+    "risk": ("Riskleri neler?", "What are the risks?"),
+    "wear": ("Hangi aşınma daha mantıklı?", "Which wear is the best value?"),
+    "stattrak": ("StatTrak farkı ne kadar?", "How big is the StatTrak premium?"),
+    "events": ("Fiyat neden bu kadar oynadı?", "Why did the price swing so much?"),
+    "liquidity": ("Satması kolay mı?", "Is it easy to sell?"),
+    "info": ("Hangi kasadan çıkıyor?", "Which case does it come from?"),
+    "similar": ("Benzer alternatifler neler?", "What are similar alternatives?"),
+    "history": ("Zirvesi ne kadardı?", "What was its peak?"),
+    "fee": ("Steam mi Skinport mu?", "Steam or Skinport?"),
+    "profit": ("80 dolara aldım, durumum ne?", "I bought at $80, how am I doing?"),
+}
+SUGGEST_MARKET = {
+    "summary": ("Piyasayı özetle", "Summarize the market"),
+    "gainers": ("Bu hafta en çok yükselenler", "Top gainers this week"),
+    "losers": ("En çok düşenler hangileri?", "Which ones dropped the most?"),
+    "signal": ("Hangi skinler ucuz görünüyor?", "Which skins look cheap?"),
+    "risk": ("En riskli skin hangisi?", "Which skin is the riskiest?"),
+    "forecast": ("30 günlük tahminleri karşılaştır", "Compare the 30-day forecasts"),
+    "budget": ("100 dolara ne alınır?", "What can I get for $100?"),
+    "traded": ("En çok satılan skinler", "Most traded skins"),
+    "knives": ("Ucuz görünen bıçaklar", "Knives that look cheap"),
+    "skin": ("AWP Asiimov hakkında ne düşünüyorsun?", "What do you think about the AWP Asiimov?"),
+}
+CLOSERS = [
+    ("İstersen {x} konusuna da bakabilirim.", "I can also look at {x} if you like."),
+    ("Merak edersen sor: {x}.", "Feel free to ask: {x}."),
+    ("Sıradaki soru için öneri: {x}", "Next question idea: {x}"),
+]
+TOPIC_NAMES = {
+    "forecast": ("tahmin", "the forecast"), "reliability": ("tahminin güvenilirliği", "forecast reliability"),
+    "signal": ("al/sat sinyali", "the buy/sell signal"), "risk": ("riskler", "the risks"),
+    "wear": ("aşınma fiyat farkları", "wear price gaps"), "stattrak": ("StatTrak primi", "the StatTrak premium"),
+    "events": ("fiyatı oynatan olaylar", "events that moved the price"), "liquidity": ("likidite", "liquidity"),
+    "info": ("kasa ve koleksiyon bilgisi", "case and collection info"), "similar": ("benzer alternatifler", "similar alternatives"),
+    "history": ("zirve ve dip geçmişi", "its price history"), "fee": ("Steam ve Skinport farkı", "the Steam vs Skinport gap"),
+}
+
+DISCLAIMER = {
+    "tr": "_Geçmiş verilere dayalı istatistik; yatırım tavsiyesi değildir._",
+    "en": "_Statistics from past data; not investment advice._",
+}
+
+
+PRIMARY_ORDER = ["budget", "category", "profit", "stattrak", "wear", "gainers", "losers", "traded",
+                 "reliability", "forecast", "similar", "info", "events", "liquidity", "history", "fee", "risk",
+                 "timing", "signal", "price", "summary"]
+
+
+def primary_intent(intents):
+    return next((i for i in PRIMARY_ORDER if i in intents), None)
+
+
+def _choose(facts, intents, seen_counts, rng, max_n, forced=()):
+    """Niyete uyan, henüz söylenmemiş, önemli bilgileri seçer.
+    Önce asıl niyet (en spesifik olan) doldurulur, yer kalırsa diğer niyetler."""
+    if intents:
+        pool = [f for f in facts if f.tags & intents]
+    else:
+        pool = [f for f in facts if "summary" in f.tags]
+    if not pool:
+        return [], False
+    primary = primary_intent(intents) if intents else None
+
+    def score(f):
+        used = seen_counts.get(f.key, 0)
+        overlap = len(f.tags & intents) if intents else 1
+        bonus = 4 if primary and primary in f.tags else 0
+        return f.prio + bonus + overlap * 0.6 - used * 7 + rng.random() * 1.6
+
+    ranked = sorted(pool, key=score, reverse=True)
+    fresh = [f for f in ranked if not seen_counts.get(f.key)]
+    prim_fresh = [f for f in fresh if primary and primary in f.tags]
+    repeat = False
+    if primary and primary not in ("summary",) and len(intents) > 1:
+        chosen = prim_fresh[:max_n]
+        if len(chosen) < 2:
+            specific = intents - {"price", "summary", "more"}
+            chosen += [f for f in fresh if f not in chosen and (f.tags & specific)][:max(0, min(2, max_n) - len(chosen))]
+    else:
+        chosen = fresh[:max_n]
+    if forced:
+        chosen = [f for f in facts if f.key in forced] + [f for f in chosen if f.key not in forced]
+        chosen = chosen[:max(max_n, len(forced))]
+    if not chosen:
+        # Bu konuda her şey söylendi: kısa bir hatırlatma + başka konulardan yeni bilgiler
+        repeat = True
+        prim = [f for f in ranked if primary and primary in f.tags] or ranked
+        others = sorted([f for f in facts if not seen_counts.get(f.key) and f not in prim],
+                        key=lambda f: f.prio + rng.random(), reverse=True)
+        chosen = prim[:1] + others[:2]
+    # Liste içeren bilgilerden en fazla iki tane
+    out, lists = [], 0
+    for f in chosen:
+        if f.bullet:
+            if lists >= 2:
+                continue
+            lists += 1
+        out.append(f)
+    out.sort(key=lambda f: f.order)
+    return out, repeat
+
+
+def _join(chosen, rng, lang):
+    texts = [f.text for f in chosen]
+    if not texts:
+        return ""
+    has_list = any(f.bullet for f in chosen)
+    style = rng.random()
+    if not has_list and len(texts) >= 3 and style < 0.45:
+        return "\n".join(f"- {t}" for t in texts)
+    return "\n\n".join(texts)
+
+
+def compose(facts, intents, seen_counts, lang, rng, *, max_n=4, suggest_map=None, page_kind="item",
+            allow_closer=True, forced=()):
+    """Bilgilerden cevap metni + kullanılan anahtarlar + öneriler üretir."""
+    chosen, repeat = _choose(facts, intents, seen_counts, rng, max_n, forced)
+    if not chosen:
+        return None, [], []
+
+    primary = primary_intent(intents) or ("more" if "more" in intents else "summary")
+    if primary not in OPENERS:
+        primary = "summary"
+    opener_key = "repeat" if repeat and primary != "more" else primary
+    opener = rng.choice(OPENERS.get(opener_key, OPENERS["summary"]))
+    opener = opener[1] if lang == "en" else opener[0]
+
+    body = _join(chosen, rng, lang)
+    text = (opener + "\n" + body) if opener else body
+
+    used_tags = set()
+    for k, n in seen_counts.items():
+        for f in facts:
+            if f.key == k:
+                used_tags |= f.tags
+    for f in chosen:
+        used_tags |= f.tags
+
+    # Kapanış: henüz konuşulmamış bir konu öner
+    suggest_map = suggest_map or SUGGEST_ITEM
+    available_tags = set().union(*(f.tags for f in facts)) if facts else set()
+    untouched = [t for t in suggest_map if t not in used_tags and t not in intents
+                 and (t in available_tags or page_kind == "market")]
+    rng.shuffle(untouched)
+    if allow_closer and untouched and page_kind == "item" and rng.random() < 0.7:
+        topic = untouched[0]
+        name = TOPIC_NAMES.get(topic)
+        if name:
+            c = rng.choice(CLOSERS)
+            x = name[1] if lang == "en" else name[0]
+            text += "\n\n" + (c[1] if lang == "en" else c[0]).replace("{x}", x)
+    if len(untouched) < 3:
+        rest = [t for t in suggest_map if t not in intents and t not in untouched]
+        rng.shuffle(rest)
+        untouched += rest[:3 - len(untouched)]
+    suggestions = [(suggest_map[t][1] if lang == "en" else suggest_map[t][0]) for t in untouched[:3]]
+    return text, [f.key for f in chosen], suggestions
+
+
+def small_talk(kind, lang, rng, subject=None):
+    subj_tr = f" Şu an konumuz **{subject}**." if subject else ""
+    subj_en = f" We're currently on **{subject}**." if subject else ""
+    options = {
+        "greet": [(f"Selam! Fiyat, tahmin, risk, aşınma ya da kâr hesabı… ne merak ediyorsan sor.{subj_tr}",
+                   f"Hi! Price, forecast, risk, wear or a P/L check… ask whatever you're curious about.{subj_en}"),
+                  (f"Merhaba! Bir skin adı yazman yeterli, verilerine bakıp yorumlarım.{subj_tr}",
+                   f"Hello! Just type a skin name and I'll go through its data.{subj_en}")],
+        "thanks": [("Rica ederim! Başka bir skine ya da aşınmaya da bakabilirim.", "You're welcome! I can look at another skin or wear too."),
+                   ("Ne demek, iyi tradeler!", "Anytime, happy trading!")],
+        "help": [("Şunları yapabilirim:\n- Bir skinin fiyatını, trendini ve 1 yıllık aralıktaki yerini yorumlamak\n- 7/30 günlük tahmini ve ne kadar güvenilir olduğunu açıklamak\n"
+                  "- Aşınmalar, StatTrak ve Souvenir arasındaki fiyat farkını göstermek\n- Riskleri, likiditeyi, Steam ile Skinport farkını anlatmak\n"
+                  "- '80 dolara aldım' dersen kâr/zararını hesaplamak\n- Piyasada en çok yükselen/düşen, ucuz görünen ya da bütçene uygun skinleri listelemek\n"
+                  "Piyasa sayfasında da bir skin adı yazarsan (ör. 'AK Redline') o skin hakkında konuşurum.",
+                  "Here's what I can do:\n- Read a skin's price, trend and where it sits in its 1-year range\n- Explain the 7/30-day forecast and how reliable it is\n"
+                  "- Show price gaps between wears, StatTrak and Souvenir\n- Cover risks, liquidity and the Steam vs Skinport gap\n"
+                  "- Work out your P/L if you say 'I bought at $80'\n- List top gainers/losers, cheap-looking skins or picks for your budget\n"
+                  "On the market page, type a skin name (e.g. 'AK Redline') and I'll talk about that skin.")],
+    }
+    tr, en = rng.choice(options[kind])
+    return en if lang == "en" else tr
+
+
+def compare_text(a: dict, b: dict, lang: str) -> str:
+    """İki skin bağlamını yan yana koyar."""
+    T = lambda tr, en: en if lang == "en" else tr
+
+    def pick(ctx):
+        prof = ctx.get("profile") or {}
+        sp = prof.get("skinport") or {}
+        ind = ctx.get("indicators") or {}
+        fc = ctx.get("forecast_30d") or {}
+        sig = ctx.get("signal") or {}
+        price = ctx.get("last_price") or sp.get("price")
+        return {
+            "name": ctx.get("display_name") or ctx.get("name"),
+            "price": price,
+            "c7": ind.get("change_7d_percent") if ctx.get("last_price") is not None else sp.get("change_7d"),
+            "c30": ind.get("change_30d_percent") if ctx.get("last_price") is not None else sp.get("change_30d"),
+            "liq": sp.get("volume_30d"),
+            "vol": ind.get("daily_volatility_percent"),
+            "fc": fc.get("predicted_change_percent") if fc.get("success") else ((sp.get("forecast") or {}).get("d30") or {}).get("change"),
+            "sig": tx(sig.get("label"), lang) if sig.get("label") else _L(lang, SIGNAL_SP.get((sp.get("signal") or {}).get("key"), SIGNAL_SP["unknown"])),
+        }
+
+    x, y = pick(a), pick(b)
+    rows = [
+        (T("Fiyat", "Price"), usd(x["price"]), usd(y["price"])),
+        (T("7 gün", "7 days"), pc(x["c7"], lang), pc(y["c7"], lang)),
+        (T("30 gün", "30 days"), pc(x["c30"], lang), pc(y["c30"], lang)),
+        (T("30 günlük tahmin", "30-day forecast"), pc(x["fc"], lang), pc(y["fc"], lang)),
+        (T("Skinport satış (30g)", "Skinport sales (30d)"), str(x["liq"] if x["liq"] is not None else "--"), str(y["liq"] if y["liq"] is not None else "--")),
+        (T("Sinyal", "Signal"), x["sig"] or "--", y["sig"] or "--"),
+    ]
+    lines = [f"**{x['name']}** vs **{y['name']}**"]
+    lines += [f"- {label}: {va} | {vb}" for label, va, vb in rows]
+    notes = []
+    if x["c30"] is not None and y["c30"] is not None:
+        better = x if x["c30"] > y["c30"] else y
+        notes.append(T(f"Son 30 günde daha güçlü olan {better['name']}.", f"{better['name']} has been stronger over 30 days."))
+    if x["liq"] and y["liq"]:
+        liq = x if x["liq"] > y["liq"] else y
+        notes.append(T(f"Satması daha kolay olan {liq['name']} (daha çok satış).", f"{liq['name']} is easier to resell (more sales)."))
+    if x["fc"] is not None and y["fc"] is not None:
+        f = x if x["fc"] > y["fc"] else y
+        notes.append(T(f"Trend/tahmin tarafında öndeki {f['name']}.", f"{f['name']} leads on trend/forecast."))
+    if notes:
+        lines.append("\n" + " ".join(notes))
+    return "\n".join(lines)

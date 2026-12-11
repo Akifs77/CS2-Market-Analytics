@@ -419,7 +419,7 @@
             updateBell();
             if (permission === "granted") {
                 new Notification("CS2 Exchange", {
-                    body: "Bildirimler açık. Alarm tetiklenince burada haber vereceğim.",
+                    body: window.I18N ? I18N.t("Bildirimler açık. Alarm tetiklenince burada haber vereceğim.") : "Bildirimler açık. Alarm tetiklenince burada haber vereceğim.",
                     tag: "cs2-test"
                 });
                 this.start();
@@ -469,8 +469,10 @@
             const direction = entry.condition === "below" ? "hedefin altına düştü" : "hedefin üstüne çıktı";
             const target = window.formatPrice(entry.target_price);
             const now = window.formatPrice(entry.triggered_price);
-            const title = `Fiyat alarmı: ${entry.item_name}`;
-            const body = `Fiyat ${direction}. Hedef ${target}, şu an ${now}.`;
+            // Bildirim metni DOM'da olmadığı için burada çevrilir (i18n.js).
+            const T = text => (window.I18N ? I18N.t(text) : text);
+            const title = T(`Fiyat alarmı: ${entry.item_name}`);
+            const body = T(`Fiyat ${direction}. Hedef ${target}, şu an ${now}.`);
 
             toast(`<b>${esc(title)}</b><br>${esc(body)}` +
                 (entry.item_id ? `<br><a href="item.html?id=${Number(entry.item_id)}">Skine git →</a>` : ""),

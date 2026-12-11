@@ -1,0 +1,1177 @@
+/* =========================================================
+   CS2 MARKET ANALYTICS - TÜM SKİNLER
+   ---------------------------------------------------------
+   market.html'de script.js / extras.js'den SONRA yüklenir.
+   1) Akıllı arama: #searchInput'a resimli otomatik tamamlama,
+      yazım hatası toleransı, takma adlar (kelebek, deagle...),
+      aşınma (fn/mw/ft/ww/bs) ve StatTrak (st) kısaltmaları.
+   2) Tüm Skinler tablosu: Skinport satış özetinden her skin için
+      fiyat, 24s/7G/30G değişim, hacim, likidite, 30 günlük tahmin
+      ve sinyal. Filtre, sıralama, sayfalama.
+   3) Skin analiz penceresi: tek skinin detayı + talep üzerine
+      Steam geçmişiyle derin analiz (grafik, model tahmini).
+   4) Genel Bakış'ta "Tüm Piyasa" özeti (yükselen/düşen, en çok
+      kazanan/kaybeden, en çok işlem gören).
+   Backend uç noktaları: /market/search, /market/all,
+   /market/movers, /market/skin, /market/status, /market/refresh
+========================================================= */
+
+(function () {
+    "use strict";
+
+    const API = (typeof API_URL !== "undefined" ? API_URL : "http://127.0.0.1:8000").replace(/\/$/, "");
+    const RECENT_KEY = "cs2RecentSearches";
+    const FILTER_KEY = "cs2AllSkinsFilters";
+
+    const T = s => (window.t ? window.t(s) : s);
+    const LOCALE = (window.I18N && window.I18N.locale) || "tr-TR";
+    const $ = id => document.getElementById(id);
+
+    const WEAR_SHORT = {
+        "Factory New": "FN", "Minimal Wear": "MW", "Field-Tested": "FT",
+        "Well-Worn": "WW", "Battle-Scarred": "BS"
+    };
+
+    function esc(value) {
+        return String(value ?? "").replace(/[&<>"']/g, ch => ({
+            "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+        })[ch]);
+    }
+
+    function money(value) {
+        if (value === null || value === undefined || !Number.isFinite(Number(value))) return "—";
+        if (typeof window.formatPrice === "function") return window.formatPrice(Number(value));
+        return "$" + Number(value).toFixed(2);
+    }
+
+    function pct(value, digits = 1) {
+        if (value === null || value === undefined || !Number.isFinite(Number(value))) return "—";
+        const n = Number(value);
+        return `${n > 0 ? "+" : ""}${n.toFixed(digits)}%`;
+    }
+
+    function pctClass(value) {
+        if (value === null || value === undefined) return "ma-muted";
+        if (value > 0.05) return "ma-up";
+        if (value < -0.05) return "ma-down";
+        return "ma-muted";
+    }
+
+    function num(value) {
+        return Number(value || 0).toLocaleString(LOCALE);
+    }
+
+    function ago(iso) {
+        if (!iso) return "—";
+        const minutes = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
+        if (minutes < 1) return T("az önce");
+        if (minutes < 60) return `${minutes} ${T("dk önce")}`;
+        const hours = Math.round(minutes / 60);
+        if (hours < 48) return `${hours} ${T("sa önce")}`;
+        return `${Math.round(hours / 24)} ${T("gün önce")}`;
+    }
+
+    function debounce(fn, wait) {
+        let timer = null;
+        return (...args) => {
+            clearTimeout(timer);
+            timer = setTimeout(() => fn(...args), wait);
+        };
+    }
+
+    async function getJSON(path, options) {
+        const response = await fetch(API + path, options);
+        if (!response.ok) {
+            let detail = "";
+            try { detail = (await response.json()).detail || ""; } catch (e) { /* boş */ }
+            const error = new Error(detail || `HTTP ${response.status}`);
+            error.status = response.status;
+            throw error;
+        }
+        return response.json();
+    }
+
+    function backendHint(error) {
+        if (error && error.status === 404) {
+            return T("Yeni özellik için backend'i yeniden başlatın (python -m uvicorn main:app --reload).");
+        }
+        if (error && String(error.message || "").includes("brotli")) {
+            return T("Skinport verisi için bir kez 'pip install brotli' çalıştırıp backend'i yeniden başlatın.");
+        }
+        return T("Piyasa verisi alınamadı.") + (error && error.message ? ` (${error.message})` : "");
+    }
+
+    const SIGNAL = {
+        cheap: { label: "Ucuz görünüyor", cls: "ma-sig-cheap" },
+        neutral: { label: "Nötr", cls: "ma-sig-neutral" },
+        expensive: { label: "Pahalı görünüyor", cls: "ma-sig-exp" },
+        unknown: { label: "Veri az", cls: "ma-sig-unknown" }
+    };
+    const LIQ = { high: "Yüksek", medium: "Orta", low: "Düşük", none: "Satış yok" };
+    const CONF = { high: "güven yüksek", medium: "güven orta", low: "güven düşük" };
+    const VARIANT_LABEL = { normal: "", stattrak: "StatTrak™", souvenir: "Souvenir" };
+
+    function signalBadge(sig) {
+        const meta = SIGNAL[(sig && sig.key) || "unknown"] || SIGNAL.unknown;
+        return `<span class="ma-sig ${meta.cls}">${esc(T(meta.label))}</span>`;
+    }
+
+    function displayName(row) {
+        return row.market_hash_name || row.base_name || "";
+    }
+
+    function steamLink(name) {
+        return `https://steamcommunity.com/market/listings/730/${encodeURIComponent(name)}`;
+    }
+
+    // --------------------------------------------------
+    // 1) AKILLI ARAMA (otomatik tamamlama)
+    // --------------------------------------------------
+
+    const search = {
+        input: null,
+        box: null,
+        items: [],
+        active: -1,
+        lastQuery: "",
+        controller: null
+    };
+
+    function recentList() {
+        try { return JSON.parse(localStorage.getItem(RECENT_KEY) || "[]").slice(0, 6); }
+        catch (e) { return []; }
+    }
+
+    function rememberSearch(text) {
+        const value = String(text || "").trim();
+        if (value.length < 2) return;
+        const list = recentList().filter(x => x.toLowerCase() !== value.toLowerCase());
+        list.unshift(value);
+        try { localStorage.setItem(RECENT_KEY, JSON.stringify(list.slice(0, 6))); } catch (e) { /* boş */ }
+    }
+
+    function trackedMatches(query) {
+        if (typeof allItems === "undefined" || !Array.isArray(allItems) || !query) return [];
+        const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+        return allItems.filter(item => {
+            const name = norm(`${item.market_hash_name || ""} ${item.name || ""}`);
+            return words.every(w => WEAR_WORD[w]
+                ? (item.wear || item.market_hash_name || "").includes(WEAR_WORD[w])
+                : name.includes(norm(w)));
+        }).slice(0, 3);
+    }
+
+    // Takip listesi kartlarını da akıllı filtrele (aşınma kısaltması, tire, sıra farkı).
+    const WEAR_WORD = { fn: "Factory New", mw: "Minimal Wear", ft: "Field-Tested", ww: "Well-Worn", bs: "Battle-Scarred" };
+    const norm = text => String(text || "").toLowerCase().replace(/[™★|()]/g, " ").replace(/-/g, "").replace(/\s+/g, " ").trim();
+
+    function filterTrackedCards(query) {
+        if (typeof allItems === "undefined" || typeof displayItems !== "function") return;
+        const words = norm(query).split(" ").filter(Boolean);
+        if (!words.length) return;
+        try {
+            filteredItems = allItems.filter(item => {
+                const hay = norm(`${item.market_hash_name || ""} ${item.name || ""} ${item.weapon || ""}`);
+                return words.every(w => {
+                    if (WEAR_WORD[w]) return (item.wear || item.market_hash_name || "").includes(WEAR_WORD[w]);
+                    if (w === "st") return hay.includes("stattrak");
+                    return hay.includes(w);
+                });
+            });
+            displayItems();
+        } catch (e) { /* script.js değişkenleri yoksa sessiz geç */ }
+    }
+
+    function highlight(name, query) {
+        let html = esc(name);
+        const words = String(query || "").toLowerCase().split(/\s+/).filter(w => w.length >= 2);
+        words.forEach(word => {
+            const safe = word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+            html = html.replace(new RegExp(`(${safe})`, "ig"), "<mark>$1</mark>");
+        });
+        return html;
+    }
+
+    function renderDropdown(query, data, error) {
+        const box = search.box;
+        if (!box) return;
+        search.items = [];
+        let html = "";
+
+        if (!query) {
+            const recent = recentList();
+            if (recent.length) {
+                html += `<div class="ma-dd-group">${esc(T("Son aramalar"))}</div>`;
+                recent.forEach(text => {
+                    search.items.push({ type: "recent", text });
+                    html += `<button type="button" class="ma-dd-item ma-dd-recent" data-index="${search.items.length - 1}">
+                        <span class="ma-dd-icon">↺</span><span data-no-i18n>${esc(text)}</span></button>`;
+                });
+            }
+            html += `<div class="ma-dd-hint">${esc(T("İpucu: 'ak redline ft', 'st awp asiimov', 'kelebek fade', 'deagle blaze' gibi yazabilirsin."))}</div>`;
+            box.innerHTML = html;
+            box.hidden = false;
+            return;
+        }
+
+        const tracked = trackedMatches(query);
+        if (tracked.length) {
+            html += `<div class="ma-dd-group">${esc(T("Takip ettiklerin"))}</div>`;
+            tracked.forEach(item => {
+                search.items.push({ type: "tracked", id: item.id });
+                const image = typeof getSkinImage === "function" ? getSkinImage(item) : item.image_url;
+                html += `<button type="button" class="ma-dd-item" data-index="${search.items.length - 1}">
+                    <span class="ma-dd-img">${image ? `<img src="${esc(image)}" alt="" loading="lazy">` : ""}</span>
+                    <span class="ma-dd-main"><span class="ma-dd-name" data-no-i18n>${highlight(item.market_hash_name || item.name, query)}</span>
+                    <span class="ma-dd-sub">${esc(T("Takipte"))} · ${esc(T("detay sayfası"))}</span></span>
+                    <span class="ma-dd-price">${money(item.price)}</span></button>`;
+            });
+        }
+
+        if (error) {
+            html += `<div class="ma-dd-empty">${esc(backendHint(error))}</div>`;
+        } else if (data) {
+            const results = data.results || [];
+            if (results.length) {
+                html += `<div class="ma-dd-group">${esc(T("Tüm skinler"))}${data.wear ? ` · ${esc(data.wear)}` : ""}${data.variant && data.variant !== "normal" ? ` · ${esc(VARIANT_LABEL[data.variant])}` : ""}</div>`;
+            }
+            results.forEach(r => {
+                search.items.push({ type: "skin", name: r.market_hash_name, base: r.base_name });
+                const chips = (r.wears || []).map(w =>
+                    `<span class="ma-chip ${w.market_hash_name === r.market_hash_name ? "active" : ""}" data-name="${esc(w.market_hash_name)}" title="${esc(w.wear)} · ${esc(money(w.price))}">${esc(w.short)}</span>`
+                ).join("");
+                const variant = r.variant && r.variant !== "normal" ? `<span class="ma-tag">${esc(VARIANT_LABEL[r.variant])}</span>` : "";
+                html += `<button type="button" class="ma-dd-item" data-index="${search.items.length - 1}" style="--rarity:${esc(r.rarity_color || "#555")}">
+                    <span class="ma-dd-img">${r.image ? `<img src="${esc(r.image)}" alt="" loading="lazy">` : ""}</span>
+                    <span class="ma-dd-main">
+                        <span class="ma-dd-name" data-no-i18n>${variant}${highlight(r.base_name, query)}</span>
+                        <span class="ma-dd-sub"><span data-no-i18n>${esc(r.weapon || "")}${r.rarity ? " · " + esc(r.rarity) : ""}</span>${r.tracked_id ? ` · <b>${esc(T("Takipte"))}</b>` : ""}</span>
+                        <span class="ma-dd-chips">${chips}</span>
+                    </span>
+                    <span class="ma-dd-right">
+                        <span class="ma-dd-price">${r.market_hash_name ? money(r.price) : `<small>${esc(T("satış yok"))}</small>`}</span>
+                        ${r.wear ? `<small class="ma-muted" data-no-i18n>${esc(WEAR_SHORT[r.wear] || r.wear)}</small>` : ""}
+                        ${r.change_7d !== null && r.change_7d !== undefined ? `<small class="${pctClass(r.change_7d)}">7G ${pct(r.change_7d)}</small>` : ""}
+                    </span></button>`;
+            });
+            if (!results.length && !tracked.length) {
+                html += `<div class="ma-dd-empty">${esc(T("Eşleşen skin bulunamadı. Farklı yazmayı dene."))}</div>`;
+            }
+            html += `<button type="button" class="ma-dd-footer" data-action="table">${esc(T("Tüm sonuçları tabloda göster"))} <kbd>Enter</kbd></button>`;
+        } else {
+            html += `<div class="ma-dd-empty">${esc(T("Aranıyor..."))}</div>`;
+        }
+
+        box.innerHTML = html;
+        box.hidden = false;
+        search.active = -1;
+    }
+
+    const fetchSuggestions = debounce(async query => {
+        if (search.controller) search.controller.abort();
+        search.controller = new AbortController();
+        try {
+            const data = await getJSON(`/market/search?q=${encodeURIComponent(query)}&limit=7`, {
+                signal: search.controller.signal
+            });
+            if (query === search.lastQuery) renderDropdown(query, data, null);
+        } catch (error) {
+            if (error.name === "AbortError") return;
+            if (query === search.lastQuery) renderDropdown(query, null, error);
+        }
+    }, 180);
+
+    function closeDropdown() {
+        if (search.box) search.box.hidden = true;
+        search.active = -1;
+    }
+
+    function chooseItem(index) {
+        const item = search.items[index];
+        if (!item) return;
+        if (item.type === "recent") {
+            search.input.value = item.text;
+            search.input.dispatchEvent(new Event("input", { bubbles: true }));
+            search.input.focus();
+            return;
+        }
+        rememberSearch(search.input.value);
+        closeDropdown();
+        if (item.type === "tracked") {
+            window.location.href = `item.html?id=${Number(item.id)}`;
+            return;
+        }
+        if (item.type === "skin") {
+            if (item.name) openSkin(item.name);
+            else applyTableQuery(item.base);
+        }
+    }
+
+    function moveActive(step) {
+        const buttons = search.box ? [...search.box.querySelectorAll(".ma-dd-item")] : [];
+        if (!buttons.length) return;
+        search.active = (search.active + step + buttons.length) % buttons.length;
+        buttons.forEach((b, i) => b.classList.toggle("active", i === search.active));
+        buttons[search.active].scrollIntoView({ block: "nearest" });
+    }
+
+    function setupSearch() {
+        const input = $("searchInput");
+        if (!input) return;
+        search.input = input;
+        input.setAttribute("autocomplete", "off");
+        input.setAttribute("spellcheck", "false");
+        input.placeholder = T("Skin ara: ak redline ft, st awp asiimov, kelebek fade...");
+
+        const area = input.closest(".search-area") || input.parentElement;
+        area.classList.add("ma-search-host");
+
+        const box = document.createElement("div");
+        box.className = "ma-dropdown";
+        box.hidden = true;
+        area.appendChild(box);
+        search.box = box;
+
+        const clear = document.createElement("button");
+        clear.type = "button";
+        clear.className = "ma-clear";
+        clear.title = T("Temizle");
+        clear.textContent = "✕";
+        clear.hidden = true;
+        input.insertAdjacentElement("afterend", clear);
+        clear.addEventListener("click", () => {
+            input.value = "";
+            input.dispatchEvent(new Event("input", { bubbles: true }));
+            input.focus();
+        });
+
+        input.addEventListener("input", () => {
+            const query = input.value.trim();
+            clear.hidden = !query;
+            search.lastQuery = query;
+            if (!query) {
+                renderDropdown("", null, null);
+            } else {
+                renderDropdown(query, null, null);
+                fetchSuggestions(query);
+            }
+            filterTrackedCards(query);
+            tableQueryFromSearch(query);
+        });
+
+        input.addEventListener("focus", () => {
+            search.lastQuery = input.value.trim();
+            if (search.lastQuery) fetchSuggestions(search.lastQuery);
+            renderDropdown(search.lastQuery, null, null);
+        });
+
+        input.addEventListener("keydown", event => {
+            if (event.key === "ArrowDown") { event.preventDefault(); moveActive(1); }
+            else if (event.key === "ArrowUp") { event.preventDefault(); moveActive(-1); }
+            else if (event.key === "Escape") { closeDropdown(); }
+            else if (event.key === "Enter") {
+                event.preventDefault();
+                if (search.active >= 0) {
+                    const button = search.box.querySelectorAll(".ma-dd-item")[search.active];
+                    chooseItem(Number(button.dataset.index));
+                } else {
+                    rememberSearch(input.value);
+                    closeDropdown();
+                    applyTableQuery(input.value.trim(), true);
+                }
+            }
+        });
+
+        box.addEventListener("mousedown", event => event.preventDefault()); // input odağı kaybolmasın
+        box.addEventListener("click", event => {
+            const chip = event.target.closest(".ma-chip[data-name]");
+            if (chip) {
+                rememberSearch(input.value);
+                closeDropdown();
+                openSkin(chip.dataset.name);
+                return;
+            }
+            if (event.target.closest("[data-action=table]")) {
+                rememberSearch(input.value);
+                closeDropdown();
+                applyTableQuery(input.value.trim(), true);
+                return;
+            }
+            const button = event.target.closest(".ma-dd-item");
+            if (button) chooseItem(Number(button.dataset.index));
+        });
+
+        document.addEventListener("click", event => {
+            if (!area.contains(event.target)) closeDropdown();
+        });
+
+        // Klavye kısayolu: "/" ile aramaya odaklan.
+        document.addEventListener("keydown", event => {
+            if (event.key === "/" && !/input|textarea|select/i.test(document.activeElement?.tagName || "")) {
+                const marketTab = document.querySelector('[data-tab="market"]');
+                if (marketTab && !$("tab-market")?.classList.contains("active")) marketTab.click();
+                event.preventDefault();
+                input.focus();
+            }
+        });
+    }
+
+    // --------------------------------------------------
+    // 2) TÜM SKİNLER TABLOSU
+    // --------------------------------------------------
+
+    const table = {
+        state: {
+            q: "", wear: "", variant: "normal", category: "", rarity: "", signal: "", trend: "",
+            min_price: "", max_price: "", min_volume: "1", sort: "importance", order: "desc", page: 1, page_size: 25
+        },
+        loading: false,
+        controller: null
+    };
+
+    function loadSavedFilters() {
+        try {
+            const saved = JSON.parse(localStorage.getItem(FILTER_KEY) || "{}");
+            Object.keys(table.state).forEach(key => {
+                if (key in saved && key !== "q" && key !== "page") table.state[key] = saved[key];
+            });
+            // Eski kayıtlarda varsayılan sıralama "volume" idi; yeni varsayılan: önce önemli skinler.
+            if (!saved.v2 && table.state.sort === "volume") table.state.sort = "importance";
+        } catch (e) { /* boş */ }
+    }
+
+    function saveFilters() {
+        try { localStorage.setItem(FILTER_KEY, JSON.stringify({ ...table.state, v2: true })); } catch (e) { /* boş */ }
+    }
+
+    const tableQueryFromSearch = debounce(query => {
+        table.state.q = query;
+        table.state.page = 1;
+        loadTable();
+    }, 350);
+
+    function applyTableQuery(query, scroll) {
+        table.state.q = query || "";
+        table.state.page = 1;
+        if (search.input && search.input.value.trim() !== table.state.q) search.input.value = table.state.q;
+        loadTable();
+        if (scroll) $("allSkinsPanel")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+
+    function syncControls() {
+        const s = table.state;
+        const set = (id, value) => { const el = $(id); if (el) el.value = value; };
+        set("maWear", s.wear);
+        set("maVariant", s.variant);
+        set("maCategory", s.category);
+        set("maRarity", s.rarity);
+        set("maSignal", s.signal);
+        set("maTrend", s.trend);
+        set("maMinPrice", s.min_price);
+        set("maMaxPrice", s.max_price);
+        set("maMinVolume", s.min_volume);
+        set("maSort", `${s.sort}:${s.order}`);
+        document.querySelectorAll("#maWearChips [data-wear]").forEach(b =>
+            b.classList.toggle("active", b.dataset.wear === s.wear));
+    }
+
+    function setupTable() {
+        const panel = $("allSkinsPanel");
+        if (!panel) return;
+        loadSavedFilters();
+        syncControls();
+
+        const bind = (id, key, isNumber) => {
+            const el = $(id);
+            if (!el) return;
+            el.addEventListener(el.tagName === "INPUT" ? "input" : "change", debounce(() => {
+                table.state[key] = el.value;
+                table.state.page = 1;
+                if (key === "wear") syncControls();
+                saveFilters();
+                loadTable();
+            }, el.tagName === "INPUT" ? 400 : 0));
+        };
+        bind("maWear", "wear");
+        bind("maVariant", "variant");
+        bind("maCategory", "category");
+        bind("maRarity", "rarity");
+        bind("maSignal", "signal");
+        bind("maTrend", "trend");
+        bind("maMinPrice", "min_price");
+        bind("maMaxPrice", "max_price");
+        bind("maMinVolume", "min_volume");
+
+        $("maSort")?.addEventListener("change", event => {
+            const [sort, order] = event.target.value.split(":");
+            table.state.sort = sort;
+            table.state.order = order;
+            table.state.page = 1;
+            saveFilters();
+            loadTable();
+        });
+
+        $("maWearChips")?.addEventListener("click", event => {
+            const button = event.target.closest("[data-wear]");
+            if (!button) return;
+            table.state.wear = table.state.wear === button.dataset.wear ? "" : button.dataset.wear;
+            table.state.page = 1;
+            syncControls();
+            saveFilters();
+            loadTable();
+        });
+
+        $("maReset")?.addEventListener("click", () => {
+            Object.assign(table.state, {
+                wear: "", variant: "normal", category: "", rarity: "", signal: "", trend: "",
+                min_price: "", max_price: "", min_volume: "1", sort: "importance", order: "desc", page: 1
+            });
+            syncControls();
+            saveFilters();
+            loadTable();
+        });
+
+        $("maRefresh")?.addEventListener("click", refreshMarket);
+
+        $("maTableBody")?.addEventListener("click", event => {
+            const row = event.target.closest("tr[data-name]");
+            if (row) openSkin(row.dataset.name);
+        });
+
+        $("maTableHead")?.addEventListener("click", event => {
+            const th = event.target.closest("th[data-sort]");
+            if (!th) return;
+            const key = th.dataset.sort;
+            if (table.state.sort === key) {
+                table.state.order = table.state.order === "desc" ? "asc" : "desc";
+            } else {
+                table.state.sort = key;
+                table.state.order = key === "name" ? "asc" : "desc";
+            }
+            table.state.page = 1;
+            syncControls();
+            saveFilters();
+            loadTable();
+        });
+
+        $("maPager")?.addEventListener("click", event => {
+            const button = event.target.closest("[data-page]");
+            if (!button || button.disabled) return;
+            table.state.page = Number(button.dataset.page);
+            loadTable();
+            $("allSkinsPanel")?.scrollIntoView({ behavior: "smooth", block: "start" });
+        });
+
+        loadTable();
+    }
+
+    function queryString() {
+        const params = new URLSearchParams();
+        Object.entries(table.state).forEach(([key, value]) => {
+            if (value !== "" && value !== null && value !== undefined) params.set(key, value);
+        });
+        return params.toString();
+    }
+
+    async function loadTable() {
+        const body = $("maTableBody");
+        if (!body) return;
+        if (table.controller) table.controller.abort();
+        table.controller = new AbortController();
+        $("allSkinsPanel")?.classList.add("ma-loading");
+
+        try {
+            const data = await getJSON(`/market/all?${queryString()}`, { signal: table.controller.signal });
+            renderTable(data);
+            renderStatus(data.status);
+        } catch (error) {
+            if (error.name === "AbortError") return;
+            body.innerHTML = `<tr><td colspan="9" class="ma-empty">${esc(backendHint(error))}</td></tr>`;
+            $("maPager").innerHTML = "";
+            $("maCount").textContent = "";
+        } finally {
+            $("allSkinsPanel")?.classList.remove("ma-loading");
+        }
+    }
+
+    function renderStatus(status) {
+        const el = $("maStatus");
+        if (!el || !status) return;
+        let text = `${num(status.count)} ${T("eşya")} · ${T("Kaynak")}: Skinport · ${T("güncellendi")} ${ago(status.fetched_at)}`;
+        if (status.last_error) text += ` · ⚠ ${status.last_error}`;
+        el.textContent = text;
+        el.title = status.steam_cookie
+            ? T("Skin penceresindeki derin analiz Steam geçmişini kullanır.")
+            : T(".env içinde Steam çerezi yok: derin analiz kendi günlük kayıtlarımızla yapılır.");
+        const note = $("maBrotliNote");
+        if (note) note.hidden = !!status.brotli || status.count > 0;
+    }
+
+    function forecastCell(fc) {
+        if (!fc || !fc.d30) return `<span class="ma-muted">—</span>`;
+        const d = fc.d30;
+        return `<span class="${pctClass(d.change)}">${pct(d.change)}</span>
+            <small class="ma-muted">${money(d.low)}–${money(d.high)}</small>`;
+    }
+
+    function renderTable(data) {
+        const body = $("maTableBody");
+        const rows = data.rows || [];
+        $("maCount").textContent = `${num(data.total)} ${T("sonuç")}`;
+
+        document.querySelectorAll("#maTableHead th[data-sort]").forEach(th => {
+            th.classList.toggle("sorted", th.dataset.sort === table.state.sort);
+            th.dataset.order = th.dataset.sort === table.state.sort ? table.state.order : "";
+        });
+
+        if (!rows.length) {
+            const st = data.status || {};
+            if (st.count === 0) scheduleRetry();
+            const empty = st.count === 0
+                ? (st.last_error && !st.loading
+                    ? `${T("Piyasa verisi alınamadı.")} ${st.last_error}`
+                    : T("Tüm skin verisi ilk kez yükleniyor, birkaç saniye içinde gelecek..."))
+                : T("Bu filtrelerle skin bulunamadı.");
+            body.innerHTML = `<tr><td colspan="9" class="ma-empty">${esc(empty)}</td></tr>`;
+        } else {
+            body.innerHTML = rows.map(r => `
+                <tr data-name="${esc(r.market_hash_name)}" style="--rarity:${esc(r.rarity_color || "#555")}" tabindex="0">
+                    <td class="ma-skin">
+                        <span class="ma-thumb">${r.image ? `<img src="${esc(r.image)}" alt="" loading="lazy">` : ""}</span>
+                        <span class="ma-skin-text">
+                            <b data-no-i18n>${r.variant !== "normal" ? `<span class="ma-tag">${esc(VARIANT_LABEL[r.variant])}</span>` : ""}${esc(r.base_name)}</b>
+                            <small data-no-i18n>${esc(r.wear || "")}${r.weapon ? " · " + esc(r.weapon) : ""}${r.tracked_id ? "" : ""}</small>
+                        </span>
+                        ${r.tracked_id ? `<span class="ma-tracked" title="${esc(T("Takipte"))}">★</span>` : ""}
+                    </td>
+                    <td class="ma-num"><b>${money(r.price)}</b></td>
+                    <td class="ma-num ${pctClass(r.change_24h)}">${pct(r.change_24h)}</td>
+                    <td class="ma-num ${pctClass(r.change_7d)}">${pct(r.change_7d)}</td>
+                    <td class="ma-num ${pctClass(r.change_30d)}">${pct(r.change_30d)}</td>
+                    <td class="ma-num">${num(r.volume_30d)}<small class="ma-muted ma-liq-${esc(r.liquidity)}">${esc(T(LIQ[r.liquidity] || ""))}</small></td>
+                    <td class="ma-num ma-fc">${forecastCell(r.forecast)}</td>
+                    <td>${signalBadge(r.signal)}</td>
+                    <td><button type="button" class="ma-btn-sm">${esc(T("Analiz"))}</button></td>
+                </tr>`).join("");
+        }
+
+        const pager = $("maPager");
+        const page = data.page;
+        const pages = data.pages;
+        const buttons = [];
+        const add = (p, label, disabled, active) => buttons.push(
+            `<button type="button" data-page="${p}" ${disabled ? "disabled" : ""} class="${active ? "active" : ""}">${label}</button>`);
+        add(page - 1, "‹", page <= 1);
+        const from = Math.max(1, page - 2);
+        const to = Math.min(pages, page + 2);
+        if (from > 1) { add(1, "1"); if (from > 2) buttons.push(`<span>…</span>`); }
+        for (let p = from; p <= to; p++) add(p, String(p), false, p === page);
+        if (to < pages) { if (to < pages - 1) buttons.push(`<span>…</span>`); add(pages, String(pages)); }
+        add(page + 1, "›", page >= pages);
+        pager.innerHTML = pages > 1 ? buttons.join("") : "";
+    }
+
+    // Veri ilk kez yüklenirken tabloyu ve özeti birkaç kez otomatik tazele.
+    let retryCount = 0;
+    let retryTimer = null;
+    function scheduleRetry() {
+        if (retryTimer || retryCount >= 12) return;
+        retryCount += 1;
+        retryTimer = setTimeout(() => {
+            retryTimer = null;
+            loadTable();
+            loadPulse();
+        }, 5000);
+    }
+
+    async function refreshMarket() {
+        const button = $("maRefresh");
+        if (button) { button.disabled = true; button.textContent = T("Yükleniyor..."); }
+        try {
+            await getJSON("/market/refresh", { method: "POST" });
+            await Promise.all([loadTable(), loadPulse()]);
+        } catch (error) {
+            const el = $("maStatus");
+            if (el) el.textContent = backendHint(error);
+        } finally {
+            if (button) { button.disabled = false; button.textContent = T("YENİLE"); }
+        }
+    }
+
+    // --------------------------------------------------
+    // 3) SKİN ANALİZ PENCERESİ
+    // --------------------------------------------------
+
+    let modal = null;
+    let modalChart = null;
+    let modalName = null;
+
+    function ensureModal() {
+        if (modal) return modal;
+        modal = document.createElement("div");
+        modal.className = "ma-modal";
+        modal.id = "skinAnalysisModal";
+        modal.hidden = true;
+        modal.innerHTML = `
+            <div class="ma-modal-card" role="dialog" aria-modal="true">
+                <button type="button" class="ma-modal-close" title="${esc(T("Kapat"))}">✕</button>
+                <div class="ma-modal-body" id="maModalBody"></div>
+            </div>`;
+        document.body.appendChild(modal);
+        modal.addEventListener("click", event => {
+            if (event.target === modal || event.target.closest(".ma-modal-close")) closeSkin();
+            const sib = event.target.closest("[data-sibling]");
+            if (sib) openSkin(sib.dataset.sibling);
+            const track = event.target.closest("[data-track]");
+            if (track) trackSkin(track);
+            const deep = event.target.closest("[data-deep-refresh]");
+            if (deep) loadDeep(modalName, true);
+        });
+        document.addEventListener("keydown", event => {
+            if (event.key === "Escape" && modal && !modal.hidden) closeSkin();
+        });
+        return modal;
+    }
+
+    function closeSkin() {
+        if (!modal) return;
+        modal.hidden = true;
+        document.body.classList.remove("ma-modal-open");
+        if (modalChart) { modalChart.destroy(); modalChart = null; }
+        modalName = null;
+        if (location.hash.startsWith("#skin=")) history.replaceState(null, "", location.pathname + location.search);
+    }
+
+    async function openSkin(name) {
+        if (!name) return;
+        ensureModal();
+        modalName = name;
+        modal.hidden = false;
+        document.body.classList.add("ma-modal-open");
+        history.replaceState(null, "", "#skin=" + encodeURIComponent(name));
+        const body = $("maModalBody");
+        body.innerHTML = `<div class="ma-empty">${esc(T("Yükleniyor..."))}</div>`;
+        try {
+            const data = await getJSON(`/market/skin?name=${encodeURIComponent(name)}`);
+            if (modalName !== name) return;
+            renderSkin(data);
+            loadDeep(name, false);
+        } catch (error) {
+            body.innerHTML = `<div class="ma-empty">${esc(error.status === 404 && String(error.message).includes("Skin") ? T("Skin bulunamadı.") : backendHint(error))}</div>`;
+        }
+    }
+
+    function statBox(label, value, sub, cls) {
+        return `<div class="ma-stat"><span>${esc(T(label))}</span><b class="${cls || ""}">${value}</b>${sub ? `<small>${sub}</small>` : ""}</div>`;
+    }
+
+    const FACTOR_LABEL = {
+        vs30: "30 günlük medyana göre",
+        vs90: "90 günlük medyana göre",
+        forecast: "30 günlük trend tahmini"
+    };
+
+    function renderSkin(d) {
+        const m = d.market;
+        const info = d.info || {};
+        const image = (m && m.image) || info.image;
+        const color = (m && m.rarity_color) || info.rarity_color || "#555";
+        const tracked = m && m.tracked_id;
+        const fc = m && m.forecast;
+
+        const siblings = (d.siblings || []).map(s => `
+            <button type="button" class="ma-sib ${s.market_hash_name === d.market_hash_name ? "active" : ""}" data-sibling="${esc(s.market_hash_name)}">
+                <span data-no-i18n>${s.variant !== "normal" ? (s.variant === "stattrak" ? "ST " : "SV ") : ""}${esc(s.wear_short || s.wear || "—")}</span>
+                <b>${money(s.price)}</b>
+                <small class="${pctClass(s.change_7d)}">${pct(s.change_7d)}</small>
+            </button>`).join("");
+
+        const factors = m && m.signal ? m.signal.factors.map(f => `
+            <li><span>${esc(T(FACTOR_LABEL[f.key] || f.key))}</span>
+                <b class="${pctClass(f.value)}">${pct(f.value)}</b>
+                <small>${f.points > 0 ? "+" : ""}${f.points} ${esc(T("puan"))}</small></li>`).join("") : "";
+
+        const canTrack = !!d.wear;
+        const trackName = d.variant === "stattrak"
+            ? (d.base_name.startsWith("★ ") ? "★ StatTrak™ " + d.base_name.slice(2) : "StatTrak™ " + d.base_name)
+            : d.variant === "souvenir" ? "Souvenir " + d.base_name : d.base_name;
+
+        $("maModalBody").innerHTML = `
+            <div class="ma-hero" style="--rarity:${esc(color)}">
+                <div class="ma-hero-img">${image ? `<img src="${esc(image)}" alt="">` : ""}</div>
+                <div class="ma-hero-text">
+                    <span class="ma-eyebrow" data-no-i18n>${esc(info.weapon || "")}${info.category ? " · " + esc(info.category) : ""}${info.rarity ? " · " + esc(info.rarity) : ""}</span>
+                    <h2 data-no-i18n>${esc(d.market_hash_name)}</h2>
+                    <div class="ma-hero-price">
+                        <b>${money(m && m.price)}</b>
+                        ${m ? `<span class="${pctClass(m.change_7d)}">7G ${pct(m.change_7d)}</span>` : ""}
+                        ${m ? signalBadge(m.signal) : ""}
+                    </div>
+                    <div class="ma-hero-actions">
+                        ${tracked
+                            ? `<a class="ma-btn" href="item.html?id=${Number(tracked)}">${esc(T("Detay sayfasını aç"))} →</a>`
+                            : canTrack ? `<button type="button" class="ma-btn" data-track data-name="${esc(trackName)}" data-wear="${esc(d.wear)}" data-image="${esc(image || "")}" data-weapon="${esc(info.weapon || "")}" data-rarity="${esc(info.rarity || "")}">★ ${esc(T("Takibe al"))}</button>` : ""}
+                        <a class="ma-btn ma-btn-ghost" href="${steamLink(d.market_hash_name)}" target="_blank" rel="noopener">Steam Market ↗</a>
+                        ${m ? `<a class="ma-btn ma-btn-ghost" href="https://skinport.com/market?search=${encodeURIComponent(d.market_hash_name)}" target="_blank" rel="noopener">Skinport ↗</a>` : ""}
+                    </div>
+                    <small class="ma-muted" id="maTrackMsg"></small>
+                </div>
+            </div>
+
+            ${siblings ? `<div class="ma-sibs">${siblings}</div>` : ""}
+
+            ${m ? `
+            <div class="ma-stats">
+                ${statBox("Son 24 saat", pct(m.change_24h), `${num(m.volume_24h)} ${esc(T("satış"))}`, pctClass(m.change_24h))}
+                ${statBox("7 gün", pct(m.change_7d), `${num(m.volume_7d)} ${esc(T("satış"))}`, pctClass(m.change_7d))}
+                ${statBox("30 gün", pct(m.change_30d), `${num(m.volume_30d)} ${esc(T("satış"))}`, pctClass(m.change_30d))}
+                ${statBox("30 gün aralığı", `${money(m.range_30d[0])} – ${money(m.range_30d[1])}`, m.volatility !== null ? `${esc(T("oynaklık"))} ~${m.volatility}%` : "")}
+                ${statBox("Likidite", esc(T(LIQ[m.liquidity] || "—")), `${num(m.listings)} ${esc(T("ilan"))} · ${esc(T("en ucuz"))} ${money(m.min_price)}`)}
+                ${statBox("90 gün ortalama", money(m.avg_90d), `${num(m.volume_90d)} ${esc(T("satış"))}`)}
+            </div>
+
+            <div class="ma-grid2">
+                <div class="ma-box">
+                    <h4>${esc(T("Kısa vadeli tahmin"))} <small class="ma-muted">(${esc(T("satış özetinden"))})</small></h4>
+                    ${fc ? `
+                    <div class="ma-fc-row"><span>7 ${esc(T("gün"))}</span><b>${money(fc.d7.price)}</b><span class="${pctClass(fc.d7.change)}">${pct(fc.d7.change)}</span><small>${money(fc.d7.low)} – ${money(fc.d7.high)}</small></div>
+                    <div class="ma-fc-row"><span>30 ${esc(T("gün"))}</span><b>${money(fc.d30.price)}</b><span class="${pctClass(fc.d30.change)}">${pct(fc.d30.change)}</span><small>${money(fc.d30.low)} – ${money(fc.d30.high)}</small></div>
+                    <small class="ma-muted">%90 ${esc(T("aralık"))} · ${esc(T(CONF[fc.confidence] || ""))}</small>`
+                    : `<p class="ma-muted">${esc(T("Tahmin için yeterli satış yok."))}</p>`}
+                </div>
+                <div class="ma-box">
+                    <h4>${esc(T("Sinyal"))} ${signalBadge(m.signal)} <small class="ma-muted">${esc(T("puan"))} ${m.signal.score}</small></h4>
+                    <ul class="ma-factors">${factors || `<li class="ma-muted">${esc(T("Yeterli veri yok."))}</li>`}</ul>
+                </div>
+            </div>` : `<p class="ma-empty">${esc(T("Bu skin son 90 günde Skinport'ta satılmamış."))}</p>`}
+
+            <div class="ma-box ma-deep" id="maDeep">
+                <h4>${esc(T("Derin analiz"))} <small class="ma-muted" id="maDeepSource"></small>
+                    <button type="button" class="ma-btn-sm" data-deep-refresh title="${esc(T("Steam'den yeniden çek"))}">↻</button></h4>
+                <div id="maDeepBody" class="ma-muted">${esc(T("Fiyat geçmişi yükleniyor..."))}</div>
+                <div class="ma-chart-wrap"><canvas id="maDeepChart"></canvas></div>
+            </div>
+
+            <p class="ma-disclaimer">${esc(T("Fiyatlar Skinport satışlarından (USD) gelir ve Steam fiyatından farklı olabilir. Tahminler geçmiş verilere dayalı istatistiksel tahminlerdir; yatırım tavsiyesi değildir."))}</p>`;
+    }
+
+    async function loadDeep(name, refresh) {
+        const body = $("maDeepBody");
+        if (!body) return;
+        body.textContent = T("Fiyat geçmişi yükleniyor...");
+        try {
+            const data = await getJSON(`/market/skin?name=${encodeURIComponent(name)}&history=1${refresh ? "&refresh=1" : ""}`);
+            if (modalName !== name) return;
+            renderDeep(data.history);
+        } catch (error) {
+            if (modalName === name) body.textContent = backendHint(error);
+        }
+    }
+
+    function renderDeep(h) {
+        const body = $("maDeepBody");
+        const source = $("maDeepSource");
+        if (!h || !h.points) {
+            const reason = h && h.status === "no_cookie"
+                ? T("Uzun geçmiş için .env dosyasına Steam çerezi (STEAM_LOGIN_SECURE) ekleyin. Çerez yoksa site her gün kendi kaydını tutar; birkaç gün sonra burada grafik oluşur.")
+                : h && String(h.status || "").startsWith("error")
+                    ? T("Steam geçmişi alınamadı.") + " " + h.status.replace(/^error:\s*/, "")
+                    : T("Bu skin için henüz fiyat geçmişi yok.");
+            body.textContent = reason;
+            const wrap = document.querySelector(".ma-chart-wrap");
+            if (wrap) wrap.hidden = true;
+            return;
+        }
+
+        if (source) {
+            source.textContent = h.source === "steam"
+                ? `· Steam · ${num(h.points)} ${T("gün")}`
+                : `· ${T("günlük kayıtlar")} · ${num(h.points)} ${T("gün")}`;
+        }
+
+        const metrics = h.metrics || {};
+        const ind = metrics.indicators || {};
+        const fc = h.forecast || {};
+        const sig = h.signal || {};
+        const preds = fc.predictions || [];
+        const last = preds.length ? preds[preds.length - 1] : null;
+
+        const chips = [];
+        const addChip = (label, value, cls) => chips.push(`<div class="ma-stat"><span>${esc(T(label))}</span><b class="${cls || ""}">${value}</b></div>`);
+        if (ind.change_365d_percent !== undefined && ind.change_365d_percent !== null) addChip("1 yıl", pct(ind.change_365d_percent), pctClass(ind.change_365d_percent));
+        if (ind.change_90d_percent !== undefined && ind.change_90d_percent !== null) addChip("90 gün", pct(ind.change_90d_percent), pctClass(ind.change_90d_percent));
+        if (ind.rsi_14 !== undefined && ind.rsi_14 !== null) addChip("RSI (14)", Number(ind.rsi_14).toFixed(0));
+        if (ind.all_time_high) addChip("Zirve", money(ind.all_time_high));
+        if (last) addChip("30 gün tahmini", `${money(last.predicted_price)}`, pctClass(last.predicted_price - (fc.current_price || 0)));
+        if (fc.model) addChip("Model", esc(fc.model));
+        if (sig.label) addChip("Sinyal (geçmiş)", esc(T(sig.label)));
+
+        body.innerHTML = chips.length ? `<div class="ma-stats ma-stats-sm">${chips.join("")}</div>` : "";
+        if (fc.message && !fc.success) body.innerHTML += `<p class="ma-muted">${esc(T(fc.message))}</p>`;
+        drawDeepChart(h.series || [], preds);
+    }
+
+    function drawDeepChart(series, preds) {
+        const canvas = $("maDeepChart");
+        const wrap = canvas && canvas.parentElement;
+        if (!canvas || typeof Chart === "undefined" || !series.length) {
+            if (wrap) wrap.hidden = !series.length;
+            return;
+        }
+        wrap.hidden = false;
+        if (modalChart) modalChart.destroy();
+
+        const labels = series.map(p => p.date).concat(preds.map(p => p.date));
+        const pad = arr => new Array(series.length).fill(null).concat(arr);
+        const lastPrice = series[series.length - 1].price;
+        const fcLine = preds.length ? new Array(series.length - 1).fill(null).concat([lastPrice], preds.map(p => p.predicted_price)) : [];
+        const css = getComputedStyle(document.documentElement);
+        const yellow = (css.getPropertyValue("--t-yellow") || "#f5c518").trim();
+        const muted = (css.getPropertyValue("--t-muted") || "#8a94a3").trim();
+
+        modalChart = new Chart(canvas, {
+            type: "line",
+            data: {
+                labels,
+                datasets: [
+                    { label: T("Fiyat"), data: series.map(p => p.price).concat(preds.map(() => null)), borderColor: yellow, backgroundColor: "rgba(245,197,24,0.08)", fill: true, pointRadius: 0, borderWidth: 1.6, tension: 0.15 },
+                    { label: T("Tahmin"), data: fcLine, borderColor: "#3fa7ff", borderDash: [5, 4], pointRadius: 0, borderWidth: 1.6, fill: false },
+                    { label: T("Üst sınır"), data: pad(preds.map(p => p.upper_bound)), borderColor: "rgba(63,167,255,0.25)", pointRadius: 0, borderWidth: 1, fill: false },
+                    { label: T("Alt sınır"), data: pad(preds.map(p => p.lower_bound)), borderColor: "rgba(63,167,255,0.25)", backgroundColor: "rgba(63,167,255,0.10)", pointRadius: 0, borderWidth: 1, fill: "-1" }
+                ]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                interaction: { mode: "index", intersect: false },
+                plugins: {
+                    legend: { labels: { color: muted, boxWidth: 12, filter: item => item.datasetIndex < 2 } },
+                    tooltip: { callbacks: { label: ctx => ctx.raw === null ? null : `${ctx.dataset.label}: ${money(ctx.raw)}` } }
+                },
+                scales: {
+                    x: { ticks: { color: muted, maxTicksLimit: 8 }, grid: { display: false } },
+                    y: { ticks: { color: muted, callback: v => money(v) }, grid: { color: "rgba(128,128,128,0.12)" } }
+                }
+            }
+        });
+    }
+
+    async function trackSkin(button) {
+        const msg = $("maTrackMsg");
+        button.disabled = true;
+        try {
+            const result = await getJSON("/watchlist", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    name: button.dataset.name,
+                    wear: button.dataset.wear,
+                    image_url: button.dataset.image || null,
+                    weapon: button.dataset.weapon || null,
+                    rarity: button.dataset.rarity || null
+                })
+            });
+            if (msg) msg.textContent = T("Takip listesine eklendi.");
+            const id = result.item && result.item.id;
+            if (id) {
+                button.outerHTML = `<a class="ma-btn" href="item.html?id=${Number(id)}">${esc(T("Detay sayfasını aç"))} →</a>`;
+            }
+            if (typeof loadItems === "function") { try { loadItems(); } catch (e) { /* boş */ } }
+        } catch (error) {
+            button.disabled = false;
+            if (msg) msg.textContent = error.status === 409 ? T("Bu skin zaten takip listesinde.") : backendHint(error);
+        }
+    }
+
+    // --------------------------------------------------
+    // 4) GENEL BAKIŞ: TÜM PİYASA ÖZETİ
+    // --------------------------------------------------
+
+    function moverList(rows, valueKey) {
+        if (!rows || !rows.length) return `<li class="ma-muted">—</li>`;
+        return rows.map(r => `
+            <li data-name="${esc(r.market_hash_name)}" style="--rarity:${esc(r.rarity_color || "#555")}">
+                <span class="ma-thumb ma-thumb-sm">${r.image ? `<img src="${esc(r.image)}" alt="" loading="lazy">` : ""}</span>
+                <span class="ma-mv-name" data-no-i18n>${r.variant === "stattrak" ? "ST " : ""}${esc(r.base_name)} <small>${esc(r.wear_short || "")}</small></span>
+                <span class="ma-mv-val">${valueKey === "volume"
+                    ? `${num(r.volume_30d)}<small> ${esc(T("satış"))}</small>`
+                    : `<span class="${pctClass(r.change_7d)}">${pct(r.change_7d)}</span>`}
+                    <small>${money(r.price)}</small></span>
+            </li>`).join("");
+    }
+
+    async function loadPulse() {
+        const panel = $("marketPulse");
+        if (!panel) return;
+        try {
+            const data = await getJSON("/market/movers?limit=5");
+            if (!data.total) scheduleRetry();
+            $("mpTotal").textContent = data.total ? num(data.total) : "…";
+            $("mpTotalSub").textContent = `${num(data.skins)} ${T("farklı skin")} · ${T("güncellendi")} ${ago(data.fetched_at)}`;
+            $("mpBreadth").innerHTML = `<span class="ma-up">▲ ${num(data.up)}</span> <span class="ma-sep">/</span> <span class="ma-down">▼ ${num(data.down)}</span>`;
+            const liquid = Math.max(1, data.liquid);
+            const bar = $("mpBreadthBar");
+            if (bar) {
+                bar.children[0].style.width = `${(data.up / liquid) * 100}%`;
+                bar.children[1].style.width = `${(data.flat / liquid) * 100}%`;
+                bar.children[2].style.width = `${(data.down / liquid) * 100}%`;
+            }
+            $("mpMedian").innerHTML = `<span class="${pctClass(data.median_change_7d)}">${pct(data.median_change_7d, 2)}</span>`;
+            $("mpCheap").textContent = num(data.signals.cheap || 0);
+            $("mpCheapSub").textContent = `${num(data.signals.expensive || 0)} ${T("pahalı görünen")}`;
+            $("mpGainers").innerHTML = moverList(data.gainers);
+            $("mpLosers").innerHTML = moverList(data.losers);
+            $("mpTraded").innerHTML = moverList(data.most_traded, "volume");
+            $("mpNote").textContent = "";
+        } catch (error) {
+            $("mpNote").textContent = backendHint(error);
+        }
+    }
+
+    function setupPulse() {
+        const panel = $("marketPulse");
+        if (!panel) return;
+        panel.addEventListener("click", event => {
+            const li = event.target.closest("li[data-name]");
+            if (li) openSkin(li.dataset.name);
+            if (event.target.closest("[data-goto-all]")) {
+                document.querySelector('[data-tab="market"]')?.click();
+                setTimeout(() => $("allSkinsPanel")?.scrollIntoView({ behavior: "smooth" }), 50);
+            }
+        });
+        loadPulse();
+        // Genel bakışa her dönüşte (ve 15 dk'da bir) tazele.
+        document.querySelector('[data-tab="overview"]')?.addEventListener("click", loadPulse);
+        setInterval(loadPulse, 15 * 60 * 1000);
+    }
+
+    // --------------------------------------------------
+    // 5) HAFTANIN SKİNLERİ + ÖNE ÇIKAN SKİNLER
+    // --------------------------------------------------
+
+    const WEEKLY_LABELS = {
+        star: ["Haftanın yıldızı", "🚀"],
+        drop: ["Haftanın düşüşü", "📉"],
+        popular: ["En popüler", "🔥"],
+        deal: ["Fırsat adayı", "💎"],
+        knife: ["Haftanın bıçağı", "🔪"],
+        gloves: ["Haftanın eldiveni", "🧤"],
+        hype: ["İlgi patlaması", "⚡"],
+        premium: ["En pahalı satış", "👑"]
+    };
+
+    function weeklyReason(c) {
+        const fill = (text, value) => T(text).replace("{x}", value);
+        switch (c.key) {
+            case "star":
+            case "drop":
+                return fill("7 günde {x}", pct(c.change_7d)) + " · " + fill("bu hafta {x} satış", num(c.volume_7d));
+            case "popular":
+                return fill("Bu hafta {x} satış", num(c.volume_7d));
+            case "deal":
+                return fill("Ortalamalarının altında · puan {x}", `+${Number(c.value).toFixed(2)}`);
+            case "knife":
+            case "gloves":
+                return c.change_7d === null || c.change_7d === undefined
+                    ? fill("30 günde {x} satış", num(c.volume_30d))
+                    : fill("7 günde {x}", pct(c.change_7d)) + " · " + fill("30 günde {x} satış", num(c.volume_30d));
+            case "hype":
+                return fill("Satış hızı normalin {x} katı", `x${Number(c.value).toFixed(1)}`);
+            case "premium":
+                return T("Bu hafta satılan en pahalı skin");
+            default:
+                return "";
+        }
+    }
+
+    function weeklyCard(c) {
+        const [label, icon] = WEEKLY_LABELS[c.key] || [c.key, "★"];
+        const change = c.key === "popular" || c.key === "premium" || c.key === "hype"
+            ? "" : `<span class="${pctClass(c.change_7d)}">${pct(c.change_7d)}</span>`;
+        return `
+            <div role="button" tabindex="0" class="ws-card" data-name="${esc(c.market_hash_name)}" style="--rarity:${esc(c.rarity_color || "#555")}">
+                <span class="ws-label">${icon} ${esc(T(label))}</span>
+                <span class="ws-img">${c.image ? `<img src="${esc(c.image)}" alt="" loading="lazy">` : ""}</span>
+                <span class="ws-name" data-no-i18n>${esc(c.base_name)} <small>${esc(c.wear_short || "")}</small></span>
+                <span class="ws-price">${money(c.price)} ${change}</span>
+                <span class="ws-reason">${esc(weeklyReason(c))}</span>
+            </div>`;
+    }
+
+    function importantChip(c) {
+        return `
+            <div role="button" tabindex="0" class="ws-chip" data-name="${esc(c.market_hash_name)}" style="--rarity:${esc(c.rarity_color || "#555")}">
+                <span class="ma-thumb ma-thumb-sm">${c.image ? `<img src="${esc(c.image)}" alt="" loading="lazy">` : ""}</span>
+                <span class="ws-chip-text"><span data-no-i18n>${esc(c.base_name)} <small>${esc(c.wear_short || "")}</small></span>
+                <small>${money(c.price)} · <span class="${pctClass(c.change_7d)}">${pct(c.change_7d)}</span></small></span>
+            </div>`;
+    }
+
+    async function loadWeekly() {
+        const panel = $("weeklySkins");
+        if (!panel) return;
+        try {
+            const data = await getJSON("/market/weekly");
+            if (!data.cards || !data.cards.length) {
+                $("wsCards").innerHTML = `<div class="ma-muted">${esc(T("Tüm skin verisi ilk kez yükleniyor, birkaç saniye içinde gelecek..."))}</div>`;
+                scheduleRetry();
+                setTimeout(loadWeekly, 6000);
+                return;
+            }
+            const fmt = iso => new Date(iso + "T00:00:00").toLocaleDateString(LOCALE, { day: "numeric", month: "short" });
+            $("wsWeek").textContent = `${T("{x}. HAFTA").replace("{x}", data.week)} · ${fmt(data.week_start)} – ${fmt(data.week_end)}`;
+            $("wsCards").innerHTML = data.cards.map(weeklyCard).join("");
+            $("wsImportant").innerHTML = (data.important || []).map(importantChip).join("");
+            $("wsNote").textContent = `${T("Skinport satış verisinden otomatik seçilir")} · ${T("güncellendi")} ${ago(data.fetched_at)}`;
+        } catch (error) {
+            $("wsNote").textContent = backendHint(error);
+        }
+    }
+
+    function setupWeekly() {
+        const panel = $("weeklySkins");
+        if (!panel) return;
+        panel.addEventListener("click", event => {
+            const item = event.target.closest("[data-name]");
+            if (item) openSkin(item.dataset.name);
+            if (event.target.closest("[data-goto-all]")) {
+                document.querySelector('[data-tab="market"]')?.click();
+                setTimeout(() => $("allSkinsPanel")?.scrollIntoView({ behavior: "smooth" }), 50);
+            }
+        });
+        panel.addEventListener("keydown", event => {
+            const item = event.target.closest("[data-name]");
+            if (item && (event.key === "Enter" || event.key === " ")) {
+                event.preventDefault();
+                openSkin(item.dataset.name);
+            }
+        });
+        loadWeekly();
+        setInterval(loadWeekly, 30 * 60 * 1000);
+    }
+
+    // --------------------------------------------------
+    // BAŞLAT
+    // --------------------------------------------------
+
+    function init() {
+        setupSearch();
+        setupTable();
+        setupPulse();
+        setupWeekly();
+        // item.html'den veya paylaşılan linkten #skin=... ile gelinirse pencereyi aç
+        if (location.hash.startsWith("#skin=")) {
+            const name = decodeURIComponent(location.hash.slice(6));
+            document.querySelector('[data-tab="market"]')?.click();
+            openSkin(name);
+        }
+    }
+
+    window.MarketAll = { openSkin, reload: loadTable, refresh: refreshMarket };
+
+    if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", init);
+    } else {
+        init();
+    }
+})();

@@ -20,19 +20,22 @@ class ChatRequest(BaseModel):
     item_id: int | None = None
     history: list[ChatTurn] = Field(default_factory=list, max_length=40)
     mode: Literal["auto", "rules"] = "auto"
+    lang: Literal["tr", "en"] = "tr"
+    skin: str | None = Field(default=None, max_length=200)    # piyasa sayfasında açık skin penceresi
+    focus: str | None = Field(default=None, max_length=200)   # son konuşulan skin (devam soruları için)
+    seen: list[str] = Field(default_factory=list, max_length=300)  # daha önce söylenen bilgi anahtarları
 
 
 @router.get("/assistant/status")
-def assistant_status():
+def assistant_status(lang: str = "tr"):
     """Claude açık mı, hangi model, bugün kaç istek kullanıldı."""
-    return assistant.status()
+    return assistant.status(lang)
 
 
 @router.get("/assistant/explain")
-def assistant_explain(item_id: int | None = None):
+def assistant_explain(item_id: int | None = None, lang: str = "tr", skin: str | None = None):
     """Ücretsiz, anında özet (kural motoru). Panel açılınca gösterilir."""
-    ctx = assistant.build_context(item_id)
-    return {"reply": assistant.rule_reply(ctx, ""), "source": "rules"}
+    return assistant.explain(item_id, lang, skin)
 
 
 @router.post("/assistant/chat")
@@ -42,4 +45,8 @@ def assistant_chat(request: ChatRequest):
         item_id=request.item_id,
         history=[turn.model_dump() for turn in request.history],
         mode=request.mode,
+        lang=request.lang,
+        skin=request.skin,
+        focus=request.focus,
+        seen=[k[:40] for k in request.seen],
     )

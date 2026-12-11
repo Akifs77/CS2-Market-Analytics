@@ -74,7 +74,7 @@ function formatDate(value) {
 
     if (!date) return "--";
 
-    return date.toLocaleDateString("tr-TR", {
+    return date.toLocaleDateString(window.I18N ? I18N.locale : "tr-TR", {
         day: "2-digit",
         month: "2-digit"
     });
@@ -621,7 +621,7 @@ async function loadMarketSnapshot() {
         setText(
             "detailMarketUpdated",
             data.fetched_at
-                ? new Date(data.fetched_at).toLocaleString("tr-TR")
+                ? new Date(data.fetched_at).toLocaleString(window.I18N ? I18N.locale : "tr-TR")
                 : "--"
         );
 
@@ -1460,6 +1460,10 @@ function renderPrediction(result) {
    ========================================== */
 
 async function loadPredictionAccuracy() {
+    // Ayrı "Model Accuracy" bölümü kaldırıldı; model hataları tahmin
+    // sekmesindeki karşılaştırma tablosunda gösteriliyor.
+    if (!getElement("accuracyStatus")) return;
+
     const button = getElement("accuracyRefresh");
     const status = getElement("accuracyStatus");
     const warning = getElement("accuracyWarning");

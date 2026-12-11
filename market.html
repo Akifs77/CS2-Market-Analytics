@@ -1,6 +1,6 @@
 
 <!DOCTYPE html>
-<html lang="en">
+<html lang="tr">
 
 <head>
     <meta charset="UTF-8">
@@ -10,6 +10,10 @@
     <link rel="stylesheet" href="theme.css">
     <link rel="stylesheet" href="extras.css">
     <link rel="stylesheet" href="ai.css">
+    <link rel="stylesheet" href="layout.css">
+    <link rel="stylesheet" href="market-all.css">
+    <script src="i18n-dict.js"></script>
+    <script src="i18n.js"></script>
     <script>
         // Tema seçimini sayfa çizilmeden uygula (beyaz/siyah yanıp sönmesin).
         try { if (localStorage.getItem("cs2Theme") === "light") document.documentElement.dataset.theme = "light"; } catch (e) {}
@@ -32,7 +36,7 @@
             <button class="nav-tab" data-tab="market">Market</button>
             <button class="nav-tab" data-tab="inventory">Envanter</button>
             <button class="nav-tab" data-tab="compare">Compare</button>
-            <button class="nav-tab" data-tab="history">History</button>
+            <button class="nav-tab" data-tab="history">Fiyat Geçmişi</button>
             <button class="nav-tab" data-tab="forecast">Prediction</button>
             <button class="nav-tab" data-tab="alerts">Alerts</button>
             <button class="nav-tab" data-tab="explorer">Explorer</button>
@@ -43,6 +47,21 @@
 
         <!-- OVERVIEW -->
         <div class="tab-content active" id="tab-overview">
+
+            <!-- HAFTANIN SKİNLERİ (market-all.js) -->
+            <section class="terminal-panel ws-panel" id="weeklySkins">
+                <div class="terminal-section-heading">
+                    <div>
+                        <span class="eyebrow" id="wsWeek">HAFTANIN SKİNLERİ</span>
+                        <h2>Haftanın Skinleri</h2>
+                    </div>
+                    <button type="button" class="ma-btn-sm" data-goto-all>Tüm skinleri gör →</button>
+                </div>
+                <div class="ws-cards" id="wsCards"><div class="ma-muted">Yükleniyor...</div></div>
+                <h4 class="ws-sub">Öne çıkan skinler <small>en çok işlem gören ve en değerli</small></h4>
+                <div class="ws-strip" id="wsImportant"></div>
+                <p class="mp-note" id="wsNote"></p>
+            </section>
 
             <section class="analytics-section terminal-panel ov-panel" id="analytics">
 
@@ -68,7 +87,7 @@
                 </div>
 
                 <!-- KPI KARTLARI -->
-                <div class="analytics-cards ov-kpis">
+                <div class="analytics-cards ov-kpis ov-kpis-primary">
                     <div class="analytics-card">
                         <span class="metric-label">TRACKED ASSETS</span>
                         <p id="totalItems">--</p>
@@ -95,6 +114,10 @@
                         </div>
                     </div>
 
+                </div>
+
+                <!-- İKİNCİL ÖZET: ince şerit -->
+                <div class="ov-kpis-secondary">
                     <div class="analytics-card">
                         <span class="metric-label">AVERAGE PRICE</span>
                         <p id="averagePrice">--</p>
@@ -116,6 +139,45 @@
                         <p id="ovVolume">--</p>
                         <small class="ov-sub" id="ovVolatilitySub">&nbsp;</small>
                     </div>
+                </div>
+
+                <!-- TÜM PİYASA (market-all.js) -->
+                <div class="mp-panel" id="marketPulse">
+                    <div class="overview-chart-heading">
+                        <div>
+                            <span class="eyebrow">TÜM PİYASA · SKINPORT</span>
+                            <h3>Tüm skinlerin piyasa özeti</h3>
+                        </div>
+                        <button type="button" class="ma-btn-sm" data-goto-all>Tüm skinleri gör →</button>
+                    </div>
+                    <div class="mp-kpis">
+                        <div class="analytics-card">
+                            <span class="metric-label">ANALİZ EDİLEN EŞYA</span>
+                            <p id="mpTotal">--</p>
+                            <small class="ov-sub" id="mpTotalSub">&nbsp;</small>
+                        </div>
+                        <div class="analytics-card">
+                            <span class="metric-label">YÜKSELEN / DÜŞEN · 7G</span>
+                            <p id="mpBreadth">--</p>
+                            <div class="mp-bar" id="mpBreadthBar"><span></span><span></span><span></span></div>
+                        </div>
+                        <div class="analytics-card">
+                            <span class="metric-label">MEDYAN DEĞİŞİM · 7G</span>
+                            <p id="mpMedian">--</p>
+                            <small class="ov-sub">Likit skinler (30 günde 20+ satış)</small>
+                        </div>
+                        <div class="analytics-card">
+                            <span class="metric-label">UCUZ GÖRÜNEN</span>
+                            <p id="mpCheap">--</p>
+                            <small class="ov-sub" id="mpCheapSub">&nbsp;</small>
+                        </div>
+                    </div>
+                    <div class="mp-lists">
+                        <div class="mp-list"><h4>▲ En çok yükselen · 7G</h4><ul id="mpGainers"><li class="ma-muted">Yükleniyor...</li></ul></div>
+                        <div class="mp-list"><h4>▼ En çok düşen · 7G</h4><ul id="mpLosers"><li class="ma-muted">Yükleniyor...</li></ul></div>
+                        <div class="mp-list"><h4>En çok işlem gören · 30G</h4><ul id="mpTraded"><li class="ma-muted">Yükleniyor...</li></ul></div>
+                    </div>
+                    <p class="mp-note" id="mpNote"></p>
                 </div>
 
                 <!-- ENDEKS + DUYARLILIK -->
@@ -252,7 +314,7 @@
                     <input
                         type="text"
                         id="searchInput"
-                        placeholder="Search tracked skins..."
+                        placeholder="Skin ara: ak redline ft, st awp asiimov, kelebek fade..."
                     >
 
                     <button id="showAllButton" class="filter-button active">
@@ -269,6 +331,132 @@
                 </div>
 
                 <div id="itemContainer" class="item-container"></div>
+
+            </section>
+
+            <!-- TÜM SKİNLER (market-all.js) -->
+            <section class="market-section terminal-panel ma-panel" id="allSkinsPanel">
+
+                <div class="terminal-section-heading">
+                    <div>
+                        <span class="eyebrow">TÜM CS2 SKİNLERİ · FİYAT ANALİZİ</span>
+                        <h2>Tüm Skinler</h2>
+                    </div>
+                    <div class="ma-head-right">
+                        <span class="ma-status" id="maStatus">Yükleniyor...</span>
+                        <button type="button" class="ma-btn-sm" id="maRefresh">YENİLE</button>
+                    </div>
+                </div>
+
+                <p class="section-description">
+                    Takip listesinden bağımsız olarak bütün skinler: güncel fiyat, değişim, hacim, 30 günlük tahmin ve sinyal. Yukarıdaki arama çubuğu bu tabloyu da filtreler; bir satıra tıklayınca detaylı analiz açılır.
+                </p>
+
+                <div class="ma-filters">
+                    <div class="ma-wear-chips" id="maWearChips" title="Aşınma">
+                        <button type="button" data-wear="Factory New">FN</button>
+                        <button type="button" data-wear="Minimal Wear">MW</button>
+                        <button type="button" data-wear="Field-Tested">FT</button>
+                        <button type="button" data-wear="Well-Worn">WW</button>
+                        <button type="button" data-wear="Battle-Scarred">BS</button>
+                    </div>
+                    <select id="maWear" hidden>
+                        <option value="">Tüm aşınmalar</option>
+                        <option value="Factory New">Factory New</option>
+                        <option value="Minimal Wear">Minimal Wear</option>
+                        <option value="Field-Tested">Field-Tested</option>
+                        <option value="Well-Worn">Well-Worn</option>
+                        <option value="Battle-Scarred">Battle-Scarred</option>
+                    </select>
+                    <select id="maVariant" title="Tür">
+                        <option value="">Normal + StatTrak + Souvenir</option>
+                        <option value="normal">Normal</option>
+                        <option value="stattrak">StatTrak™</option>
+                        <option value="souvenir">Souvenir</option>
+                    </select>
+                    <select id="maCategory" title="Kategori">
+                        <option value="">Tüm kategoriler</option>
+                        <option value="Rifles">Tüfekler</option>
+                        <option value="Pistols">Tabancalar</option>
+                        <option value="SMGs">Hafif makineliler</option>
+                        <option value="Heavy">Ağır silahlar</option>
+                        <option value="Knives">Bıçaklar</option>
+                        <option value="Gloves">Eldivenler</option>
+                    </select>
+                    <select id="maRarity" title="Nadirlik">
+                        <option value="">Tüm nadirlikler</option>
+                        <option value="Consumer Grade">Consumer Grade</option>
+                        <option value="Industrial Grade">Industrial Grade</option>
+                        <option value="Mil-Spec Grade">Mil-Spec Grade</option>
+                        <option value="Restricted">Restricted</option>
+                        <option value="Classified">Classified</option>
+                        <option value="Covert">Covert</option>
+                        <option value="Extraordinary">Extraordinary</option>
+                        <option value="Contraband">Contraband</option>
+                    </select>
+                    <select id="maSignal" title="Sinyal">
+                        <option value="">Tüm sinyaller</option>
+                        <option value="cheap">Ucuz görünüyor</option>
+                        <option value="neutral">Nötr</option>
+                        <option value="expensive">Pahalı görünüyor</option>
+                    </select>
+                    <select id="maTrend" title="Trend">
+                        <option value="">Tüm trendler</option>
+                        <option value="up">Yükselişte (7G)</option>
+                        <option value="down">Düşüşte (7G)</option>
+                        <option value="flat">Yatay (7G)</option>
+                    </select>
+                    <input type="number" id="maMinPrice" min="0" step="0.01" placeholder="Min $">
+                    <input type="number" id="maMaxPrice" min="0" step="0.01" placeholder="Max $">
+                    <select id="maMinVolume" title="En az satış (30 gün)">
+                        <option value="0">Satışı olmayanlar dahil</option>
+                        <option value="1">30 günde en az 1 satış</option>
+                        <option value="20">30 günde 20+ satış</option>
+                        <option value="100">30 günde 100+ satış</option>
+                    </select>
+                    <select id="maSort" title="Sırala">
+                        <option value="importance:desc">Önce önemli skinler</option>
+                        <option value="volume:desc">En çok işlem gören</option>
+                        <option value="change_7d:desc">7G en çok yükselen</option>
+                        <option value="change_7d:asc">7G en çok düşen</option>
+                        <option value="change_30d:desc">30G en çok yükselen</option>
+                        <option value="forecast:desc">Tahmini en yüksek</option>
+                        <option value="signal:desc">En ucuz görünen</option>
+                        <option value="price:desc">En pahalı</option>
+                        <option value="price:asc">En ucuz</option>
+                        <option value="name:asc">İsme göre (A-Z)</option>
+                    </select>
+                    <button type="button" class="ma-btn-ghost" id="maReset">Filtreleri sıfırla</button>
+                </div>
+
+                <div class="ma-table-wrap">
+                    <table class="ma-table">
+                        <thead id="maTableHead">
+                            <tr>
+                                <th data-sort="name">Skin</th>
+                                <th class="ma-num" data-sort="price">Fiyat</th>
+                                <th class="ma-num">24S</th>
+                                <th class="ma-num" data-sort="change_7d">7G</th>
+                                <th class="ma-num" data-sort="change_30d">30G</th>
+                                <th class="ma-num" data-sort="volume">Satış · 30G</th>
+                                <th class="ma-num" data-sort="forecast">Tahmin · 30G</th>
+                                <th data-sort="signal">Sinyal</th>
+                                <th></th>
+                            </tr>
+                        </thead>
+                        <tbody id="maTableBody">
+                            <tr><td colspan="9" class="ma-empty">Yükleniyor...</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+
+                <div class="ma-foot">
+                    <span class="ma-count" id="maCount"></span>
+                    <div class="ma-pager" id="maPager"></div>
+                </div>
+
+                <p class="ma-note" id="maBrotliNote" hidden>Skinport verisi için bir kez 'pip install brotli' çalıştırıp backend'i yeniden başlatın.</p>
+                <p class="ma-note">Fiyatlar Skinport satışlarından (USD) gelir, 15 dakikada bir güncellenir ve Steam fiyatından farklı olabilir. Tahminler istatistiksel tahmindir, yatırım tavsiyesi değildir. Kısayol: aramaya odaklanmak için <kbd class="ma-kbd">/</kbd></p>
 
             </section>
         </div>
@@ -469,53 +657,7 @@
 
             </section>
 
-            <!-- NOTIFICATION HISTORY -->
-            <section class="notification-history-section terminal-panel">
 
-                <div class="notification-history-heading">
-                    <div>
-                        <span class="eyebrow">ALERT RECORDS</span>
-                        <h2>Notification History</h2>
-                    </div>
-
-                    <button id="refreshHistoryButton" type="button">
-                        REFRESH
-                    </button>
-                </div>
-
-                <div class="history-filters">
-
-                    <div class="alert-input-group">
-                        <label for="historyStartDate">START DATE</label>
-                        <input type="date" id="historyStartDate">
-                    </div>
-
-                    <div class="alert-input-group">
-                        <label for="historyEndDate">END DATE</label>
-                        <input type="date" id="historyEndDate">
-                    </div>
-
-                    <div class="history-filter-actions">
-                        <button id="filterHistoryButton" type="button">
-                            FILTER
-                        </button>
-                        <button id="clearHistoryFilterButton" type="button">
-                            CLEAR FILTER
-                        </button>
-                        <button id="deleteHistoryButton" type="button">
-                            DELETE HISTORY
-                        </button>
-                    </div>
-
-                </div>
-
-                <p id="historyMessage" class="alert-message"></p>
-
-                <div id="notificationHistoryContainer">
-                    <p>No notifications yet.</p>
-                </div>
-
-            </section>
         </div>
 
         <!-- PREDICTION -->
@@ -628,6 +770,11 @@
                             <span>Directional Accuracy</span>
                             <strong id="accuracyScore">-</strong>
                         </div>
+                        </div>
+
+                    <details class="lt-more">
+                        <summary>Detaylı metrikler</summary>
+                        <div class="stats-grid">
                         <div class="stat-card">
                             <span>Evaluated Predictions</span>
                             <strong id="accuracyCount">-</strong>
@@ -656,7 +803,8 @@
                             <span>Model Reliability</span>
                             <strong id="accuracyReliability">-</strong>
                         </div>
-                    </div>
+                        </div>
+                    </details>
 
                     <div class="chart-container">
                         <canvas id="accuracyChart"></canvas>
@@ -748,6 +896,54 @@
                 </div>
 
             </section>
+
+            <!-- NOTIFICATION HISTORY -->
+            <section class="notification-history-section terminal-panel">
+
+                <div class="notification-history-heading">
+                    <div>
+                        <span class="eyebrow">ALERT RECORDS</span>
+                        <h2>Notification History</h2>
+                    </div>
+
+                    <button id="refreshHistoryButton" type="button">
+                        REFRESH
+                    </button>
+                </div>
+
+                <div class="history-filters">
+
+                    <div class="alert-input-group">
+                        <label for="historyStartDate">START DATE</label>
+                        <input type="date" id="historyStartDate">
+                    </div>
+
+                    <div class="alert-input-group">
+                        <label for="historyEndDate">END DATE</label>
+                        <input type="date" id="historyEndDate">
+                    </div>
+
+                    <div class="history-filter-actions">
+                        <button id="filterHistoryButton" type="button">
+                            FILTER
+                        </button>
+                        <button id="clearHistoryFilterButton" type="button">
+                            CLEAR FILTER
+                        </button>
+                        <button id="deleteHistoryButton" type="button">
+                            DELETE HISTORY
+                        </button>
+                    </div>
+
+                </div>
+
+                <p id="historyMessage" class="alert-message"></p>
+
+                <div id="notificationHistoryContainer">
+                    <p>No notifications yet.</p>
+                </div>
+
+            </section>
         </div>
 
         <!-- ENVANTER -->
@@ -765,7 +961,7 @@
 
                 <p class="section-description">
                     Sahip olduğun skinleri ve alış fiyatını gir, güncel değer ve kâr/zarar otomatik hesaplansın.
-                    Listede olmayan bir skin için önce Explorer'dan takip listesine ekle.
+                    Listede olmayan bir skin için önce Keşfet'ten takip listesine ekle.
                 </p>
 
                 <div class="x-inv-summary" id="invSummary">
@@ -991,6 +1187,7 @@
     <script src="extras.js"></script>
     <script src="index-extras.js"></script>
     <script src="ai.js"></script>
+    <script src="market-all.js"></script>
 
 </body>
 </html>
