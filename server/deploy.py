@@ -95,6 +95,7 @@ PUBLIC_WRITE_PATHS = {
     "/market/refresh",
     "/public/alerts/evaluate",
     "/public/inventory/evaluate",
+    "/public/inventory/history",
 }
 
 # Herkese açık modda kişisel veri içeren, sunucudaki ortak listeler.

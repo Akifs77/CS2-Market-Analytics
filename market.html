@@ -1141,6 +1141,31 @@
                     <div class="x-kpi"><span>SATARSAN ELİNE GEÇEN</span><strong id="invNet">--</strong><small id="invNetPnl">Steam ~%15 kesinti sonrası</small></div>
                 </div>
 
+                <div class="rp-inv-chart" id="invHistoryCard">
+                    <div class="rp-inv-head">
+                        <div>
+                            <span class="eyebrow">ZAMAN İÇİNDE</span>
+                            <h3>Envanter değeri</h3>
+                        </div>
+                        <div class="rp-range" role="group" aria-label="Dönem">
+                            <button type="button" data-days="30">30G</button>
+                            <button type="button" data-days="90" class="active">90G</button>
+                            <button type="button" data-days="180">180G</button>
+                            <button type="button" data-days="365">1Y</button>
+                        </div>
+                    </div>
+                    <div class="rp-inv-stats">
+                        <div><span>Dönem kâr/zarar değişimi</span><strong id="invHistPnl">--</strong><small id="invHistPnlSub">&nbsp;</small></div>
+                        <div><span>En yüksek değer</span><strong id="invHistPeak">--</strong><small id="invHistPeakDate">&nbsp;</small></div>
+                        <div><span>En düşük değer</span><strong id="invHistLow">--</strong><small id="invHistLowDate">&nbsp;</small></div>
+                    </div>
+                    <div class="rp-inv-canvas">
+                        <canvas id="invHistoryChart" aria-label="Envanter değeri grafiği"></canvas>
+                        <p class="rp-inv-empty" id="invHistoryEmpty" hidden>Grafik için envantere skin ekle.</p>
+                    </div>
+                    <p class="rp-note">Her gün, o gün elinde olan skinler o günün fiyatıyla değerlenir (alış tarihi girilmediyse kayıt tarihi). Kesikli çizgi toplam maliyettir; yeni alışlar maliyeti ve değeri birlikte artırır.</p>
+                </div>
+
                 <form class="x-inv-form" id="invForm" autocomplete="off">
                     <input type="hidden" id="invEditId">
                     <div class="alert-input-group">

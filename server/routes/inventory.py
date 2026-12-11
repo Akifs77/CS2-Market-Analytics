@@ -1,11 +1,12 @@
 """Envanter (alış fiyatı, kâr/zarar) uç noktaları."""
 
 from fastapi import APIRouter, HTTPException
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
+import analysis
 
 from ..config import STEAM_SELLER_FEE_DIVISOR
-from ..db import get_connection
+from ..db import get_connection, load_item_series
 from ..pricing import current_item_price
 from ..schemas import InventoryCreate
 
@@ -93,6 +94,125 @@ def evaluate_inventory(rows):
             "fee_note": "Steam satışta yaklaşık %15 kesinti alır; 'net' değerler bunu düşer.",
         },
     }
+
+
+# --------------------------------------------------
+# ENVANTER DEĞERİ ZAMAN İÇİNDE
+# --------------------------------------------------
+
+HISTORY_MAX_DAYS = 730
+
+
+def _held_from(row) -> date | None:
+    """Skinin envantere girdiği gün: alış tarihi, yoksa kayıt tarihi."""
+    for key in ("buy_date", "created_at"):
+        value = row.get(key)
+        if value:
+            parsed = analysis._to_date(value)
+            if parsed:
+                return parsed
+    return None
+
+
+def inventory_value_history(rows, days: int = 90, today: date | None = None) -> dict:
+    """Envanterin günlük değeri, maliyeti ve kâr/zararı.
+
+    Her gün, o gün elde olan kayıtlar (alış tarihi <= gün) o günün
+    fiyatıyla değerlenir. Fiyat olmayan günlerde bir önceki fiyat
+    kullanılır; skinin ilk fiyatından önceki günler değere katılmaz.
+    """
+
+    days = max(7, min(int(days), HISTORY_MAX_DAYS))
+    today = today or datetime.now(timezone.utc).date()
+    window_start = today - timedelta(days=days - 1)
+
+    prices = {}
+    for item_id in {int(row["item_id"]) for row in rows}:
+        try:
+            _, series = load_item_series(item_id)
+        except HTTPException:
+            continue
+        prices[item_id] = dict(analysis.regularize(series))
+
+    holdings = []
+    for row in rows:
+        item_id = int(row["item_id"])
+        if item_id not in prices or not prices[item_id]:
+            continue
+        holdings.append({
+            "item_id": item_id,
+            "qty": int(row["quantity"]),
+            "cost": float(row["buy_price"]) * int(row["quantity"]),
+            "from": _held_from(row),
+            "first": min(prices[item_id]),
+            "last": max(prices[item_id]),
+        })
+
+    if not holdings:
+        return {"days": days, "points": [], "summary": None}
+
+    # Grafik en erken alıştan başlar (pencere içinde kalarak).
+    starts = [h["from"] for h in holdings if h["from"]]
+    start = max(window_start, min(starts)) if starts and len(starts) == len(holdings) else window_start
+    start = min(start, today)
+
+    points = []
+    current = start
+    while current <= today:
+        value = cost = 0.0
+        held = 0
+        for h in holdings:
+            if h["from"] and h["from"] > current:
+                continue
+            if current < h["first"]:
+                continue
+            day = min(current, h["last"])
+            price = prices[h["item_id"]].get(day)
+            if price is None:
+                continue
+            value += price * h["qty"]
+            cost += h["cost"]
+            held += h["qty"]
+        points.append({
+            "date": current.isoformat(),
+            "value": round(value, 2),
+            "cost": round(cost, 2),
+            "pnl": round(value - cost, 2),
+            "units": held,
+        })
+        current += timedelta(days=1)
+
+    valued = [p for p in points if p["units"]]
+    summary = None
+    if valued:
+        first, last = valued[0], valued[-1]
+        peak = max(valued, key=lambda p: p["value"])
+        low = min(valued, key=lambda p: p["value"])
+        change = last["value"] - first["value"]
+        summary = {
+            "start_date": first["date"],
+            "start_value": first["value"],
+            "end_value": last["value"],
+            "change": round(change, 2),
+            "change_percent": round(change / first["value"] * 100, 2) if first["value"] else None,
+            # Yeni alışlar değeri artırır; kâr/zarar değişimi bunu hariç tutar.
+            "start_pnl": first["pnl"],
+            "end_pnl": last["pnl"],
+            "pnl_change": round(last["pnl"] - first["pnl"], 2),
+            "peak_value": peak["value"],
+            "peak_date": peak["date"],
+            "low_value": low["value"],
+            "low_date": low["date"],
+        }
+
+    return {"days": days, "points": points, "summary": summary}
+
+
+@router.get("/inventory/history")
+def get_inventory_history(days: int = 90):
+    with get_connection() as conn:
+        rows = conn.execute("SELECT * FROM inventory").fetchall()
+    return inventory_value_history([dict(row) for row in rows], days)
 
 
 @router.post("/inventory")

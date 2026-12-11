@@ -114,3 +114,49 @@ def test_backtest_report_endpoint(client):
     assert data["horizon"] == 7
     assert "summary" in data and "items" in data
     assert client.get("/backtest/report?horizon=99").status_code == 400
+
+
+def test_inventory_history_values_holdings_from_buy_date(client):
+    from datetime import date as _date
+    from server.routes.inventory import inventory_value_history
+
+    created = client.post(
+        "/items", json={"name": "History Value Skin", "price": 10.0, "change": "+0%"}
+    )
+    item_id = created.json()["id"]
+    try:
+        today = _date.today()
+        for day in range(20):
+            client.post(
+                f"/items/{item_id}/history",
+                json={
+                    "recorded_at": (datetime.now(timezone.utc) - timedelta(days=19 - day)).isoformat(),
+                    "price": 10 + day,
+                },
+            )
+        buy_day = (today - timedelta(days=5)).isoformat()
+        rows = [{"item_id": item_id, "quantity": 2, "buy_price": 12.0, "buy_date": buy_day}]
+
+        result = inventory_value_history(rows, days=30, today=today)
+        points = result["points"]
+
+        # Grafik alış gününden başlar; her gün 2 adet x o günün fiyatı.
+        assert points[0]["date"] == buy_day
+        assert points[0]["cost"] == 24.0
+        assert points[-1]["value"] == 2 * 29
+        assert result["summary"]["pnl_change"] == round(points[-1]["pnl"] - points[0]["pnl"], 2)
+
+        # Herkese açık uç nokta aynı hesabı tarayıcı kayıtlarıyla yapar.
+        response = client.post(
+            "/public/inventory/history?days=30",
+            json={"entries": [{"id": "x", **rows[0]}]},
+        )
+        assert response.status_code == 200
+        assert response.json()["points"][-1]["value"] == 2 * 29
+    finally:
+        client.delete(f"/items/{item_id}")
+
+
+def test_inventory_history_empty_inventory(client):
+    data = client.post("/public/inventory/history", json={"entries": []}).json()
+    assert data["points"] == [] and data["summary"] is None

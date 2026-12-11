@@ -1,6 +1,7 @@
 /* =========================================================
    CS2 MARKET ANALYTICS - RAPORLAR
    - Geri test raporu (Tahmin sekmesi): /backtest/report
+   - Envanter değeri grafiği (Envanter sekmesi): /inventory/history
    script.js, config.js ve i18n.js'den SONRA yüklenir.
 ========================================================= */
 
@@ -184,5 +185,157 @@
         if ($("tab-forecast")?.classList.contains("active") || location.hash === "#forecast") lazy();
     }
 
-    document.addEventListener("DOMContentLoaded", setupReport);
+    /* =====================================================
+       ENVANTER DEĞERİ GRAFİĞİ
+    ===================================================== */
+
+    const inv = { days: 90, chart: null, data: null, timer: null, seq: 0 };
+    const money = v => (typeof window.formatPrice === "function" ? window.formatPrice(v) : `$${Number(v).toFixed(2)}`);
+    const signedMoney = v => (v > 0 ? "+" : v < 0 ? "−" : "") + money(Math.abs(v));
+    const shortDate = iso => {
+        const d = new Date(iso + "T00:00:00");
+        return d.toLocaleDateString(document.documentElement.lang === "en" ? "en-US" : "tr-TR", { day: "numeric", month: "short" });
+    };
+
+    function cssVar(name, fallback) {
+        const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+        return v || fallback;
+    }
+
+    async function loadInventoryHistory() {
+        if (!$("invHistoryCard")) return;
+        const seq = ++inv.seq;
+        try {
+            const data = await apiRequest(`/inventory/history?days=${inv.days}`);
+            if (seq !== inv.seq) return;            // eski istek, yenisi geldi
+            inv.data = data;
+            renderInventoryHistory();
+        } catch (error) {
+            if (seq !== inv.seq) return;
+            console.error("Inventory history error:", error);
+            inv.data = null;
+            renderInventoryHistory(T("Grafik yüklenemedi"));
+        }
+    }
+
+    function scheduleInventoryHistory() {
+        clearTimeout(inv.timer);
+        inv.timer = setTimeout(loadInventoryHistory, 150);
+    }
+
+    function setStat(id, text, cls) {
+        const node = $(id);
+        if (!node) return;
+        node.textContent = text;
+        if (cls !== undefined) node.className = cls;
+    }
+
+    function renderInventoryHistory(errorText) {
+        const data = inv.data;
+        const points = (data?.points || []).filter(p => p.units > 0);
+        const empty = $("invHistoryEmpty");
+        const canvas = $("invHistoryChart");
+        const s = data?.summary;
+
+        if (!points.length || !s) {
+            if (inv.chart) { inv.chart.destroy(); inv.chart = null; }
+            if (empty) { empty.hidden = false; empty.textContent = errorText || T("Grafik için envantere skin ekle."); }
+            ["invHistPnl", "invHistPeak", "invHistLow"].forEach(id => setStat(id, "--", ""));
+            ["invHistPnlSub", "invHistPeakDate", "invHistLowDate"].forEach(id => setStat(id, " "));
+            return;
+        }
+        if (empty) empty.hidden = true;
+
+        const pnlCls = s.pnl_change > 0 ? "rp-up" : s.pnl_change < 0 ? "rp-down" : "";
+        setStat("invHistPnl", signedMoney(s.pnl_change), pnlCls);
+        setStat("invHistPnlSub", T("{x} tarihinden beri", { x: shortDate(s.start_date) }));
+        setStat("invHistPeak", money(s.peak_value));
+        setStat("invHistPeakDate", shortDate(s.peak_date));
+        setStat("invHistLow", money(s.low_value));
+        setStat("invHistLowDate", shortDate(s.low_date));
+
+        if (typeof Chart === "undefined" || !canvas) return;
+
+        const yellow = cssVar("--t-yellow", "#f5c518");
+        const muted = cssVar("--t-muted", "#8a94a3");
+        const grid = cssVar("--t-border", "#232a33");
+        const labels = points.map(p => shortDate(p.date));
+        const datasets = [
+            {
+                label: T("Değer"),
+                data: points.map(p => p.value),
+                borderColor: yellow,
+                backgroundColor: yellow + "22",
+                fill: true,
+                borderWidth: 2,
+                pointRadius: 0,
+                tension: 0.25,
+            },
+            {
+                label: T("Maliyet"),
+                data: points.map(p => p.cost),
+                borderColor: muted,
+                borderDash: [5, 4],
+                borderWidth: 1.5,
+                pointRadius: 0,
+                stepped: true,
+                fill: false,
+            },
+        ];
+
+        if (inv.chart) {
+            inv.chart.data.labels = labels;
+            inv.chart.data.datasets.forEach((ds, i) => { ds.data = datasets[i].data; ds.label = datasets[i].label; });
+            inv.chart.update("none");
+            return;
+        }
+
+        inv.chart = new Chart(canvas, {
+            type: "line",
+            data: { labels, datasets },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                interaction: { mode: "index", intersect: false },
+                plugins: {
+                    legend: { labels: { color: muted, boxWidth: 14 } },
+                    tooltip: {
+                        callbacks: {
+                            label: ctx => `${ctx.dataset.label}: ${money(ctx.parsed.y)}`,
+                            afterBody: items => {
+                                const p = points[items[0]?.dataIndex];
+                                return p ? `${T("Kâr / Zarar")}: ${signedMoney(p.pnl)}` : "";
+                            },
+                        },
+                    },
+                },
+                scales: {
+                    x: { ticks: { color: muted, maxTicksLimit: 8, autoSkip: true }, grid: { display: false } },
+                    y: { ticks: { color: muted, callback: v => money(v) }, grid: { color: grid } },
+                },
+            },
+        });
+    }
+
+    function setupInventoryHistory() {
+        const card = $("invHistoryCard");
+        if (!card) return;
+        card.querySelectorAll(".rp-range [data-days]").forEach(btn => btn.addEventListener("click", () => {
+            card.querySelectorAll(".rp-range [data-days]").forEach(b => b.classList.toggle("active", b === btn));
+            inv.days = Number(btn.dataset.days) || 90;
+            loadInventoryHistory();
+        }));
+        // Envanter her yüklendiğinde (ekleme, silme, düzenleme) grafik de yenilenir.
+        document.addEventListener("cs2:inventory", scheduleInventoryHistory);
+        // Para birimi değişince eksen ve kutular yeniden yazılsın.
+        document.addEventListener("cs2:currency", () => {
+            if (inv.chart) { inv.chart.destroy(); inv.chart = null; }
+            renderInventoryHistory();
+        });
+    }
+
+    document.addEventListener("DOMContentLoaded", () => {
+        setupReport();
+        setupInventoryHistory();
+    });
 })();

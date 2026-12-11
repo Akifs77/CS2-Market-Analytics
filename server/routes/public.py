@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field
 
 from ..db import get_connection
 from ..pricing import current_item_price
-from .inventory import evaluate_inventory
+from .inventory import evaluate_inventory, inventory_value_history
 
 router = APIRouter()
 
@@ -109,3 +109,11 @@ def evaluate_inventory_batch(batch: InventoryBatch):
         })
     rows.sort(key=lambda r: (r.get("created_at") or ""), reverse=True)
     return evaluate_inventory(rows)
+
+
+@router.post("/public/inventory/history")
+def inventory_history_batch(batch: InventoryBatch, days: int = 90):
+    """Tarayıcıdaki envanterin zaman içindeki değeri (hiçbir şey saklanmaz)."""
+    items = _items({e.item_id for e in batch.entries})
+    rows = [e.model_dump() for e in batch.entries if e.item_id in items]
+    return inventory_value_history(rows, days)

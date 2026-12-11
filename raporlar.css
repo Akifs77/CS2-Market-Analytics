@@ -99,3 +99,56 @@
     .rp-model { grid-template-columns: 1fr 1fr; }
     .rp-model .rp-bar { grid-column: 1 / -1; order: 3; }
 }
+
+/* =========================================================
+   ENVANTER DEĞERİ GRAFİĞİ (Envanter sekmesi)
+========================================================= */
+
+.rp-inv-chart {
+    background: var(--t-panel-2);
+    border: 1px solid var(--t-border);
+    border-radius: var(--t-radius);
+    padding: 14px 16px;
+    margin: 0 0 18px;
+}
+.rp-inv-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 10px; }
+.rp-inv-head h3 { margin: 2px 0 0; font-size: 16px; }
+
+.rp-range { display: inline-flex; gap: 4px; padding: 3px; border: 1px solid var(--t-border); border-radius: 10px; background: var(--t-panel); }
+.rp-range button {
+    background: transparent;
+    border: 0;
+    color: var(--t-muted);
+    padding: 6px 10px;
+    border-radius: 7px;
+    font-weight: 700;
+    font-size: 12px;
+    cursor: pointer;
+    box-shadow: none;
+    min-width: 0;
+}
+.rp-range button:hover { color: var(--t-text); }
+.rp-range button.active { background: var(--t-yellow); color: #111; }
+
+.rp-inv-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 12px 0; }
+.rp-inv-stats > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.rp-inv-stats span { font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--t-muted); }
+.rp-inv-stats strong { font-size: 18px; }
+.rp-inv-stats small { font-size: 12px; color: var(--t-muted); }
+
+.rp-inv-canvas { position: relative; height: 260px; }
+.rp-inv-empty[hidden] { display: none !important; }
+.rp-inv-empty {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--t-muted);
+    margin: 0;
+}
+
+@media (max-width: 700px) {
+    .rp-inv-stats { grid-template-columns: 1fr 1fr; }
+    .rp-inv-canvas { height: 220px; }
+}

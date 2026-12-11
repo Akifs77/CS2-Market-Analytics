@@ -211,6 +211,8 @@
             INV.summary = data.summary || {};
             INV.loaded = true;
             renderInventory();
+            // Envanter değer grafiği (raporlar.js) yeniden çizilsin.
+            document.dispatchEvent(new CustomEvent("cs2:inventory", { detail: { positions: INV.entries.length } }));
         } catch (error) {
             document.getElementById("invBody").innerHTML =
                 `<tr><td colspan="8" class="x-muted">Envanter yüklenemedi: ${esc(error.message)}. ` +

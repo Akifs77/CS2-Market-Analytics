@@ -272,6 +272,16 @@
         return reply({ success: true, message: "Envanter kaydı silindi." });
     }
 
+    async function inventoryHistory(url) {
+        const entries = load(KEYS.inventory);
+        const days = Math.max(7, Math.min(730, Number(url.searchParams.get("days")) || 90));
+        try {
+            return reply(await serverPost(`/public/inventory/history?days=${days}`, { entries }));
+        } catch {
+            return fail("Sunucuya ulaşılamadı, biraz sonra tekrar dene.", 503);
+        }
+    }
+
     // ---------- yönlendirme ----------
 
     function route(method, url, init) {
@@ -286,6 +296,7 @@
             if (method === "GET") return notificationList(url);
             if (method === "DELETE") return notificationClear();
         }
+        if (path === "/inventory/history" && method === "GET") return inventoryHistory(url);
         if (path === "/inventory") {
             if (method === "GET") return inventoryList();
             if (method === "POST") return inventorySave(init, null);

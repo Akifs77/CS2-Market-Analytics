@@ -1121,6 +1121,24 @@ window.I18N_PAIRS = [
     ["Bu skin için uzun geçmiş henüz yok. Site her gün kendi kaydını tutar; birkaç gün sonra burada grafik oluşur.", "No long history for this skin yet. The site records a price every day; a chart appears here after a few days."],
     ["Yalnızca güncel fiyatlar gösteriliyor.", "Only current prices are shown."],
 
+    /* ---------- Raporlar: envanter değeri grafiği ---------- */
+    ["ZAMAN İÇİNDE", "OVER TIME"],
+    ["Envanter değeri", "Inventory value"],
+    ["Dönem", "Period"],
+    ["Dönem kâr/zarar değişimi", "Profit/loss change in period"],
+    ["En yüksek değer", "Highest value"],
+    ["En düşük değer", "Lowest value"],
+    ["Envanter değeri grafiği", "Inventory value chart"],
+    ["Grafik için envantere skin ekle.", "Add skins to your inventory to see the chart."],
+    ["Her gün, o gün elinde olan skinler o günün fiyatıyla değerlenir (alış tarihi girilmediyse kayıt tarihi). Kesikli çizgi toplam maliyettir; yeni alışlar maliyeti ve değeri birlikte artırır.", "Each day, the skins you held that day are valued at that day's price (the date you added them if no buy date was entered). The dashed line is your total cost; new purchases raise both cost and value."],
+    ["Grafik yüklenemedi", "Could not load the chart"],
+    ["{x} tarihinden beri", "Since {x}"],
+    ["Değer", "Value"],
+    ["Maliyet", "Cost"],
+    ["90G", "90D"],
+    ["180G", "180D"],
+    ["1Y", "1Y"],
+
     /* ---------- Raporlar: geri test raporu ---------- */
     ["GERİ TEST RAPORU", "BACKTEST REPORT"],
     ["Modeller ne kadar isabetli?", "How accurate are the models?"],
