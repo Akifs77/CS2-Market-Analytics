@@ -1,0 +1,70 @@
+/* =========================================================
+   SKINPULSE - SKİN SEÇİCİ + FİYAT GEÇMİŞİ GRAFİK BOYUTU
+   Fiyat Geçmişi ve Karşılaştır sekmelerindeki aramalı seçiciler
+   (skin-picker.js). Açılır liste market-all.css'teki .ma-dd-*
+   stillerini kullanır. Kaldırmak için <link>'i silin.
+========================================================= */
+
+.skin-picker {
+    position: relative;
+    width: 100%;
+}
+
+.skin-picker .sp-input {
+    width: 100%;
+    box-sizing: border-box;
+    padding-right: 34px;
+}
+
+.skin-picker .sp-clear {
+    position: absolute;
+    right: 4px;
+    top: 50%;
+    transform: translateY(-50%);
+    min-height: 0 !important;
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+    color: var(--t-muted, #8a94a3) !important;
+    padding: 6px 8px !important;
+    font-size: 13px;
+    cursor: pointer;
+}
+.skin-picker .sp-clear:hover { color: var(--t-text, #fff) !important; }
+
+.skin-picker .sp-dropdown {
+    min-width: min(460px, 92vw);
+    max-height: min(60vh, 460px);
+}
+
+.skin-picker .ma-dd-img { width: 52px; height: 38px; }
+
+/* Fiyat geçmişi seçicisi biraz daha geniş olsun */
+.price-history-controls .history-select-group:first-child { flex: 2; min-width: 220px; }
+.comparison-controls .comparison-select:not(:has(#compareDays)) { flex: 2; min-width: 220px; }
+
+/* ---------- Fiyat Geçmişi grafiği: sabit, makul yükseklik ---------- */
+
+.ph-chart-box {
+    position: relative;
+    width: 100%;
+    height: 300px;
+}
+
+.ph-chart-box canvas {
+    width: 100% !important;
+    height: 100% !important;
+}
+
+.price-history-chart-container { padding: 14px 16px; }
+
+/* Karşılaştırma grafiği de sıkışık olmasın */
+.comparison-chart-container { height: 340px; }
+.comparison-chart-container canvas { height: 270px !important; }
+
+@media (max-width: 650px) {
+    .comparison-chart-container { height: 270px; }
+    .comparison-chart-container canvas { height: 205px !important; }
+    .ph-chart-box { height: 230px; }
+    .skin-picker .sp-dropdown { left: 0; right: auto; }
+}

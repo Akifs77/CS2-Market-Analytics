@@ -79,3 +79,42 @@ def test_movers_price_range(monkeypatch):
     names = {r["market_hash_name"] for r in ranged["gainers"] + ranged["losers"] + ranged["most_traded"]}
     assert names == {"Orta"}
     assert ranged["total"] == 3          # genel sayılar değişmez
+
+
+def test_history_and_compare_for_any_skin(client):
+    # Takip edilmeyen bir skin: Steam çerezi yok -> Skinport dönem ortalamalarıyla grafik.
+    from server.db import get_connection
+    names = ["AK-47 | Slate (Field-Tested)", "AWP | Atheris (Field-Tested)"]
+    with get_connection() as conn:
+        for i, name in enumerate(names):
+            base, wear, variant = m.parse_market_name(name)
+            conn.execute("""
+                INSERT OR REPLACE INTO market_items (market_hash_name, base_name, wear, variant,
+                    min_price, quantity, h24_avg, h24_med, h24_vol, d7_avg, d7_med, d7_vol,
+                    d30_avg, d30_med, d30_min, d30_max, d30_vol, d90_avg, d90_med, d90_vol, updated_at)
+                VALUES (?, ?, ?, ?, ?, 10, ?, ?, 5, ?, ?, 40, ?, ?, ?, ?, 150, ?, ?, 400, '2026-01-01')
+            """, (name, base, wear, variant, 3.0 + i, 3.2 + i, 3.2 + i, 3.1 + i, 3.1 + i,
+                  3.0 + i, 3.0 + i, 2.5 + i, 3.4 + i, 2.6 + i, 2.6 + i))
+        m._meta_set(conn, "market_fetched_at", "test-history")
+    try:
+        data = client.get("/market/history", params={"ref": names[0], "days": 90}).json()
+        assert data["source"] == "skinport_avg"
+        assert data["data_points"] >= 3
+        assert data["first_price"] < data["last_price"]
+        assert len(data["daily_prices"]) == data["data_points"]
+
+        short = client.get("/market/history", params={"ref": names[0], "days": 7}).json()
+        assert short["data_points"] == 2
+
+        cmp = client.get("/market/compare", params={"ref": names, "days": 90}).json()
+        assert [i["name"] for i in cmp["items"]] == names
+        assert cmp["best_performer"] in names
+        assert cmp["items"][0]["daily_prices"][0]["change_percent"] == 0
+
+        assert client.get("/market/history", params={"ref": "Yok | Yok (Field-Tested)"}).status_code == 404
+        assert client.get("/market/compare", params={"ref": [names[0], names[0]]}).status_code == 400
+    finally:
+        with get_connection() as conn:
+            conn.execute("DELETE FROM market_items")
+            m._meta_set(conn, "market_fetched_at", "test-history-done")
+        m._load_index(True)

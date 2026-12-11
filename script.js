@@ -1441,7 +1441,8 @@ function populateComparisonSelects() {
     const select1 = $("compareItem1");
     const select2 = $("compareItem2");
 
-    if (!select1 || !select2) return;
+    // Artık aramalı seçici var (skin-picker.js); eski <select> yoksa doldurmaya gerek yok.
+    if (!select1 || !select2 || select1.tagName !== "SELECT") return;
 
     const previous1 = select1.value;
     const previous2 = select2.value;
@@ -1492,8 +1493,9 @@ async function compareItems() {
             "info"
         );
 
+        // Takip edilen ("id:5") ya da tüm skinlerden herhangi biri (market_hash_name).
         const data = await apiRequest(
-            `/analytics/compare?item_ids=${encodeURIComponent(first)},${encodeURIComponent(second)}&days=${days}`
+            `/market/compare?ref=${encodeURIComponent(first)}&ref=${encodeURIComponent(second)}&days=${days}`
         );
 
         displayComparisonCards(data);
@@ -1853,7 +1855,8 @@ function displayVolatility(data) {
 function populateHistorySelect() {
     const select = $("historyItemSelect");
 
-    if (!select) return;
+    // Artık aramalı seçici var (skin-picker.js).
+    if (!select || select.tagName !== "SELECT") return;
 
     const previous = select.value;
 
@@ -1889,11 +1892,18 @@ async function loadPriceHistory() {
             "info"
         );
 
+        // Takip edilen ("id:5") ya da tüm skinlerden herhangi biri (market_hash_name).
         const data = await apiRequest(
-            `/items/${encodeURIComponent(itemId)}/analytics?days=${days}`
+            `/market/history?ref=${encodeURIComponent(itemId)}&days=${days}`
         );
 
         displayPriceHistory(data);
+        setText("priceHistorySource", {
+            tracked: "STEAM MARKET · USD",
+            steam: "STEAM MARKET · USD",
+            snapshots: "SKINPORT · USD",
+            skinport_avg: "SKINPORT ORT. · USD"
+        }[data.source] || "USD");
 
         setMessage(
             "priceHistoryMessage",

@@ -1127,6 +1127,20 @@ window.I18N_PAIRS = [
     ["Skinport istek limiti doldu, birkaç dakika sonra tekrar denenecek.", "Skinport rate limit reached, will retry in a few minutes."],
     ["En düşük fiyat", "Minimum price"],
     ["En yüksek fiyat", "Maximum price"],
+
+    /* ---------- Fiyat Geçmişi / Karşılaştır: tüm skinlerden aramalı seçici ---------- */
+    ["Herhangi bir CS2 skininin geçmiş fiyat hareketlerini incele.", "Analyze historical price movements of any CS2 skin."],
+    ["Herhangi iki CS2 skinini karşılaştır: performans, fiyat hareketleri ve oynaklık.", "Compare any two CS2 skins: performance, price movements and volatility."],
+    ["Skin ara: ak redline ft, kelebek fade...", "Search skins: ak redline ft, butterfly fade..."],
+    ["Takip edilenler", "Tracked"],
+    ["Tüm skin listesi şu an yüklenemedi; takip edilenlerden seçebilirsin.", "The full skin list couldn't be loaded right now; you can pick from tracked skins."],
+    ["Sonuç yok. Farklı yazmayı dene (ör. ak redline ft).", "No results. Try different words (e.g. ak redline ft)."],
+    ["Tüm skinler için yazmaya başla (ör. awp asiimov, kelebek fade, st ak redline ft).", "Start typing to search all skins (e.g. awp asiimov, butterfly fade, st ak redline ft)."],
+    ["Steam piyasa geçmişi (günlük).", "Steam market history (daily)."],
+    ["Sitenin her gün kaydettiği Skinport fiyatları.", "Skinport prices recorded daily by the site."],
+    ["Steam geçmişi yok; Skinport dönem ortalamaları gösteriliyor (yaklaşık: 90/30/7 gün ve 24 saat).", "No Steam history; showing Skinport period averages (approximate: 90/30/7 days and 24 hours)."],
+    ["SKINPORT ORT. · USD", "SKINPORT AVG. · USD"],
+    ["İki farklı skin seç.", "Select two different skins."],
 ];
 
 /* Çevrilmeyen, olduğu gibi kalan adlar (yalnızca eksik çeviri taraması için). */

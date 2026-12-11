@@ -1254,6 +1254,101 @@ def skin_detail(market_hash_name: str, with_history: bool = False, refresh: bool
     return result
 
 
+def _skinport_bucket_rows(market_hash_name: str, today: date | None = None):
+    """Steam geçmişi yokken Skinport dönem ortalamalarından yaklaşık günlük noktalar üretir.
+    [30-90 gün önce] [7-30 gün önce] [1-7 gün önce] [son 24 saat] ortalamaları,
+    dönemlerin orta gününe yerleştirilir."""
+
+    today = today or datetime.now(timezone.utc).date()
+    with get_connection() as conn:
+        raw = conn.execute(
+            "SELECT * FROM market_items WHERE market_hash_name = ?", (market_hash_name,)
+        ).fetchone()
+    if raw is None:
+        return []
+    r = dict(raw)
+    h24_vol = r.get("h24_vol") or 0
+    b0 = r.get("h24_avg") if h24_vol else None
+    b1, _ = _bucket(r.get("d7_avg"), r.get("d7_vol"), r.get("h24_avg"), h24_vol)
+    b2, _ = _bucket(r.get("d30_avg"), r.get("d30_vol"), r.get("d7_avg"), r.get("d7_vol"))
+    b3, _ = _bucket(r.get("d90_avg"), r.get("d90_vol"), r.get("d30_avg"), r.get("d30_vol"))
+    rows = []
+    for back, value in ((60, b3), (18, b2), (4, b1), (0, b0)):
+        if value:
+            rows.append(((today - timedelta(days=back)).isoformat(), round(value, 2), None))
+    if not rows or rows[-1][0] != today.isoformat():
+        current = (_state["by_name"] or {}).get(market_hash_name, {}).get("price")
+        if current:
+            rows.append((today.isoformat(), current, None))
+    return rows
+
+
+def skin_period_history(market_hash_name: str, days: int = 30):
+    """Herhangi bir skin için Fiyat Geçmişi / Karşılaştır verisi.
+    Sıra: Steam geçmişi (çerez varsa) > sitenin günlük Skinport kayıtları > Skinport dönem ortalamaları.
+    Dönüş /items/{id}/analytics ile aynı biçimdedir."""
+
+    _load_index()
+    row = (_state["by_name"] or {}).get(market_hash_name)
+    base, _wear, _variant = parse_market_name(market_hash_name)
+    info = (_state.get("catalog") or {}).get(base, {})
+    if row is None and not info:
+        return None
+
+    cutoff = datetime.now(timezone.utc).date() - timedelta(days=days - 1)
+
+    def in_window(rows):
+        return sum(1 for d, _p, _v in rows if str(d)[:10] >= cutoff.isoformat())
+
+    steam_rows, steam_status = _steam_history_series(market_hash_name)
+    with get_connection() as conn:
+        snaps = [
+            (s["date"], s["price"], s["volume"])
+            for s in conn.execute(
+                "SELECT date, price, volume FROM market_snap_daily WHERE market_hash_name = ? ORDER BY date",
+                (market_hash_name,),
+            )
+        ]
+
+    if in_window(steam_rows) >= 2:
+        daily_rows, source = steam_rows, "steam"
+    elif in_window(snaps) >= 5:
+        daily_rows, source = snaps, "snapshots"
+    else:
+        daily_rows, source = _skinport_bucket_rows(market_hash_name), "skinport_avg"
+        # Sitenin kendi günlük kayıtları varsa (son günler) ortalamalara eklenir.
+        merged = {d: (d, p, v) for d, p, v in daily_rows}
+        for d, p, v in snaps:
+            merged[str(d)[:10]] = (str(d)[:10], p, v)
+        daily_rows = [merged[k] for k in sorted(merged)]
+
+    series = analysis.build_series(daily_rows, [])
+    if not series:
+        result = analysis.compute_metrics([], days)
+    else:
+        result = analysis.compute_metrics(series, days)
+
+    notes = {
+        "steam": "Steam piyasa geçmişi (günlük).",
+        "snapshots": "Sitenin her gün kaydettiği Skinport fiyatları.",
+        "skinport_avg": "Steam geçmişi yok; Skinport dönem ortalamaları gösteriliyor (yaklaşık: 90/30/7 gün ve 24 saat).",
+    }
+    result["data_quality"]["notes"] = [notes[source]]
+    if result.get("data_points"):
+        result["message"] = notes[source]
+    for point in result.get("daily_prices") or []:
+        point["source"] = source
+    return {
+        "market_hash_name": market_hash_name,
+        "item_name": market_hash_name,
+        "image": (row or {}).get("image") or info.get("image"),
+        "tracked_id": (row or {}).get("tracked_id"),
+        "source": source,
+        "steam_status": steam_status,
+        **_jsonable(result),
+    }
+
+
 def _jsonable(value):
     if isinstance(value, dict):
         return {k: _jsonable(v) for k, v in value.items() if not str(k).startswith("_")}

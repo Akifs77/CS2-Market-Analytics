@@ -27,6 +27,7 @@
     <link rel="stylesheet" href="market-all.css">
     <link rel="stylesheet" href="kolaylik.css">
     <link rel="stylesheet" href="yayin.css">
+    <link rel="stylesheet" href="skin-picker.css">
     <script src="i18n-dict.js"></script>
     <script src="i18n.js"></script>
     <script>
@@ -586,23 +587,25 @@
                 </div>
 
                 <p class="section-description">
-                    Compare asset performance, price movements and volatility.
+                    Compare any two CS2 skins: performance, price movements and volatility.
                 </p>
 
                 <div class="comparison-controls">
 
                     <div class="comparison-select">
-                        <label for="compareItem1">FIRST ASSET</label>
-                        <select id="compareItem1">
-                            <option value="">Select first skin</option>
-                        </select>
+                        <label for="compareItem1Search">FIRST ASSET</label>
+                        <div class="skin-picker" data-picker="compare1">
+                            <input type="text" id="compareItem1Search" class="sp-input">
+                            <input type="hidden" id="compareItem1">
+                        </div>
                     </div>
 
                     <div class="comparison-select">
-                        <label for="compareItem2">SECOND ASSET</label>
-                        <select id="compareItem2">
-                            <option value="">Select second skin</option>
-                        </select>
+                        <label for="compareItem2Search">SECOND ASSET</label>
+                        <div class="skin-picker" data-picker="compare2">
+                            <input type="text" id="compareItem2Search" class="sp-input">
+                            <input type="hidden" id="compareItem2">
+                        </div>
                     </div>
 
                     <div class="comparison-select">
@@ -703,15 +706,16 @@
                 </div>
 
                 <p class="section-description">
-                    Analyze historical price movements of tracked CS2 assets.
+                    Analyze historical price movements of any CS2 skin.
                 </p>
 
                 <div class="price-history-controls">
                     <div class="history-select-group">
-                        <label for="historyItemSelect">SELECT ASSET</label>
-                        <select id="historyItemSelect">
-                            <option value="">Select a skin</option>
-                        </select>
+                        <label for="historyItemSearch">SELECT ASSET</label>
+                        <div class="skin-picker" data-picker="history">
+                            <input type="text" id="historyItemSearch" class="sp-input">
+                            <input type="hidden" id="historyItemSelect">
+                        </div>
                     </div>
 
                     <div class="history-select-group">
@@ -760,9 +764,11 @@
                 <div class="price-history-chart-container">
                     <div class="price-history-chart-heading">
                         <h3>Historical Price Movement</h3>
-                        <span>STEAM MARKET · USD</span>
+                        <span id="priceHistorySource">STEAM MARKET · USD</span>
                     </div>
-                    <canvas id="priceHistoryChart"></canvas>
+                    <div class="ph-chart-box">
+                        <canvas id="priceHistoryChart"></canvas>
+                    </div>
                 </div>
 
             </section>
@@ -1301,6 +1307,7 @@
     <script src="market-all.js"></script>
     <script src="kolaylik.js"></script>
     <script src="yayin.js"></script>
+    <script src="skin-picker.js"></script>
 
 </body>
 </html>

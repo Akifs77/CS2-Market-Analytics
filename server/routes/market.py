@@ -6,6 +6,9 @@ from fastapi import APIRouter, HTTPException, Query
 from fastapi.concurrency import run_in_threadpool
 
 from .. import market_all
+from ..db import load_item_series
+
+import analysis
 
 router = APIRouter()
 
@@ -101,3 +104,71 @@ def market_skin(
     if detail is None:
         raise HTTPException(status_code=404, detail="Skin bulunamadı.")
     return detail
+
+
+def _ref_history(ref: str, days: int) -> dict:
+    """ref = "id:<takip edilen skin id>" ya da Skinport market_hash_name."""
+    if ref.startswith("id:"):
+        try:
+            item_id = int(ref[3:])
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Geçersiz skin.")
+        item, series = load_item_series(item_id)
+        return {"item_id": item_id, "item_name": item["name"], "ref": ref,
+                "source": "tracked", **analysis.compute_metrics(series, days)}
+    _ensure()
+    data = market_all.skin_period_history(ref, days)
+    if data is None:
+        raise HTTPException(status_code=404, detail="Skin bulunamadı.")
+    return {"ref": ref, **data}
+
+
+@router.get("/market/history")
+def market_history(
+    ref: str = Query(..., min_length=3, max_length=200),
+    days: int = Query(30, ge=1, le=3650),
+):
+    """Fiyat Geçmişi: takip edilen ya da tüm skinlerden herhangi biri."""
+    return _ref_history(ref, days)
+
+
+@router.get("/market/compare")
+def market_compare(
+    ref: list[str] = Query(..., min_length=2, max_length=4),
+    days: int = Query(30, ge=1, le=3650),
+):
+    """Karşılaştır: 2-4 skin, ilk fiyata göre % değişim (her skin tüm skinlerden seçilebilir)."""
+    refs = list(dict.fromkeys(r.strip() for r in ref if r and r.strip()))
+    if len(refs) < 2:
+        raise HTTPException(status_code=400, detail="İki farklı skin seç.")
+
+    items = []
+    for one in refs:
+        data = _ref_history(one, days)
+        points = data.get("daily_prices") or []
+        first = data.get("first_price")
+        items.append({
+            "ref": one,
+            "item_id": data.get("item_id") or data.get("tracked_id"),
+            "name": data.get("item_name") or one,
+            "source": data.get("source"),
+            "data_points": data.get("data_points") or 0,
+            "first_price": first,
+            "last_price": data.get("last_price"),
+            "change_percent": data.get("change_percent"),
+            "volatility_percent": data.get("volatility_percent"),
+            "daily_prices": [
+                {"date": p["date"], "price": p["price"],
+                 "change_percent": round((p["price"] / first - 1) * 100, 2) if first else None}
+                for p in points
+            ],
+        })
+
+    comparable = [i for i in items if i["change_percent"] is not None]
+    best = max(comparable, key=lambda i: i["change_percent"]) if comparable else None
+    return {
+        "days": days,
+        "items": items,
+        "best_performer": best["name"] if best else None,
+        "comparison_type": "percentage_change_from_first_price",
+    }
