@@ -8,6 +8,7 @@ import math
 import steam_history
 
 from ..config import WEAR_CACHE_HOURS, WEAR_ORDER, WEAR_SHORT
+from .. import deploy
 from ..db import get_connection
 from ..pricing import _hours_since, get_steam_price, parse_price
 
@@ -205,6 +206,8 @@ def wear_compare(item_id: int, days: int = 365, refresh: bool = False):
         "message": (
             "Wear geçmişleri Steam'den alındı."
             if has_history else
+            "Yalnızca güncel fiyatlar gösteriliyor."
+            if deploy.PUBLIC_MODE else
             "Yalnızca güncel fiyatlar gösteriliyor. Geçmiş grafiği için .env "
             "dosyasında STEAM_LOGIN_SECURE gerekli."
         ),

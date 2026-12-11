@@ -508,7 +508,7 @@
             const list = $("klAlertList");
             if (!list) return;
             if (alerts === null) {
-                list.innerHTML = `<li class="kl-empty">${esc(T("Alarmlar yüklenemedi. Backend açık mı?"))}</li>`;
+                list.innerHTML = `<li class="kl-empty">${esc(T(IS_LOCAL_SITE ? "Alarmlar yüklenemedi. Backend açık mı?" : "Alarmlar yüklenemedi."))}</li>`;
                 return;
             }
             const active = (alerts || []).filter(a => Number(a.is_active) === 1);

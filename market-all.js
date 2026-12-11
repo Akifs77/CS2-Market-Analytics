@@ -92,7 +92,10 @@
     }
 
     function backendHint(error) {
-        if (error && error.status === 404) {
+        if (error && error.status === 403) {
+            return T("Bu işlem herkese açık sitede kapalı.");
+        }
+        if (error && error.status === 404 && IS_LOCAL_SITE) {
             return T("Yeni özellik için backend'i yeniden başlatın (python -m uvicorn main:app --reload).");
         }
         if (error && String(error.message || "").includes("brotli")) {
@@ -602,7 +605,9 @@
         el.textContent = text;
         el.title = status.steam_cookie
             ? T("Skin penceresindeki derin analiz Steam geçmişini kullanır.")
-            : T(".env içinde Steam çerezi yok: derin analiz kendi günlük kayıtlarımızla yapılır.");
+            : T(IS_LOCAL_SITE
+                ? ".env içinde Steam çerezi yok: derin analiz kendi günlük kayıtlarımızla yapılır."
+                : "Derin analiz sitenin kendi günlük kayıtlarıyla yapılır.");
         const note = $("maBrotliNote");
         if (note) note.hidden = !!status.brotli || status.count > 0;
     }
@@ -881,7 +886,9 @@
         const source = $("maDeepSource");
         if (!h || !h.points) {
             const reason = h && h.status === "no_cookie"
-                ? T("Uzun geçmiş için .env dosyasına Steam çerezi (STEAM_LOGIN_SECURE) ekleyin. Çerez yoksa site her gün kendi kaydını tutar; birkaç gün sonra burada grafik oluşur.")
+                ? T(IS_LOCAL_SITE
+                    ? "Uzun geçmiş için .env dosyasına Steam çerezi (STEAM_LOGIN_SECURE) ekleyin. Çerez yoksa site her gün kendi kaydını tutar; birkaç gün sonra burada grafik oluşur."
+                    : "Bu skin için uzun geçmiş henüz yok. Site her gün kendi kaydını tutar; birkaç gün sonra burada grafik oluşur.")
                 : h && String(h.status || "").startsWith("error")
                     ? T("Steam geçmişi alınamadı.") + " " + h.status.replace(/^error:\s*/, "")
                     : T("Bu skin için henüz fiyat geçmişi yok.");

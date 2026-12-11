@@ -1,0 +1,19 @@
+# Konteynere girmeyecekler (gizli bilgi, yerel veri, yedekler)
+.env
+.env.*
+*.db
+*.db-journal
+*.bak
+backend/
+_eski_backend/
+yedek*/
+tasarim/
+tests/
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.git/
+.vscode/
+.pytest_cache/
+docs/

@@ -1,0 +1,243 @@
+"""Yayın (deploy) ayarları: herkese açık mod, CORS, statik dosyalar, hız sınırı.
+
+Yerelde hiçbir ortam değişkeni gerekmez; her şey eskisi gibi çalışır.
+Sunucuda (Render vb.) şu değişkenler kullanılır:
+
+    CS2_PUBLIC_MODE=1        Herkese açık mod. Takip listesini değiştiren
+                             işlemler (skin ekle/sil/düzenle, geçmiş içe aktar)
+                             sadece yöneticiye açık olur. Alarm ve envanter
+                             her ziyaretçinin kendi tarayıcısında saklanır.
+    CS2_ADMIN_TOKEN=...      Yönetici anahtarı (X-Admin-Token başlığı).
+    CS2_CORS_ORIGINS=a,b     Ön yüz başka bir adresteyse (ör. Netlify) izinli
+                             adresler, virgülle ayrılmış.
+    CS2_SEED_DB=seed/seed.db.gz
+                             Veritabanı yoksa ilk açılışta buradan kurulur.
+    CS2_CHAT_LIMIT=20        Bir ziyaretçinin 10 dakikada sorabileceği soru.
+"""
+
+from __future__ import annotations
+
+import gzip
+import hmac
+import os
+import shutil
+import time
+from collections import defaultdict, deque
+from pathlib import Path
+
+from fastapi import FastAPI, Request
+from fastapi.responses import FileResponse, JSONResponse
+
+from . import config
+
+
+def _flag(name: str) -> bool:
+    return os.environ.get(name, "").strip().lower() in ("1", "true", "yes", "on")
+
+
+PUBLIC_MODE = _flag("CS2_PUBLIC_MODE")
+ADMIN_TOKEN = os.environ.get("CS2_ADMIN_TOKEN", "").strip()
+CHAT_LIMIT = int(os.environ.get("CS2_CHAT_LIMIT", "20") or 20)
+CHAT_WINDOW_SECONDS = 10 * 60
+
+DEFAULT_ORIGINS = [
+    "http://127.0.0.1:5500",
+    "http://localhost:5500",
+    "http://127.0.0.1:8000",
+    "http://localhost:8000",
+]
+
+
+def cors_origins() -> list[str]:
+    extra = [
+        origin.strip().rstrip("/")
+        for origin in os.environ.get("CS2_CORS_ORIGINS", "").split(",")
+        if origin.strip()
+    ]
+    return DEFAULT_ORIGINS + [o for o in extra if o not in DEFAULT_ORIGINS]
+
+
+# --------------------------------------------------
+# İLK KURULUM: TOHUM VERİTABANI
+# --------------------------------------------------
+
+
+def restore_seed_db() -> bool:
+    """Veritabanı yoksa (ör. sunucu yeniden başladıysa) tohum kopyadan kurar."""
+
+    db_path = Path(config.DB_PATH)
+    if db_path.exists() and db_path.stat().st_size > 0:
+        return False
+
+    seed = Path(os.environ.get("CS2_SEED_DB", config.BASE_DIR / "seed" / "seed.db.gz"))
+    if not seed.is_absolute():
+        seed = config.BASE_DIR / seed
+    if not seed.exists():
+        return False
+
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = db_path.with_suffix(".tmp")
+    opener = gzip.open if seed.suffix == ".gz" else open
+    with opener(seed, "rb") as src, open(tmp, "wb") as dst:
+        shutil.copyfileobj(src, dst)
+    tmp.replace(db_path)
+    print(f"Veritabanı tohum kopyadan kuruldu: {seed.name}")
+    return True
+
+
+# --------------------------------------------------
+# ERİŞİM KURALLARI
+# --------------------------------------------------
+
+# Herkese açık modda ziyaretçilerin yapabileceği yazma işlemleri.
+PUBLIC_WRITE_PATHS = {
+    "/assistant/chat",
+    "/market/refresh",
+    "/public/alerts/evaluate",
+    "/public/inventory/evaluate",
+}
+
+# Herkese açık modda kişisel veri içeren, sunucudaki ortak listeler.
+# Ziyaretçiler bunları kendi tarayıcılarında tutar (public-store.js).
+PRIVATE_READ_PATHS = ("/alerts", "/inventory", "/notification-history")
+
+
+def is_admin(request: Request) -> bool:
+    if not ADMIN_TOKEN:
+        return False
+    sent = request.headers.get("x-admin-token", "")
+    return bool(sent) and hmac.compare_digest(sent, ADMIN_TOKEN)
+
+
+def client_ip(request: Request) -> str:
+    forwarded = request.headers.get("x-forwarded-for", "")
+    if forwarded:
+        return forwarded.split(",")[0].strip()
+    return request.client.host if request.client else "?"
+
+
+_chat_hits: dict[str, deque] = defaultdict(deque)
+
+
+def chat_allowed(ip: str) -> bool:
+    now = time.monotonic()
+    hits = _chat_hits[ip]
+    while hits and now - hits[0] > CHAT_WINDOW_SECONDS:
+        hits.popleft()
+    if len(hits) >= CHAT_LIMIT:
+        return False
+    hits.append(now)
+    if len(_chat_hits) > 5000:          # bellek şişmesin
+        for key in list(_chat_hits)[:1000]:
+            _chat_hits.pop(key, None)
+    return True
+
+
+def _blocked(detail: str, status: int = 403):
+    return JSONResponse({"detail": detail, "public_mode": True}, status_code=status)
+
+
+def install(app: FastAPI) -> None:
+    """Erişim kurallarını, sağlık kontrolünü ve statik dosyaları ekler."""
+
+    @app.middleware("http")
+    async def public_guard(request: Request, call_next):
+        if PUBLIC_MODE and request.method != "OPTIONS":
+            path = request.url.path.rstrip("/") or "/"
+            admin = is_admin(request)
+            write = request.method in ("POST", "PUT", "DELETE", "PATCH")
+
+            if write and path not in PUBLIC_WRITE_PATHS and not admin:
+                return _blocked(
+                    "Bu işlem herkese açık sitede kapalı (sadece site yöneticisi). "
+                    "/ This action is disabled on the public site (admin only)."
+                )
+
+            if not write and not admin and any(
+                path == p or path.startswith(p + "/") for p in PRIVATE_READ_PATHS
+            ):
+                return _blocked(
+                    "Alarm ve envanter bilgilerin tarayıcında saklanır. "
+                    "/ Alerts and inventory are stored in your browser."
+                )
+
+        if request.url.path == "/assistant/chat" and request.method == "POST" and PUBLIC_MODE:
+            if not chat_allowed(client_ip(request)):
+                return _blocked(
+                    "Çok fazla soru sordun, birkaç dakika sonra tekrar dene. "
+                    "/ Too many questions, please try again in a few minutes.",
+                    429,
+                )
+
+        return await call_next(request)
+
+    @app.get("/healthz", include_in_schema=False)
+    def healthz():
+        return {"ok": True}
+
+    @app.get("/site-info")
+    def site_info(request: Request):
+        import steam_history
+        from .assistant import setting
+
+        return {
+            "public_mode": PUBLIC_MODE,
+            "admin": is_admin(request),
+            "steam_cookie": steam_history.has_cookie(),
+            "ai_key": bool(setting("ANTHROPIC_API_KEY")),
+        }
+
+
+# --------------------------------------------------
+# ÖN YÜZ (STATİK DOSYALAR)
+# --------------------------------------------------
+
+# Sadece bu uzantılar sunulur: .py, .db, .env gibi dosyalar asla.
+STATIC_TYPES = {
+    ".html", ".js", ".css", ".png", ".jpg", ".jpeg", ".webp",
+    ".svg", ".ico", ".webmanifest",
+}
+STATIC_NAMES = {"robots.txt"}
+STATIC_DIRS = {"", "images"}
+
+
+def install_static(app: FastAPI) -> None:
+    """Ön yüzü aynı sunucudan yayınlar (tek servis = CORS derdi yok).
+    API yollarından SONRA çağrılmalıdır."""
+
+    root = config.BASE_DIR
+
+    def _resolve(name: str) -> Path | None:
+        rel = Path(name)
+        if rel.is_absolute() or ".." in rel.parts:
+            return None
+        parent = rel.parent.as_posix()
+        if parent == ".":
+            parent = ""
+        allowed = rel.suffix.lower() in STATIC_TYPES or rel.as_posix() in STATIC_NAMES
+        if parent not in STATIC_DIRS or not allowed:
+            return None
+        if rel.name.startswith("."):
+            return None
+        target = (root / rel).resolve()
+        if root.resolve() not in target.parents or not target.is_file():
+            return None
+        return target
+
+    def _not_found():
+        page = root / "404.html"
+        if page.exists():
+            return FileResponse(page, status_code=404)
+        return JSONResponse({"detail": "Not Found"}, status_code=404)
+
+    @app.get("/", include_in_schema=False)
+    def frontend_index():
+        return FileResponse(root / "index.html")
+
+    @app.get("/{name:path}", include_in_schema=False)
+    def frontend_file(name: str):
+        target = _resolve(name)
+        if target is None:
+            return _not_found()
+        headers = {"Cache-Control": "public, max-age=300"}
+        return FileResponse(target, headers=headers)

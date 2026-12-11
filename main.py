@@ -4,6 +4,9 @@ CS2 Market Analytics API
 Çalıştırma:
     python -m uvicorn main:app --reload
 
+Sonra site: http://127.0.0.1:8000 (veya Live Server ile :5500).
+Yayın (deploy) ayarları için server/deploy.py ve README'deki "Yayına alma".
+
 Kod server/ paketine bölünmüştür:
     server/config.py      sabitler ve ayarlar
     server/db.py          SQLite bağlantısı ve tablolar
@@ -19,8 +22,9 @@ import asyncio
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from server import deploy
 from server.db import init_db, ensure_history_table, init_feature_tables
-from server.routes import items, analytics, forecast, alerts, wear, inventory, fx, assistant, market
+from server.routes import items, analytics, forecast, alerts, wear, inventory, fx, assistant, market, public
 from server.market_all import init_market_tables, automatic_market_refresher
 from server.tasks import (
     automatic_price_updater,
@@ -34,12 +38,15 @@ from server.tasks import (
 
 app = FastAPI(title="CS2 Market Analytics API")
 
+# Herkese açık mod / yönetici kuralları (server/deploy.py). CORS en dışta
+# olsun diye ondan önce eklenir.
+deploy.install(app)
+
+# İzinli adresler: Live Server (:5500), yerel uvicorn (:8000) ve
+# CS2_CORS_ORIGINS ortam değişkeniyle eklenenler.
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://127.0.0.1:5500",
-        "http://localhost:5500"
-    ],
+    allow_origins=deploy.cors_origins(),
     allow_credentials=False,
     allow_methods=[
         "GET",
@@ -48,19 +55,26 @@ app.add_middleware(
         "DELETE"
     ],
     allow_headers=[
-        "Content-Type"
+        "Content-Type",
+        "X-Admin-Token"
     ]
 )
 
-# Uygulama başladığında veritabanını hazırla
+# Uygulama başladığında veritabanını hazırla.
+# Sunucuda veritabanı yoksa önce tohum kopyadan (seed/seed.db.gz) kurulur.
+deploy.restore_seed_db()
 init_db()
 ensure_history_table()
 init_feature_tables()
 init_market_tables()
 
 # Uç noktaları ekle
-for module in (items, analytics, forecast, alerts, wear, inventory, fx, assistant, market):
+for module in (items, analytics, forecast, alerts, wear, inventory, fx, assistant, market, public):
     app.include_router(module.router)
+
+# Ön yüz dosyaları (index.html, market.html ...) aynı sunucudan. En sona
+# eklenir ki API yollarını gölgelemesin.
+deploy.install_static(app)
 
 
 # --------------------------------------------------

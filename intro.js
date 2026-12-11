@@ -222,8 +222,10 @@
 
     function showOffline() {
         ["statItems", "statValue", "statIndex"].forEach((id) => { $(id).textContent = "--"; });
-        $("tickerTrack").innerHTML =
-            '<span class="i-ticker-empty">Canlı fiyatlar için backend\'i başlat (python -m uvicorn main:app --reload).</span>';
+        const hint = offlineHint("Canlı fiyatlar için backend'i başlat (python -m uvicorn main:app --reload).");
+        $("tickerTrack").innerHTML = '<span class="i-ticker-empty"></span>';
+        $("tickerTrack").firstChild.textContent = hint;
+        if (!IS_LOCAL_SITE) $("pulseOffline").textContent = PUBLIC_OFFLINE_TEXT;
         $("pulseOffline").hidden = false;
     }
 

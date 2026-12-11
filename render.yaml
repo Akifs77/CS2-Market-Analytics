@@ -1,0 +1,22 @@
+# Render Blueprint: Render panelinde "New > Blueprint" ile bu repo seçilince
+# servis kendiliğinden kurulur. Ücretsiz plan, Frankfurt (Türkiye'ye yakın).
+services:
+  - type: web
+    name: cs2-market-analytics
+    runtime: docker
+    plan: free
+    region: frankfurt
+    branch: main
+    healthCheckPath: /healthz
+    autoDeploy: true
+    envVars:
+      - key: CS2_PUBLIC_MODE
+        value: "1"
+      - key: CS2_ADMIN_TOKEN
+        generateValue: true        # Render rastgele bir yönetici anahtarı üretir
+      - key: CS2_AI_DAILY_LIMIT
+        value: "100"
+      - key: CS2_CHAT_LIMIT
+        value: "20"
+      - key: ANTHROPIC_API_KEY     # isteğe bağlı: boş kalırsa asistan kural motoruyla çalışır
+        sync: false

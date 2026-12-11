@@ -3,8 +3,35 @@
    script.js ve item.js'den ÖNCE yüklenmelidir.
 ========================================================= */
 
-// Backend adresi: değiştirmek gerekirse sadece burayı düzenleyin.
-const API_URL = "http://127.0.0.1:8000";
+// Backend adresi kendiliğinden bulunur:
+//  - Live Server (:5500) ya da dosyadan açılınca: yerel backend 127.0.0.1:8000
+//  - Site backend'in kendisinden yayınlanıyorsa (Render, uvicorn :8000): aynı adres
+//  - Ön yüz başka yerdeyse (Netlify vb.): HTML'deki <meta name="cs2-api" content="https://...">
+//    ya da window.CS2_API_URL ile verilir.
+const API_URL = (function () {
+    const fromMeta = document.querySelector('meta[name="cs2-api"]')?.content;
+    const custom = (window.CS2_API_URL || fromMeta || "").trim();
+    if (custom) return custom.replace(/\/+$/, "");
+    const { protocol, port, origin } = window.location;
+    if (protocol === "file:" || port === "5500" || port === "5501") {
+        return "http://127.0.0.1:8000";
+    }
+    return origin;
+})();
+
+// Site kendi bilgisayarında mı açık (geliştirme) yoksa yayında mı?
+const IS_LOCAL_SITE = (function () {
+    const host = window.location.hostname;
+    return window.location.protocol === "file:" ||
+        ["localhost", "127.0.0.1", "::1", "[::1]", ""].includes(host) ||
+        /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host);
+})();
+
+// Sunucuya ulaşılamayınca: yerelde "backend'i başlat" ipucu, yayında sade mesaj.
+const PUBLIC_OFFLINE_TEXT = "Sunucuya şu an ulaşılamıyor. Birkaç saniye sonra sayfayı yenile.";
+function offlineHint(localText) {
+    return IS_LOCAL_SITE ? localText : PUBLIC_OFFLINE_TEXT;
+}
 
 // Veritabanında image_url olmayan skinler için yerel görseller.
 const SKIN_IMAGES = {

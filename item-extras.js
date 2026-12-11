@@ -90,7 +90,7 @@
             badge.textContent = "HESAPLANAMADI";
             badge.className = "x-signal-badge x-signal-unknown";
             factorsBox.innerHTML =
-                `<p class="x-muted">Sinyal alınamadı. Backend'i yeniden başlattın mı? (${esc(error.message)})</p>`;
+                `<p class="x-muted">Sinyal alınamadı. ${IS_LOCAL_SITE ? "Backend'i yeniden başlattın mı? " : ""}(${esc(error.message)})</p>`;
         }
     }
 
@@ -127,7 +127,7 @@
             if (message) {
                 message.hidden = false;
                 message.textContent =
-                    `Aşınma karşılaştırması alınamadı: ${error.message}. Backend'i yeniden başlattın mı?`;
+                    `Aşınma karşılaştırması alınamadı: ${error.message}.${IS_LOCAL_SITE ? " Backend'i yeniden başlattın mı?" : ""}`;
             }
         }
     }

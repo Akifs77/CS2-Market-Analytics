@@ -22,6 +22,7 @@ A full-stack web app that tracks Counter-Strike 2 skin prices from the Steam Com
 - **CS2 AI assistant:** a chat panel on every page that explains the forecasts, backtests and signals in the selected language (Turkish or English). It answers with Claude (Anthropic API) when a key is set, grounded only in the site's own data, and falls back to a free rule-based engine otherwise.
   The free engine builds dozens of skin-specific facts (wear and StatTrak price gaps, float range and missing wears, Steam vs Skinport gap, supply, peers, collection, backtest details), picks the ones that match the question, remembers what it already said so it doesn't repeat itself, and works for any skin: name one on the market page ("AK Redline vs AWP Asiimov", "I bought at $80", "what can I get for $100?").
 - **Quality-of-life tools:** a three-column overview (personal sidebar with favorites, recently viewed skins and quick actions; quick-info sidebar with key stats, market sentiment, your alerts, a one-click price alert and the event calendar), favorites for any skin, keyboard shortcuts (press `?`), shareable tab links (`market.html#alerts`), CSV export of the tables and copy-link buttons.
+- **Ready to deploy:** one Docker container serves pages and API (`render.yaml` for a free Render deploy), public mode keeps every visitor's alerts and inventory in their own browser with export/import, a footer shows the data source and last update, plus favicon, link previews and a 404 page.
 - **Turkish / English:** a TR/EN switch in the header translates every page, the charts, notifications and the assistant's answers. The choice is saved in the browser.
 - Light and dark theme, mobile layout.
 
@@ -60,14 +61,19 @@ server/
   assistant.py           CS2 AI: context builder, Claude call, rule-based fallback
   i18n.py                English labels for the assistant's answers
   market_all.py          all skins: Skinport summary, catalog, smart search, per-skin analysis
-  routes/                API endpoints: items, analytics, forecast, alerts, wear, inventory, fx, assistant, market
+  deploy.py              public mode, admin key, CORS from env, rate limit, serves the pages
+  routes/                API endpoints: items, analytics, forecast, alerts, wear, inventory, fx, assistant, market, public
 tests/                   pytest tests (temporary database, no network)
 index.html, intro.*      landing page (hero, live ticker, features) -> "Piyasaya gir"
 market.html, script.js   dashboard (overview, market, inventory, compare, history, prediction, alerts, explorer)
 item.html, item.js       skin detail page (tabs: overview, analysis, forecast, wear, skin info)
 layout.js, layout.css    detail page tabs and the tidier layout
 i18n.js, i18n-dict.js    TR/EN switch; every UI text pair lives in i18n-dict.js
-config.js                API address and skin images
+config.js                API address (auto: local / same server / <meta name="cs2-api">) and skin images
+public-store.js          public site: alerts, notifications, inventory kept in the visitor's browser
+yayin.js, yayin.css      footer (data source, last update), export/import my data
+seed/seed.db.gz          database seed for the server (built by tools/make_seed.py)
+Dockerfile, render.yaml  one-container deploy (Render Blueprint)
 extras.js, *-extras.js   currency, theme, notifications, signals, wear comparison, events
 ai.js, ai.css            CS2 AI chat panel
 market-all.js/.css       smart search, All Skins table, skin analysis window, market pulse
@@ -98,6 +104,38 @@ python -m http.server 5500
 ```
 
 Then go to `http://127.0.0.1:5500/index.html`.
+
+You can also skip the static server: the API serves the site itself, so `http://127.0.0.1:8000` works too.
+
+## Deploying (free, Render)
+
+The repo is ready for a one-service deploy: one Docker container serves both the pages and the API, so there is no CORS setup.
+
+1. Sign in to [render.com](https://render.com) with GitHub (no credit card needed for the free plan).
+2. **New > Blueprint**, pick this repository. Render reads `render.yaml` and creates the `cs2-market-analytics` web service (free plan, Frankfurt).
+3. Optional: paste an `ANTHROPIC_API_KEY` when asked. Without it CS2 AI uses its built-in rule engine.
+4. Wait for the first build (a few minutes). The site is live at `https://cs2-market-analytics.onrender.com` (or the name Render shows).
+
+How the public version behaves:
+
+- **Public mode** (`CS2_PUBLIC_MODE=1`): visitors can browse, search, analyse and ask CS2 AI, but cannot change the tracked list. Each visitor's alerts, notifications and inventory are kept in their own browser (`public-store.js`); the server only calculates with current prices and stores nothing. Footer buttons export/import that data as a JSON file.
+- **Admin**: open the site once as `https://…/market.html?admin=YOUR_TOKEN` (the `CS2_ADMIN_TOKEN` value Render generated, under *Environment*). That browser can then add skins to the tracked list.
+- **Data**: Render's free disk is wiped on every restart and the service sleeps after 15 minutes without visitors (the first visit then takes about a minute). On start the database is rebuilt from `seed/seed.db.gz` (tracked skins, Steam history, daily market snapshots), then Skinport data refreshes in the background. To publish newer history, run `python tools/make_seed.py` on your machine and push. The seed never contains alerts, inventory or your Steam cookie.
+- **Steam cookie**: never put `STEAM_LOGIN_SECURE` on a public server. The site works without it (Skinport + Steam's public price endpoint); long Steam history comes from the seed.
+- **CS2 AI**: `CS2_AI_DAILY_LIMIT` caps Claude calls per day (default 100) and `CS2_CHAT_LIMIT` caps questions per visitor per 10 minutes (default 20).
+
+Other hosts: the `Dockerfile` runs anywhere that runs containers (Koyeb, Fly.io, a VPS). If you host the pages separately (Netlify, GitHub Pages), add `<meta name="cs2-api" content="https://your-api">` to the HTML pages and set `CS2_CORS_ORIGINS=https://your-site` on the API.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `CS2_PUBLIC_MODE` | off (on in Docker) | Public mode as described above |
+| `CS2_ADMIN_TOKEN` | empty | Key that unlocks admin actions |
+| `CS2_CORS_ORIGINS` | – | Extra allowed origins, comma separated |
+| `CS2_DB_PATH` | `market.db` | Database file |
+| `CS2_SEED_DB` | `seed/seed.db.gz` | Seed used when the database is missing |
+| `ANTHROPIC_API_KEY` | – | Optional, enables Claude in CS2 AI |
+| `CS2_AI_DAILY_LIMIT` | 100 | Claude calls per day |
+| `CS2_CHAT_LIMIT` | 20 | Questions per visitor per 10 min (public mode) |
 
 ### Optional: long price history from Steam
 
@@ -171,3 +209,12 @@ Market sekmesindeki **Tüm Skinler** tablosu takip listesinden bağımsız olara
 Genel Bakış üç sütunludur: solda favoriler, son bakılan skinler ve hızlı işlemler; sağda hızlı bilgi, piyasa duyarlılığı, alarmlar, tek tıkla fiyat alarmı ve piyasa takvimi. Her skin favorilere eklenebilir, `?` tuşu klavye kısayollarını gösterir, tablolar CSV olarak indirilebilir.
 
 Sağ üstteki TR/EN düğmesi tüm siteyi (grafikler, bildirimler ve CS2 AI cevapları dahil) Türkçe ya da İngilizce yapar. Yeni bir metin eklerken Türkçe ve İngilizce karşılığını `i18n-dict.js` dosyasına bir satır olarak yazmak yeterli.
+
+### Yayına alma (ücretsiz, Render)
+
+1. [render.com](https://render.com)'a GitHub hesabınla gir (ücretsiz plan kart istemez).
+2. **New > Blueprint** ile bu repoyu seç. Render `render.yaml` dosyasını okuyup servisi kendisi kurar (ücretsiz plan, Frankfurt).
+3. İstersen `ANTHROPIC_API_KEY` yapıştır; boş bırakırsan CS2 AI kural motoruyla çalışır.
+4. İlk kurulum birkaç dakika sürer, site `https://cs2-market-analytics.onrender.com` gibi bir adreste açılır.
+
+Yayındaki sitede ziyaretçiler takip listesini değiştiremez; alarm, bildirim ve envanter her ziyaretçinin kendi tarayıcısında saklanır (alt bilgideki "Verilerimi indir / Yedeği yükle" ile taşınır). Yönetici olarak skin eklemek için siteyi bir kez `market.html?admin=ANAHTAR` ile aç (anahtar Render'da *Environment* altındaki `CS2_ADMIN_TOKEN`). Ücretsiz planda sunucu 15 dakika ziyaretçi olmazsa uyur, ilk açılış yaklaşık bir dakika sürer ve disk her yeniden başlatmada sıfırlanır; veritabanı her açılışta `seed/seed.db.gz` dosyasından kurulur. Daha yeni geçmiş yayınlamak için kendi bilgisayarında `python tools/make_seed.py` çalıştırıp GitHub'a gönder. Steam çerezini (`STEAM_LOGIN_SECURE`) asla sunucuya koyma.

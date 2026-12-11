@@ -1,0 +1,139 @@
+/* =========================================================
+   CS2 MARKET ANALYTICS - SAYFA ALTI VE KİŞİSEL VERİ YEDEĞİ
+   market.html ve item.html'de en son yüklenir.
+   - Alt bilgi: veri kaynağı, son güncelleme, yasal not, GitHub
+   - Verilerimi indir / yükle: favoriler, alarmlar, envanter,
+     filtreler, dil ve tema tek bir JSON dosyasında
+   Geri almak için: HTML'deki yayin.js ve yayin.css satırlarını silin.
+========================================================= */
+
+(function () {
+    const T = (s) => (typeof window.t === "function" ? window.t(s) : s);
+    const store = window.CS2Store || null;
+    const REPO = "https://github.com/Akifs77/CS2-Market-Analytics";
+
+    if (store && store.browserMode && !store.isAdmin()) {
+        // Ziyaretçiler takip listesini değiştiremez: o butonları gizle.
+        document.documentElement.classList.add("cs2-readonly");
+    }
+
+    function el(tag, attrs = {}, text) {
+        const node = document.createElement(tag);
+        for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+        if (text != null) node.textContent = text;
+        return node;
+    }
+
+    function ago(minutes) {
+        if (minutes == null || !isFinite(minutes)) return "—";
+        if (minutes < 1) return T("az önce");
+        if (minutes < 60) return T("{n} dk önce").replace("{n}", Math.round(minutes));
+        const hours = minutes / 60;
+        if (hours < 48) return T("{n} saat önce").replace("{n}", Math.round(hours));
+        return T("{n} gün önce").replace("{n}", Math.round(hours / 24));
+    }
+
+    function buildFooter() {
+        if (document.querySelector(".yy-footer")) return;
+        const footer = el("footer", { class: "yy-footer" });
+
+        const left = el("div", { class: "yy-col" });
+        left.append(
+            el("strong", {}, "CS2 Exchange"),
+            el("span", { class: "yy-muted" }, T("Veriler: Skinport ve Steam Topluluk Pazarı. Yatırım tavsiyesi değildir. Valve ile bağlantısı yoktur."))
+        );
+
+        const mid = el("div", { class: "yy-col yy-status" });
+        const dot = el("span", { class: "yy-dot", "aria-hidden": "true" });
+        const status = el("span", { id: "yyDataStatus" }, T("Veri durumu kontrol ediliyor..."));
+        mid.append(dot, status);
+
+        const right = el("div", { class: "yy-col yy-actions" });
+        const exportBtn = el("button", { type: "button", class: "yy-btn", title: T("Favoriler, alarmlar, envanter ve ayarlar tek dosyada") }, T("Verilerimi indir"));
+        const importBtn = el("button", { type: "button", class: "yy-btn" }, T("Yedeği yükle"));
+        const file = el("input", { type: "file", accept: "application/json,.json", hidden: "" });
+        const link = el("a", { href: REPO, target: "_blank", rel: "noopener", class: "yy-link" }, "GitHub");
+        right.append(exportBtn, importBtn, file, link);
+
+        const note = el("p", { class: "yy-note", id: "yyNote" });
+        if (store && store.browserMode) {
+            note.textContent = T("Favorilerin, alarmların ve envanterin sadece bu tarayıcıda saklanır. Başka cihaza taşımak için “Verilerimi indir” ile yedek al.");
+        }
+
+        footer.append(left, mid, right, note);
+        const main = document.querySelector("main");
+        (main ? main.parentNode : document.body).insertBefore(footer, main ? main.nextSibling : null);
+
+        exportBtn.addEventListener("click", exportData);
+        importBtn.addEventListener("click", () => file.click());
+        file.addEventListener("change", () => {
+            if (file.files && file.files[0]) importData(file.files[0]);
+            file.value = "";
+        });
+    }
+
+    function say(text, bad) {
+        const note = document.getElementById("yyNote");
+        if (!note) return;
+        note.textContent = text;
+        note.classList.toggle("yy-bad", Boolean(bad));
+    }
+
+    function exportData() {
+        if (!store) return;
+        const payload = store.exportAll();
+        const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+        const url = URL.createObjectURL(blob);
+        const a = el("a", { href: url, download: `cs2-market-yedek-${new Date().toISOString().slice(0, 10)}.json` });
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 2000);
+        say(T("Yedek dosyası indirildi."));
+    }
+
+    function importData(fileObj) {
+        if (!store) return;
+        if (fileObj.size > 2 * 1024 * 1024) { say(T("Bu dosya bir CS2 Market yedeği değil."), true); return; }
+        const reader = new FileReader();
+        reader.onload = () => {
+            try {
+                const count = store.importAll(JSON.parse(String(reader.result || "")));
+                say(T("Yedek yüklendi ({n} ayar). Sayfa yenileniyor...").replace("{n}", count));
+                setTimeout(() => window.location.reload(), 900);
+            } catch {
+                say(T("Bu dosya bir CS2 Market yedeği değil."), true);
+            }
+        };
+        reader.readAsText(fileObj);
+    }
+
+    async function loadStatus() {
+        const box = document.getElementById("yyDataStatus");
+        const dot = document.querySelector(".yy-dot");
+        if (!box || typeof API_URL !== "string") return;
+        try {
+            const response = await fetch(`${API_URL}/market/status`);
+            if (!response.ok) throw new Error(String(response.status));
+            const s = await response.json();
+            const fresh = s.age_minutes != null && s.age_minutes < 90;
+            box.textContent = s.count
+                ? T("{n} skin · son güncelleme {x}").replace("{n}", Number(s.count).toLocaleString()).replace("{x}", ago(s.age_minutes))
+                : (s.loading ? T("Piyasa verisi yükleniyor...") : T("Piyasa verisi henüz yok"));
+            dot.classList.toggle("yy-ok", Boolean(s.count) && fresh);
+            dot.classList.toggle("yy-warn", Boolean(s.count) && !fresh);
+        } catch {
+            box.textContent = T("Sunucuya ulaşılamadı");
+            dot.classList.remove("yy-ok", "yy-warn");
+        }
+    }
+
+    function start() {
+        buildFooter();
+        loadStatus();
+        setInterval(loadStatus, 5 * 60 * 1000);
+    }
+
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
+    else start();
+})();

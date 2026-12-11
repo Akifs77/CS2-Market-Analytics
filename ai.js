@@ -201,7 +201,7 @@
         if (!st) {
             badge.textContent = "bağlantı yok";
             badge.className = "ai-mode ai-mode-off";
-            badge.title = "Backend'e ulaşılamadı. python -m uvicorn main:app --reload çalışıyor mu?";
+            badge.title = offlineHint("Backend'e ulaşılamadı. python -m uvicorn main:app --reload çalışıyor mu?");
             return;
         }
         if (st.claude_enabled) {
@@ -296,7 +296,7 @@
         } catch (error) {
             state.messages.push({
                 role: "assistant",
-                content: tr("Sunucuya ulaşamadım. Backend açık mı? (python -m uvicorn main:app --reload)"),
+                content: tr(offlineHint("Sunucuya ulaşamadım. Backend açık mı? (python -m uvicorn main:app --reload)")),
                 source: "rules"
             });
         }

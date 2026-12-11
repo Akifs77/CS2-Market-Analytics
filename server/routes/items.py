@@ -21,7 +21,7 @@ router = APIRouter()
 # --------------------------------------------------
 
 
-@router.get("/")
+@router.get("/api")
 def home():
     return {"message": "CS2 Market API is running!"}
 

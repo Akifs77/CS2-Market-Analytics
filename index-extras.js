@@ -214,7 +214,7 @@
         } catch (error) {
             document.getElementById("invBody").innerHTML =
                 `<tr><td colspan="8" class="x-muted">Envanter yüklenemedi: ${esc(error.message)}. ` +
-                `Backend'i yeniden başlattın mı?</td></tr>`;
+                `${IS_LOCAL_SITE ? "Backend'i yeniden başlattın mı?" : ""}</td></tr>`;
         }
     }
 

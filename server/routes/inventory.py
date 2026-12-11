@@ -31,6 +31,13 @@ def get_inventory():
             ORDER BY inventory.created_at DESC, inventory.id DESC
         """).fetchall()
 
+    return evaluate_inventory([dict(row) for row in rows])
+
+
+def evaluate_inventory(rows):
+    """Envanter satırlarını güncel fiyatla değerlendirir.
+    Herkese açık modda satırlar ziyaretçinin tarayıcısından gelir."""
+
     price_cache = {}
     entries = []
     total_cost = total_value = 0.0
@@ -58,7 +65,7 @@ def get_inventory():
         net_value = value / STEAM_SELLER_FEE_DIVISOR if value is not None else None
 
         entries.append({
-            **dict(row),
+            **row,
             "current_price": round(current, 2) if current else None,
             "cost": round(cost, 2),
             "value": round(value, 2) if value is not None else None,
