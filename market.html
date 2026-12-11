@@ -29,6 +29,7 @@
     <link rel="stylesheet" href="yayin.css">
     <link rel="stylesheet" href="skin-picker.css">
     <link rel="stylesheet" href="cases.css">
+    <link rel="stylesheet" href="pros.css">
     <script src="i18n-dict.js"></script>
     <script src="i18n.js"></script>
     <script>
@@ -52,6 +53,7 @@
             <button class="nav-tab active" data-tab="overview">Overview</button>
             <button class="nav-tab" data-tab="market">Market</button>
             <button class="nav-tab" data-tab="cases">Kasalar</button>
+            <button class="nav-tab" data-tab="pros">E-sporcular</button>
             <button class="nav-tab" data-tab="inventory">Envanter</button>
             <button class="nav-tab" data-tab="compare">Compare</button>
             <button class="nav-tab" data-tab="history">Fiyat Geçmişi</button>
@@ -1394,6 +1396,63 @@
             </section>
         </div>
 
+        <!-- E-SPORCU ENVANTERLERİ (pros.js) -->
+        <div class="tab-content" id="tab-pros">
+            <section class="market-section terminal-panel ma-panel pr-panel" id="prosPanel">
+
+                <div class="terminal-section-heading">
+                    <div>
+                        <span class="eyebrow">PRO OYUNCULAR · ENVANTER ANALİZİ</span>
+                        <h2>E-sporcu Envanterleri</h2>
+                    </div>
+                    <div class="ma-head-right">
+                        <span class="ma-status" id="prStatus">Yükleniyor...</span>
+                    </div>
+                </div>
+
+                <p class="section-description">
+                    HLTV dünya sıralamasındaki ilk 10 takımın bütün oyuncularının maçlarda kullandığı skinler ve güncel değerleri. Bir oyuncuya tıklayınca tüm skinleri açılır, skine tıklayınca fiyat analizi gelir. Aşağıdaki kutuya herhangi bir Steam profili yazarak o envanterin değerini de hesaplayabilirsiniz.
+                </p>
+
+                <form class="pr-inv-box" id="prInvForm" autocomplete="off">
+                    <div class="pr-inv-text">
+                        <b>Steam envanterini analiz et</b>
+                        <small>Profil bağlantısı, özel URL adı veya SteamID64 (envanter herkese açık olmalı)</small>
+                    </div>
+                    <input type="text" id="prInvInput" placeholder="steamcommunity.com/id/kullaniciadi" maxlength="200">
+                    <button type="submit" class="ma-btn" id="prInvBtn">ANALİZ ET</button>
+                </form>
+                <div class="pr-inv-result" id="prInvResult" hidden></div>
+
+                <h3 class="ws-sub">Proların en sevdiği skinler <small>birden fazla oyuncunun kullandığı</small></h3>
+                <div class="ws-strip pr-popular" id="prPopular"></div>
+
+                <h3 class="ws-sub">HLTV ilk 10 takım <small>takıma tıklayınca sadece o takımın oyuncuları görünür</small></h3>
+                <div class="pr-teams" id="prTeams"></div>
+
+                <div class="ma-filters pr-filters">
+                    <div class="ma-wear-chips" id="prRoles">
+                        <button type="button" data-role="all" class="active">Tümü</button>
+                        <button type="button" data-role="AWP">AWP'ciler</button>
+                        <button type="button" data-role="Rifle">Tüfekçiler</button>
+                    </div>
+                    <input type="search" id="prSearch" placeholder="Oyuncu veya takım ara" autocomplete="off">
+                    <select id="prSort" title="Sırala">
+                        <option value="default">Takım takım (HLTV sırası)</option>
+                        <option value="value:desc">Loadout değeri (yüksek)</option>
+                        <option value="value:asc">Loadout değeri (düşük)</option>
+                        <option value="change:desc">7G en çok değer kazanan</option>
+                        <option value="name:asc">İsme göre</option>
+                    </select>
+                </div>
+
+                <div class="pr-grid" id="prGrid"></div>
+
+                <p class="ma-note" id="prNote">Liste maçlarda görülen skinlerden derlenir; prolar skinlerini sık değiştirir. Fiyatlar Skinport (USD), Doppler fazı, float ve çıkartmalar fiyata dahil değildir.</p>
+
+            </section>
+        </div>
+
     </main>
 
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
@@ -1409,6 +1468,7 @@
     <script src="yayin.js"></script>
     <script src="skin-picker.js"></script>
     <script src="cases.js"></script>
+    <script src="pros.js"></script>
 
 </body>
 </html>

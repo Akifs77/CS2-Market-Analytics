@@ -380,8 +380,10 @@ def _refresh_market_locked(force: bool) -> dict:
         rows = []
         snaps = []
         case_entries = []
+        version_entries = []
         for entry in history or []:
             if entry.get("version"):
+                version_entries.append(entry)  # Doppler fazları: pros.store_versions
                 continue
             mhn = entry.get("market_hash_name") or ""
             if cases.is_container(mhn, case_names):
@@ -432,6 +434,12 @@ def _refresh_market_locked(force: bool) -> dict:
             cases.store_market(case_entries, listing_by_name, now_text, today)
         except Exception as error:
             print(f"Kasa fiyatları kaydedilemedi: {error}")
+
+        try:
+            from . import pros  # döngüsel içe aktarmayı önlemek için burada
+            pros.store_versions(version_entries, now_text)
+        except Exception as error:
+            print(f"Doppler faz fiyatları kaydedilemedi: {error}")
 
         _state["last_error"] = None
         _state["loaded_at"] = None

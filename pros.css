@@ -1,0 +1,238 @@
+/* =========================================================
+   SKINPULSE - E-SPORCU ENVANTERLERİ (pros.js)
+   Temel görünüm market-all.css'teki ma-* / ws-* / mp-*
+   sınıflarından gelir; burada yalnız bu bölüme özel parçalar var.
+   Kaldırmak için <link>'i silin.
+========================================================= */
+
+/* Steam envanter kutusu */
+.pr-inv-box {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding: 14px 16px;
+    margin: 8px 0 14px;
+    border: 1px solid var(--t-yellow);
+    border-radius: var(--t-radius, 12px);
+    background: linear-gradient(90deg, var(--t-yellow-soft, rgba(245, 197, 24, .08)), transparent 70%);
+}
+.pr-inv-text { display: flex; flex-direction: column; gap: 2px; min-width: 220px; }
+.pr-inv-text b { color: var(--t-yellow); letter-spacing: .02em; }
+.pr-inv-text small { color: var(--t-muted); font-size: 12px; }
+.pr-inv-box input {
+    flex: 1;
+    min-width: 220px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    border: 1px solid var(--t-border-2);
+    background: var(--t-panel-2, #111);
+    color: var(--t-text);
+    font-size: 14px;
+}
+.pr-inv-box input:focus { border-color: var(--t-yellow); outline: none; }
+.pr-inv-box button[disabled] { opacity: .6; cursor: wait; }
+
+.pr-inv-result {
+    margin-bottom: 18px;
+    padding: 16px;
+    border: 1px solid var(--t-border);
+    border-radius: var(--t-radius, 12px);
+    background: var(--t-panel);
+}
+.pr-inv-error { font-size: 14px; }
+.pr-inv-head { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.pr-inv-head h3 { margin: 0 0 2px; font-size: 18px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.pr-inv-head > div { flex: 1; min-width: 200px; display: flex; flex-direction: column; gap: 2px; }
+.pr-inv-head a { color: var(--t-yellow); }
+.pr-avatar { width: 54px; height: 54px; border-radius: 10px; border: 2px solid var(--t-yellow); }
+.pr-pro-badge {
+    font-size: 11px;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: var(--t-yellow);
+    color: #111;
+    letter-spacing: .04em;
+}
+.pr-stale { color: var(--t-yellow); font-size: 12px; }
+.pr-inv-kpis { margin: 14px 0; }
+.pr-inv-kpis .ov-sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
+
+.pr-bars { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
+.pr-bar-row { display: grid; grid-template-columns: 70px 1fr auto 38px; gap: 6px; align-items: center; font-size: 11px; }
+.pr-bar-row small { color: var(--t-muted); text-align: right; }
+.pr-bar { height: 6px; border-radius: 3px; background: var(--t-border); overflow: hidden; }
+.pr-bar i { display: block; height: 100%; background: var(--t-yellow); }
+
+.pr-inv-items, .pr-skins {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+    gap: 10px;
+}
+.pr-more { margin: 12px auto 0; display: block; }
+
+/* Skin / eşya kutucuğu */
+.pr-skin, .pr-item {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 10px;
+    text-align: left;
+    color: var(--t-text);
+    font: inherit;
+    border: 1px solid var(--t-border);
+    border-bottom: 3px solid var(--rarity, #555);
+    border-radius: 10px;
+    background: var(--t-panel-2, var(--t-panel));
+    cursor: pointer;
+    transition: transform .15s, border-color .15s;
+}
+.pr-skin:hover, .pr-item:hover { transform: translateY(-2px); border-color: var(--t-yellow); border-bottom-color: var(--rarity, #555); }
+.pr-item-off { cursor: default; opacity: .7; }
+.pr-item-off:hover { transform: none; border-color: var(--t-border); }
+.pr-skin-img {
+    height: 74px;
+    display: grid;
+    place-items: center;
+    background: radial-gradient(circle at 50% 60%, color-mix(in srgb, var(--rarity, #555) 30%, transparent), transparent 70%);
+    border-radius: 8px;
+}
+.pr-skin-img img { max-height: 100%; max-width: 100%; object-fit: contain; filter: drop-shadow(0 6px 10px rgba(0,0,0,.35)); }
+.pr-skin-weapon { font-size: 11px; color: var(--t-muted); text-transform: uppercase; letter-spacing: .04em; }
+.pr-skin-name { font-size: 13px; font-weight: 600; line-height: 1.25; min-height: 2.5em; }
+.pr-skin-name em { font-style: normal; color: var(--t-yellow); font-weight: 400; }
+.pr-skin-meta { display: flex; gap: 8px; align-items: baseline; font-size: 12px; flex-wrap: wrap; }
+.pr-skin-meta > span { color: var(--t-muted); }
+.pr-skin-meta b { color: var(--t-yellow); font-size: 14px; }
+.pr-item .ma-sig { align-self: flex-start; }
+
+/* Popüler skinler şeridi */
+.pr-pop { --rarity: #555; border-bottom: 2px solid var(--rarity); }
+.pr-pop img { width: 64px; height: 44px; object-fit: contain; }
+.pr-pop-names { max-width: 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.pr-filters { margin-top: 18px; }
+.pr-filters input[type="search"] { width: 220px; }
+
+/* Oyuncu kartları */
+.pr-grid { margin: 12px 0; display: flex; flex-direction: column; gap: 22px; }
+.pr-cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+    gap: 14px;
+}
+
+/* Takımlar */
+.pr-teams {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+    gap: 8px;
+}
+.terminal-main .pr-team {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    padding: 9px 11px;
+    min-height: 0;
+    text-align: left;
+    font: inherit;
+    font-size: 12px;
+    letter-spacing: 0;
+    color: var(--t-text);
+    background: var(--t-panel-2, var(--t-panel));
+    border: 1px solid var(--t-border);
+    border-radius: 10px;
+}
+.terminal-main .pr-team:hover { border-color: var(--t-yellow); }
+.terminal-main .pr-team.active { border-color: var(--t-yellow); background: var(--t-yellow-soft, rgba(245,197,24,.12)); }
+.pr-team b { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.pr-team small { color: var(--t-muted); font-weight: 400; }
+.pr-team-rank { color: var(--t-yellow); font-weight: 800; font-size: 11px; letter-spacing: .04em; }
+.pr-team-head {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    flex-wrap: wrap;
+    padding-bottom: 8px;
+    margin-bottom: 12px;
+    border-bottom: 1px solid var(--t-border);
+}
+.pr-team-head .pr-team-rank { font-size: 20px; }
+.pr-team-head h3 { margin: 0; font-size: 20px; }
+.pr-team-head > small { color: var(--t-muted); }
+.pr-team-value { margin-left: auto; font-size: 13px; color: var(--t-muted); }
+.pr-team-value b { color: var(--t-yellow); font-size: 16px; }
+.pr-card {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 14px;
+    border: 1px solid var(--t-border);
+    border-radius: 14px;
+    background: linear-gradient(160deg, var(--t-panel-2, var(--t-panel)), var(--t-panel));
+    cursor: pointer;
+    transition: transform .15s, border-color .15s, box-shadow .15s;
+}
+.pr-card:hover, .pr-card:focus-visible {
+    transform: translateY(-3px);
+    border-color: var(--t-yellow);
+    box-shadow: 0 10px 30px rgba(0, 0, 0, .35);
+    outline: none;
+}
+.pr-card-head { display: flex; justify-content: space-between; gap: 10px; }
+.pr-card-head h3 { margin: 0; font-size: 19px; }
+.pr-card-head small { color: var(--t-muted); font-size: 12px; }
+.pr-flag { font-size: 15px; }
+.pr-card-value { text-align: right; display: flex; flex-direction: column; }
+.pr-card-value b { color: var(--t-yellow); font-size: 16px; }
+.pr-card-value small { font-size: 11px; }
+.pr-card-main { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.pr-card-guns { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.pr-thumb {
+    display: grid;
+    place-items: center;
+    height: 44px;
+    border-radius: 8px;
+    background: radial-gradient(circle at 50% 60%, color-mix(in srgb, var(--rarity, #555) 28%, transparent), transparent 72%), rgba(0,0,0,.18);
+    border-bottom: 2px solid var(--rarity, #555);
+}
+.pr-thumb img { max-width: 92%; max-height: 92%; object-fit: contain; }
+.pr-thumb-big { height: 78px; }
+.pr-card-foot { display: flex; justify-content: space-between; font-size: 11px; color: var(--t-muted); }
+.pr-live { color: var(--t-yellow); }
+
+/* Oyuncu penceresi */
+.pr-hero { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; }
+.pr-hero-text { display: flex; flex-direction: column; gap: 6px; }
+.pr-hero-text h2 { margin: 0; font-size: 30px; padding-right: 40px; }
+.pr-modal .ma-btn-ghost { text-decoration: none; }
+
+@media (max-width: 640px) {
+    .pr-inv-box { padding: 12px; }
+    .pr-bar-row { grid-template-columns: 60px 1fr auto; }
+    .pr-bar-row small { display: none; }
+    .pr-inv-items, .pr-skins { grid-template-columns: repeat(2, 1fr); }
+}
+.pr-modal { z-index: 990; }
+
+/* .terminal-main button (style.css) sarı dolguyu ezer: kutucuklar panel renginde kalsın */
+.terminal-main .pr-item,
+.terminal-main .pr-pop {
+    background: var(--t-panel-2, var(--t-panel));
+    color: var(--t-text);
+    border: 1px solid var(--t-border);
+    border-radius: 10px;
+    min-height: 0;
+    font-size: 13px;
+    font-weight: 400;
+    letter-spacing: 0;
+}
+.terminal-main .pr-item { padding: 10px; border-bottom: 3px solid var(--rarity, #555); }
+.terminal-main .pr-pop { padding: 6px 10px 6px 6px; border-left: 3px solid var(--rarity, #555); }
+.terminal-main .pr-item:hover, .terminal-main .pr-pop:hover { border-color: var(--t-yellow); }
+.terminal-main .pr-item:hover { border-bottom-color: var(--rarity, #555); }
+.terminal-main .pr-item-off:hover { border-color: var(--t-border); border-bottom-color: var(--rarity, #555); }
+.pr-pop .ws-chip-text > span { font-weight: 600; }
+.pr-popular { margin-bottom: 14px; }
