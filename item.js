@@ -435,7 +435,7 @@ async function loadItemDetails() {
         if (item.name) document.title = `${item.name} | SkinPulse`;
         setText(
     "itemWear",
-    item.wear ? item.wear.toUpperCase() + " CONDITION" : "STANDARD ITEM"
+    item.wear ? item.wear + " durumunda" : "STANDARD ITEM"
 );
 
         // Görsel

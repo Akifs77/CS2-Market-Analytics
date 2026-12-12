@@ -1186,7 +1186,7 @@
             ? "" : `<span class="${pctClass(c.change_7d)}">${pct(c.change_7d)}</span>`;
         return `
             <div role="button" tabindex="0" class="ws-card" data-name="${esc(c.market_hash_name)}" style="--rarity:${esc(c.rarity_color || "#555")}">
-                <span class="ws-label">${icon} ${esc(T(label))}</span>
+                <span class="ws-label"><span class="ws-ic" aria-hidden="true">${icon}</span> ${esc(T(label))}</span>
                 <span class="ws-img">${c.image ? `<img src="${esc(c.image)}" alt="" loading="lazy">` : ""}</span>
                 <span class="ws-name" data-no-i18n>${esc(c.base_name)} <small>${esc(c.wear_short || "")}</small></span>
                 <span class="ws-price">${money(c.price)} ${change}</span>
@@ -1215,7 +1215,7 @@
                 return;
             }
             const fmt = iso => new Date(iso + "T00:00:00").toLocaleDateString(LOCALE, { day: "numeric", month: "short" });
-            $("wsWeek").textContent = `${T("{x}. HAFTA").replace("{x}", data.week)} · ${fmt(data.week_start)} – ${fmt(data.week_end)}`;
+            $("wsWeek").textContent = `${T("{x}. hafta").replace("{x}", data.week)} · ${fmt(data.week_start)} – ${fmt(data.week_end)}`;
             $("wsCards").innerHTML = data.cards.map(weeklyCard).join("");
             $("wsImportant").innerHTML = (data.important || []).map(importantChip).join("");
             $("wsNote").textContent = `${T("Skinport satış verisinden otomatik seçilir")} · ${T("güncellendi")} ${ago(data.fetched_at)}`;

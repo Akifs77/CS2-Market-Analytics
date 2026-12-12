@@ -203,12 +203,50 @@
         return false;
     }
 
+    // ---------- büyük harf yumuşatma ----------
+    // Tamamı BÜYÜK HARF yazılmış arayüz metinleri ("TAHMİN OLUŞTUR") cümle
+    // düzenine çevrilir ("Tahmin oluştur"). Kısaltmalar (USD, RSI, 30G...)
+    // ve özel adlar korunur. Kapatmak için: <html data-case="upper">.
+    const KEEP_UPPER = new Set(("USD TL TRY EUR RSI CSV ATH AI CS2 CS FN MW FT WW BS EV SMA EMA " +
+        "API ID URL MAE RMSE MAPE VAC IEM PGL BLAST ESL AWP AK-47 M4A4 M4A1-S USP-S P250 " +
+        "MP7 MP9 MP5-SD UMP-45 SSG SG AUG MAC-10 P90 CZ75-AUTO XM1014 G3SG1 SCAR-20 PP-BIZON MAG-7 " +
+        "P2000 R8 HLTV NAVI G2 FAZE MOUZ").split(" "));
+    const PROPER = { steam: "Steam", skinport: "Skinport", major: "Major", valve: "Valve",
+        doppler: "Doppler", holt: "Holt", counter: "Counter", strike: "Strike" };
+    const WORD_RE = /[A-Za-z0-9ÇĞİÖŞÜçğıöşü][A-Za-z0-9ÇĞİÖŞÜçğıöşü\-]*/g;
+
+    function soften(text) {
+        if (document.documentElement.dataset.case === "upper") return text;
+        const loc = lang === "tr" ? "tr" : "en";
+        let first = true;
+        return text.replace(WORD_RE, w => {
+            let out;
+            const up = w.toLocaleUpperCase(loc);
+            if (KEEP_UPPER.has(up) || KEEP_UPPER.has(w.toUpperCase())) out = w;
+            else if (/\d/.test(w)) out = w;
+            else {
+                const low = w.toLocaleLowerCase(loc);
+                out = PROPER[low] || PROPER[w.toLowerCase()] || low;
+                if (first) out = out.charAt(0).toLocaleUpperCase(loc) + out.slice(1);
+            }
+            first = false;
+            return out;
+        });
+    }
+
+    function shouldSoften(s) {
+        const core = splitEdges(s)[1];
+        if (!/[A-Za-zÇĞİÖŞÜçğıöşü]{3,}/.test(core)) return false;
+        return core === core.toLocaleUpperCase("tr") || core === core.toUpperCase();
+    }
+
     function translateTextNode(node) {
         const v = node.nodeValue;
         if (!v || !v.trim()) return;
         const parent = node.parentElement;
         if (!parent || skipped(parent)) return;
-        const r = translate(v);
+        let r = translate(v);
+        if (shouldSoften(r)) r = soften(r);
         if (r !== v) node.nodeValue = r;
     }
 
