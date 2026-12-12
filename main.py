@@ -22,7 +22,7 @@ import asyncio
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from server import deploy
+from server import deploy, site
 from server.db import init_db, ensure_history_table, init_feature_tables
 from server.routes import items, analytics, forecast, alerts, wear, inventory, fx, assistant, market, public, cases, pros
 from server.market_all import init_market_tables, automatic_market_refresher
@@ -78,6 +78,7 @@ for module in (items, analytics, forecast, alerts, wear, inventory, fx, assistan
 
 # Ön yüz dosyaları (index.html, market.html ...) aynı sunucudan. En sona
 # eklenir ki API yollarını gölgelemesin.
+site.install(app)          # sitemap.xml, robots.txt, alan adı yönlendirmesi
 deploy.install_static(app)
 
 
@@ -101,6 +102,9 @@ async def start_price_updater():
     app.state.market_refresher_task = asyncio.create_task(
         automatic_market_refresher()
     )
+
+    # İlk ziyaretçi beklemesin: piyasa dizinini ve asistan özetini önceden hazırla.
+    app.state.warmup_task = asyncio.create_task(asyncio.to_thread(deploy.warm_caches))
 
     print("Otomatik fiyat takip görevi başlatıldı.")
 

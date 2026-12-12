@@ -96,10 +96,11 @@ def _daily_limit() -> int:
 
 
 def _sdk_available() -> bool:
+    # Paketi içe aktarmadan bak: "import anthropic" ilk soruda ~2 sn sürüyordu.
     try:
-        import anthropic  # noqa: F401
-        return True
-    except ImportError:
+        import importlib.util
+        return importlib.util.find_spec("anthropic") is not None
+    except (ImportError, ValueError):
         return False
 
 
@@ -571,7 +572,50 @@ def skin_context(market_hash_name: str, allow_fetch: bool = True) -> dict | None
 # BAĞLAM: tüm piyasa (ana sayfa)
 # --------------------------------------------------
 
-def market_context() -> dict:
+# Takip edilen skinlerin metrik/tahmin özeti pahalıdır (her skin için geriye
+# dönük test). Ücretsiz sunucuda (0.1 CPU) her soruda baştan hesaplamak cevabı
+# ~15 sn geciktiriyordu; veri değişmedikçe ya da 5 dakika dolmadıkça önbellekten.
+_TRACKED_CACHE_TTL = 300
+_tracked_cache_lock = threading.Lock()
+_tracked_cache = {"stamp": None, "at": 0.0, "items": None}
+
+
+def _tracked_stamp() -> tuple:
+    with get_connection() as conn:
+        parts = [tuple(conn.execute("SELECT COUNT(*), MAX(id) FROM items").fetchone())]
+        for table in ("price_daily", "price_history", "steam_cache"):
+            try:
+                parts.append(tuple(conn.execute(
+                    f"SELECT COUNT(*), MAX(rowid) FROM {table}").fetchone()))
+            except Exception:
+                parts.append(None)
+    return tuple(parts)
+
+
+def _tracked_items() -> list:
+    import copy
+    import time as _time
+
+    stamp = _tracked_stamp()
+    now = _time.monotonic()
+    with _tracked_cache_lock:
+        cached = _tracked_cache["items"]
+        if (cached is not None and _tracked_cache["stamp"] == stamp
+                and now - _tracked_cache["at"] < _TRACKED_CACHE_TTL):
+            return copy.deepcopy(cached)
+
+    items = _compute_tracked_items()
+    with _tracked_cache_lock:
+        _tracked_cache.update(stamp=stamp, at=now, items=items)
+    return copy.deepcopy(items)
+
+
+def clear_context_cache() -> None:
+    with _tracked_cache_lock:
+        _tracked_cache.update(stamp=None, at=0.0, items=None)
+
+
+def _compute_tracked_items() -> list:
     with get_connection() as conn:
         rows = conn.execute("SELECT id, name, wear FROM items ORDER BY id").fetchall()
 
@@ -613,6 +657,12 @@ def market_context() -> dict:
             "forecast_reliability": fc.get("reliability"),
             "forecast_beats_naive": (fc.get("backtest") or {}).get("beats_naive"),
         })
+
+    return items
+
+
+def market_context() -> dict:
+    items = _tracked_items()
 
     today = datetime.now(timezone.utc).date()
     events = load_events()

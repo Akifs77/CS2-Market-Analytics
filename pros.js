@@ -326,6 +326,7 @@
         box.innerHTML = `<div class="ma-empty">${esc(T("Steam envanteri çekiliyor... (birkaç saniye sürebilir)"))}</div>`;
         btn.disabled = true;
         try {
+            if (window.spTrack) window.spTrack("steam-envanter");
             invData = await getJSON(`/pros/inventory?profile=${encodeURIComponent(profile)}${refresh ? "&refresh=1" : ""}`);
             try { localStorage.setItem(LAST_KEY, profile); } catch (e) { /* özel mod */ }
             renderInventory();

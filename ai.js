@@ -320,6 +320,7 @@
         input.value = "";
         autosize();
         setBusy(true);
+        if (window.spTrack) window.spTrack("ai-soru");
 
         try {
             const r = await fetch(`${API_URL}/assistant/chat`, {

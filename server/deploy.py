@@ -34,7 +34,7 @@ from pathlib import Path
 from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
 
-from . import config
+from . import config, site
 
 
 def _flag(name: str) -> bool:
@@ -91,6 +91,21 @@ def restore_seed_db() -> bool:
     tmp.replace(db_path)
     print(f"Veritabanı tohum kopyadan kuruldu: {seed.name}")
     return True
+
+
+def warm_caches() -> None:
+    """Sunucu açılınca pahalı hesapları bir kez yapar (arka planda).
+
+    Ücretsiz sunucu uyandıktan sonra ilk AI sorusu ve Tüm Skinler tablosu
+    bu hesapları beklemesin diye. Hata olursa sessizce geçer."""
+    started = time.monotonic()
+    try:
+        from . import market_all, assistant
+        market_all._load_index()
+        assistant.market_context()
+        print(f"Önbellekler hazır ({time.monotonic() - started:.1f} sn).")
+    except Exception as error:  # pragma: no cover - sadece günlük
+        print(f"Önbellek ısıtma atlandı: {error}")
 
 
 # --------------------------------------------------
@@ -307,20 +322,23 @@ def install_static(app: FastAPI) -> None:
             return None
         return target
 
-    def _not_found():
+    def _not_found(request: Request):
         page = root / "404.html"
         if page.exists():
-            return FileResponse(page, status_code=404)
+            return site.page_response(page, "404.html", request, status_code=404)
         return JSONResponse({"detail": "Not Found"}, status_code=404)
 
     @app.get("/", include_in_schema=False)
-    def frontend_index():
-        return FileResponse(root / "index.html")
+    def frontend_index(request: Request):
+        return site.page_response(root / "index.html", "index.html", request)
 
     @app.get("/{name:path}", include_in_schema=False)
-    def frontend_file(name: str):
+    def frontend_file(name: str, request: Request):
         target = _resolve(name)
         if target is None:
-            return _not_found()
+            return _not_found(request)
+        if target.suffix.lower() == ".html":
+            # Alan adı, sayaç kodu ve skin başlığı sayfaya burada eklenir.
+            return site.page_response(target, target.name, request)
         headers = {"Cache-Control": "public, max-age=300"}
         return FileResponse(target, headers=headers)
