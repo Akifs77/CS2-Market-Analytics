@@ -1254,7 +1254,7 @@ async function loadPrediction(forecastDays = 7) {
 
     try {
         const response = await fetch(
-            `${API_URL}/items/${encodeURIComponent(itemId)}/prediction?days=30&forecast_days=${currentForecastDays}`
+            `${API_URL}/items/${encodeURIComponent(itemId)}/prediction?days=30&forecast_days=${currentForecastDays}&lang=${window.ForecastExplain ? ForecastExplain.lang() : "tr"}`
         );
 
         const result = await response.json();
@@ -1369,6 +1369,11 @@ function renderPrediction(result) {
         "Tahminler geçmiş fiyat gözlemlerine dayalı istatistiksel tahminlerdir; gelecekteki fiyatları garanti etmez.";
 
     setText("forecastWarning", warning);
+
+    // "Bu tahmin neye dayanıyor?" paneli (forecast-explain.js)
+    if (window.ForecastExplain) {
+        ForecastExplain.render("forecastExplain", result.explanation || null);
+    }
 
     const hasConfidenceRange =
         lastPrediction.lower !== lastPrediction.price ||

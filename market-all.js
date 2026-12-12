@@ -757,9 +757,12 @@
         const body = $("maModalBody");
         body.innerHTML = `<div class="ma-empty">${esc(T("Yükleniyor..."))}</div>`;
         try {
-            const data = await getJSON(`/market/skin?name=${encodeURIComponent(name)}`);
+            const data = await getJSON(`/market/skin?name=${encodeURIComponent(name)}&lang=${fxLang()}`);
             if (modalName !== name) return;
             renderSkin(data);
+            if (window.ForecastExplain && data.forecast_explain) {
+                ForecastExplain.render("maFcExplain", data.forecast_explain);
+            }
             // kolaylik.js: son bakılanlar + favori yıldızı için haber ver
             try {
                 const mk = data.market || {}, inf = data.info || {};
@@ -856,7 +859,8 @@
                     <h4>${esc(T("Sinyal"))} ${signalBadge(m.signal)} <small class="ma-muted">${esc(T("puan"))} ${m.signal.score}</small></h4>
                     <ul class="ma-factors">${factors || `<li class="ma-muted">${esc(T("Yeterli veri yok."))}</li>`}</ul>
                 </div>
-            </div>` : `<p class="ma-empty">${esc(T("Bu skin son 90 günde Skinport'ta satılmamış."))}</p>`}
+            </div>
+            <div class="fx-wrap" id="maFcExplain" hidden></div>` : `<p class="ma-empty">${esc(T("Bu skin son 90 günde Skinport'ta satılmamış."))}</p>`}
 
             <div class="ma-box ma-deep" id="maDeep">
                 <h4>${esc(T("Derin analiz"))} <small class="ma-muted" id="maDeepSource"></small>
@@ -868,12 +872,16 @@
             <p class="ma-disclaimer">${esc(T("Fiyatlar Skinport satışlarından (USD) gelir ve Steam fiyatından farklı olabilir. Tahminler geçmiş verilere dayalı istatistiksel tahminlerdir; yatırım tavsiyesi değildir."))}</p>`;
     }
 
+    function fxLang() {
+        return window.ForecastExplain ? ForecastExplain.lang() : "tr";
+    }
+
     async function loadDeep(name, refresh) {
         const body = $("maDeepBody");
         if (!body) return;
         body.textContent = T("Fiyat geçmişi yükleniyor...");
         try {
-            const data = await getJSON(`/market/skin?name=${encodeURIComponent(name)}&history=1${refresh ? "&refresh=1" : ""}`);
+            const data = await getJSON(`/market/skin?name=${encodeURIComponent(name)}&history=1&lang=${fxLang()}${refresh ? "&refresh=1" : ""}`);
             if (modalName !== name) return;
             renderDeep(data.history);
         } catch (error) {
@@ -922,6 +930,10 @@
         if (sig.label) addChip("Sinyal (geçmiş)", esc(T(sig.label)));
 
         body.innerHTML = chips.length ? `<div class="ma-stats ma-stats-sm">${chips.join("")}</div>` : "";
+        // Geri testli tahmin varsa açıklama paneli hızlı tahmin yerine onu gösterir.
+        if (fc.success && fc.explanation && window.ForecastExplain && $("maFcExplain")) {
+            ForecastExplain.render("maFcExplain", fc.explanation);
+        }
         if (fc.message && !fc.success) body.innerHTML += `<p class="ma-muted">${esc(T(fc.message))}</p>`;
         drawDeepChart(h.series || [], preds);
     }

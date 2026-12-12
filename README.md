@@ -54,6 +54,8 @@
 2. **Walk-forward backtest:** for each of the last 120 days, every model sees only the data up to that day and predicts 1 to N days ahead. The prediction is then compared with the real price. This gives MAE, MAPE, RMSE and directional accuracy for every model without looking into the future.
 3. **Model choice:** the model with the lowest MAE wins. The app also reports whether it beats the naive "price stays the same" baseline, because for many skins it does not.
 4. **Interval:** the 90% band comes from the winning model's own backtest errors, so it widens when the model has been wrong before.
+5. **Events (Majors, cases, updates, Steam sales):** `market_events.py` holds a calendar of past and announced events. For each event type the app measures how this skin reacted in its own history (price change in the event window minus its normal trend) and blends that with a small, cautious default for the item type (e.g. souvenirs soften during a Major, prices dip during Steam sales). Events inside the forecast horizon shift the forecast; game updates only widen the interval because their direction can't be known.
+6. **Explanation:** every forecast comes with a "what is this based on?" panel: the factors and their weights, a 0–100 confidence score (history length, backtest gain, direction accuracy, forecast error, event uncertainty), the events included, the skin's past event reactions and the full reasoning, in Turkish or English.
 
 The signal and the forecast are statistical estimates, not financial advice.
 
@@ -61,7 +63,8 @@ The signal and the forecast are statistical estimates, not financial advice.
 
 ```
 main.py                  FastAPI app: CORS, routers, background tasks
-analysis.py              series building, indicators, backtest, forecast, signal
+analysis.py              series building, indicators, backtest, forecast, signal, forecast explanation
+market_events.py         event calendar (Majors, cases, updates, Steam sales) and event effects
 steam_history.py         Steam price history importer (also a CLI)
 server/
   config.py              settings and constants
@@ -185,7 +188,8 @@ The tests use a temporary database and block all network calls, so they never to
 | GET | `/items` | tracked skins with current prices |
 | POST | `/watchlist` | add a skin from the catalog |
 | GET | `/items/{id}/analytics` | metrics and indicators |
-| GET | `/items/{id}/prediction` | forecast with a 90% interval |
+| GET | `/items/{id}/prediction` | forecast with a 90% interval and an explanation (`lang` = tr or en) |
+| GET | `/events` | event calendar and upcoming events (`lang` = tr or en) |
 | GET | `/items/{id}/prediction/models` | backtest results of all models |
 | GET | `/items/{id}/signal` | buy/sell signal |
 | GET | `/items/{id}/wear-compare` | prices by wear |

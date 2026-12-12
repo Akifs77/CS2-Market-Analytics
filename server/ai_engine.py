@@ -591,6 +591,21 @@ def item_facts(ctx: dict, message: str, lang: str, rng: random.Random) -> list:
              f"The model sees {direction} a month out: {usd(fc30.get('predicted_price'))} ({pc(ch, lang)}). "
              f"Bad case {usd(lo90)}, good case {usd(hi90)}."),
         ])
+        fc_events = [e for e in fc30.get("events") or [] if abs(e.get("applied_percent") or 0) >= 0.05]
+        if fc_events:
+            ev_tr = ", ".join(f"{tx(e['title'], 'tr')} ({pc(e['applied_percent'], 'tr')})" for e in fc_events)
+            ev_en = ", ".join(f"{e.get('title_en') or tx(e['title'], 'en')} ({pc(e['applied_percent'], 'en')})" for e in fc_events)
+            b.add("fc_events", {"forecast", "events", "summary"}, 7, [
+                (f"Tahmine takvimdeki olaylar da katıldı: {ev_tr}. Trend tek başına {pc(fc30.get('base_change_percent'), lang)} diyordu, "
+                 f"olaylarla birlikte {pc(ch, lang)} oldu.",
+                 f"Calendar events are included in the forecast: {ev_en}. The trend alone said {pc(fc30.get('base_change_percent'), lang)}; "
+                 f"with events it becomes {pc(ch, lang)}."),
+            ])
+        if fc30.get("confidence_score") is not None:
+            b.add("fc_conf", {"reliability"}, 6, [
+                (f"Tahmin güven puanı: **{fc30['confidence_score']}/100** (veri uzunluğu, geri test, yön doğruluğu, oynaklık ve olay belirsizliğinden).",
+                 f"Forecast confidence score: **{fc30['confidence_score']}/100** (from history length, backtest, direction accuracy, volatility and event uncertainty)."),
+            ])
         bt = fc30.get("backtest") or {}
         models = bt.get("models") or {}
         best = models.get(bt.get("best_model")) or {}

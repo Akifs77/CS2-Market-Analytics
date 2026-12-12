@@ -3,6 +3,7 @@
 from fastapi import APIRouter, HTTPException
 
 import analysis
+import market_events
 import steam_history
 
 from .. import config
@@ -20,7 +21,8 @@ router = APIRouter()
 def predict_item_price(
     item_id: int,
     days: int = 30,
-    forecast_days: int = 7
+    forecast_days: int = 7,
+    lang: str = "tr",
 ):
     # "days" eski istemcilerle uyum için duruyor; modeller mevcut
     # geçmişin tamamını (en fazla 730 gün) kullanır.
@@ -31,7 +33,8 @@ def predict_item_price(
         )
 
     item, series = load_item_series(item_id)
-    result = analysis.forecast(series, forecast_days)
+    result = analysis.forecast(series, forecast_days, item_name=item["name"],
+                               lang="en" if lang == "en" else "tr")
 
     return {
         "item_id": item_id,
@@ -170,3 +173,17 @@ def get_all_signals():
             result[item_id] = {"label": "Hata", "label_key": "unknown", "score": None,
                                "error": str(error)}
     return result
+
+
+# ---------- Piyasa olay takvimi (Major, kasa, güncelleme, Steam indirimi) ----------
+
+
+@router.get("/events")
+def list_events(lang: str = "tr"):
+    lang = "en" if lang == "en" else "tr"
+    from datetime import datetime, timezone
+    today = datetime.now(timezone.utc).date()
+    return {
+        "events": market_events.public_events(lang),
+        "upcoming": market_events.next_events(today, lang, limit=8),
+    }

@@ -30,6 +30,7 @@ from datetime import datetime, timezone, timedelta, date
 import requests
 
 import analysis
+import market_events
 import steam_history
 
 from .db import get_connection
@@ -473,6 +474,24 @@ def _pct(new, old):
     return round((new / old - 1) * 100, 2)
 
 
+_EVENT_CACHE: dict = {}
+
+
+def _quick_event_factor(category: str, horizon: int):
+    """Skinport hızlı tahmini için olay etkisi (sadece skin türüne göre varsayım).
+    Gün + tür + ufuk başına önbelleklenir (16 bin satırda tekrar hesaplanmaz)."""
+    today = datetime.now(timezone.utc).date()
+    key = (today, category, horizon)
+    hit = _EVENT_CACHE.get(key)
+    if hit is None:
+        if len(_EVENT_CACHE) > 200:
+            _EVENT_CACHE.clear()
+        up = market_events.upcoming_effects(today, horizon, category, {})
+        hit = (up["log_factors"][-1] if up["log_factors"] else 0.0, up["sigma_mult"])
+        _EVENT_CACHE[key] = hit
+    return hit
+
+
 def analyze_row(r: dict) -> dict:
     """Bir skinin satış özetinden fiyat, trend, oynaklık, tahmin ve sinyal üretir."""
 
@@ -536,16 +555,21 @@ def analyze_row(r: dict) -> dict:
     forecast = None
     if price and slope is not None:
         damp = 0.5  # trendin yarısı devam eder varsayımı (aşırı iyimserliği önler)
+        category = market_events.item_category(r.get("market_hash_name"))
         def project(h):
-            change = math.exp(slope * damp * h) - 1
-            change = max(min(change, 0.35), -0.35)
+            trend = math.exp(slope * damp * h) - 1
+            trend = max(min(trend, 0.35), -0.35)
+            ev_log, ev_sigma = _quick_event_factor(category, h)
+            change = (1 + trend) * math.exp(ev_log) - 1
             mid = price * (1 + change)
-            spread = 1.645 * (sigma or 0.03) * math.sqrt(h)
+            spread = 1.645 * (sigma or 0.03) * math.sqrt(h) * ev_sigma
             return {
                 "price": round(mid, 2),
                 "low": round(mid * math.exp(-spread), 2),
                 "high": round(mid * math.exp(spread), 2),
                 "change": round(change * 100, 2),
+                "trend_change": round(trend * 100, 2),
+                "event_change": round((math.exp(ev_log) - 1) * 100, 2),
             }
         if vol30 >= 60 and len(points) >= 3:
             confidence = "high"
@@ -553,7 +577,9 @@ def analyze_row(r: dict) -> dict:
             confidence = "medium"
         else:
             confidence = "low"
-        forecast = {"d7": project(7), "d30": project(30), "confidence": confidence}
+        forecast = {"d7": project(7), "d30": project(30), "confidence": confidence,
+                    "slope_per_day": round(slope, 6), "periods": len(points),
+                    "sigma": round(sigma, 5) if sigma else None}
 
     # Sinyal: pozitif = ucuz görünüyor (mevcut site sinyaliyle aynı yön).
     score = 0.0
@@ -1204,7 +1230,7 @@ def _steam_history_series(market_hash_name: str, refresh: bool = False):
     return [(r["date"], r["price"], r["volume"]) for r in rows], status_text
 
 
-def deep_history(market_hash_name: str, snaps, refresh: bool = False):
+def deep_history(market_hash_name: str, snaps, refresh: bool = False, lang: str = "tr"):
     """Steam geçmişi (yoksa sitenin günlük kayıtları) + metrik/tahmin/sinyal.
     Skin penceresi ve kasa penceresi ortak kullanır."""
 
@@ -1231,7 +1257,7 @@ def deep_history(market_hash_name: str, snaps, refresh: bool = False):
         except Exception as error:
             history["metrics_error"] = str(error)
         try:
-            fc = analysis.forecast(series, 30)
+            fc = analysis.forecast(series, 30, item_name=market_hash_name, lang=lang)
             fc.pop("_errors", None)
             history["forecast"] = fc
         except Exception as error:
@@ -1243,7 +1269,8 @@ def deep_history(market_hash_name: str, snaps, refresh: bool = False):
     return _jsonable(history)
 
 
-def skin_detail(market_hash_name: str, with_history: bool = False, refresh: bool = False):
+def skin_detail(market_hash_name: str, with_history: bool = False, refresh: bool = False,
+                lang: str = "tr"):
     _load_index()
     row = (_state["by_name"] or {}).get(market_hash_name)
     base, wear, variant = parse_market_name(market_hash_name)
@@ -1278,12 +1305,122 @@ def skin_detail(market_hash_name: str, with_history: bool = False, refresh: bool
         "siblings": siblings,
         "snapshots": [{"date": s["date"], "price": s["price"], "volume": s["volume"]} for s in snaps],
         "history": None,
+        "forecast_explain": quick_explanation(row, market_hash_name, lang) if row else None,
     }
 
     if with_history:
-        result["history"] = deep_history(market_hash_name, snaps, refresh=refresh)
+        result["history"] = deep_history(market_hash_name, snaps, refresh=refresh, lang=lang)
 
     return result
+
+
+def quick_explanation(row: dict, market_hash_name: str, lang: str = "tr") -> dict | None:
+    """Skinport özetinden yapılan hızlı 30 günlük tahminin açıklaması
+    (Steam geçmişi olmayan skinler için; skin penceresinde gösterilir)."""
+
+    fc = (row or {}).get("forecast")
+    if not fc:
+        return None
+    en = lang == "en"
+    L = (lambda tr, eng: eng if en else tr)
+    pf = lambda v: f"{v:+.1f}%"
+    d30 = fc["d30"]
+    today = datetime.now(timezone.utc).date()
+    category = market_events.item_category(market_hash_name)
+    up = market_events.upcoming_effects(today, 30, category, {}, lang)
+
+    trend_log = math.log(1 + d30.get("trend_change", d30["change"]) / 100)
+    drivers = [{
+        "key": "model",
+        "name": L("Satış ortalamalarındaki trend", "Trend in sales averages"),
+        "effect_percent": d30.get("trend_change", d30["change"]),
+        "_log": trend_log,
+        "note": L("Son 90 günün dönem ortalamalarına (24 saat, 1-7 gün, 7-30 gün, 30-90 gün) hacim ağırlıklı bir eğim oturtuldu; "
+                  "trendin yarısının devam edeceği varsayıldı ve etki ±%35 ile sınırlandı.",
+                  "A volume-weighted slope was fitted to the period averages of the last 90 days (24h, 1-7d, 7-30d, 30-90d); "
+                  "half of the trend is assumed to continue, capped at ±35%."),
+        "source": "model",
+    }]
+    for ev in up["events"]:
+        if ev["type"] == "update":
+            continue
+        drivers.append({
+            "key": "event", "name": ev["title"], "type": ev["type"],
+            "effect_percent": ev["applied_percent"], "_log": math.log(1 + ev["applied_percent"] / 100),
+            "note": (ev["reason"] + " " + L("Bu skin için uzun geçmiş yok; skin türü için genel eğilim kullanıldı.",
+                                            "No long history for this skin; the general trend for this item type was used.")).strip(),
+            "source": "prior",
+        })
+    total = sum(abs(d["_log"]) for d in drivers)
+    for d in drivers:
+        d["share_percent"] = round(abs(d["_log"]) / total * 100) if total > 1e-9 else (100 if d["key"] == "model" else 0)
+        del d["_log"]
+
+    vol30 = row.get("volume_30d") or 0
+    periods = fc.get("periods") or 0
+    parts = [
+        {"key": "data", "name": L("Satış hacmi", "Sales volume"), "points": round(min(vol30 / 60, 1) * 35, 1), "max": 35,
+         "note": L(f"Son 30 günde {vol30} satış (tam puan için 60+)", f"{vol30} sales in the last 30 days (60+ for full marks)")},
+        {"key": "periods", "name": L("Dolu dönem sayısı", "Periods with sales"), "points": round(periods / 4 * 20, 1), "max": 20,
+         "note": L(f"4 dönemden {periods} tanesinde satış var", f"{periods} of 4 periods have sales")},
+    ]
+    sig = fc.get("sigma") or 0.03
+    parts.append({"key": "volatility", "name": L("Fiyat sakinliği", "Price stability"),
+                  "points": round(25 * (1 - min(sig / 0.06, 1)), 1), "max": 25,
+                  "note": L(f"30 günlük min-maks aralığından günlük oynaklık ≈ %{sig * 100:.1f}",
+                            f"Daily volatility from the 30-day min-max range ≈ {sig * 100:.1f}%")})
+    risky = sum(1 for ev in up["events"] if ev["type"] in ("major", "case", "update"))
+    mild = sum(1 for ev in up["events"] if ev["type"] == "sale")
+    parts.append({"key": "events", "name": L("Olay belirsizliği", "Event uncertainty"),
+                  "points": max(0, 10 - 3 * risky - mild), "max": 10,
+                  "note": L(f"Ufukta {risky + mild} olay var" if risky + mild else "Ufukta bilinen olay yok",
+                            f"{risky + mild} event(s) within the horizon" if risky + mild else "No known events within the horizon")})
+    # Steam geçmişi olmadan geri test yapılamaz: puan en fazla 70.
+    score = int(round(max(5, min(70, sum(p["points"] for p in parts)))))
+    key = "high" if score >= 65 else "medium" if score >= 40 else "low"
+    label = {"high": L("Yüksek", "High"), "medium": L("Orta", "Medium"), "low": L("Düşük", "Low")}[key]
+
+    def money(v):
+        return f"${v:,.2f}" if v else "—"
+
+    basis = [
+        L(f"Veri: Skinport'un son 90 günlük satış özetleri: 24 saat ({row.get('volume_24h') or 0} satış), 7 gün ({row.get('volume_7d') or 0}), "
+          f"30 gün ({vol30}), 90 gün ({row.get('volume_90d') or 0}). 30 günlük ortalama {money(row.get('avg_30d'))}, 90 günlük {money(row.get('avg_90d'))}.",
+          f"Data: Skinport sales summaries for the last 90 days: 24h ({row.get('volume_24h') or 0} sales), 7d ({row.get('volume_7d') or 0}), "
+          f"30d ({vol30}), 90d ({row.get('volume_90d') or 0}). 30-day average {money(row.get('avg_30d'))}, 90-day {money(row.get('avg_90d'))}."),
+        L(f"Model: dönem ortalamalarından hacim ağırlıklı log-doğrusal trend. Trend tek başına 30 günde {pf(d30.get('trend_change', d30['change']))} diyor.",
+          f"Model: volume-weighted log-linear trend over the period averages. The trend alone says {pf(d30.get('trend_change', d30['change']))} over 30 days."),
+    ]
+    if up["events"]:
+        names = ", ".join(f"{e['title']} ({e['type_label']})" for e in up["events"])
+        basis.append(L(f"Olaylar: {names}. Toplam olay etkisi {pf(d30.get('event_change', 0))}.",
+                       f"Events: {names}. Total event effect {pf(d30.get('event_change', 0))}."))
+    else:
+        basis.append(L("Olaylar: önümüzdeki 30 günde takvimde bilinen olay yok.", "Events: no known events in the next 30 days."))
+    basis.append(L("Aralık: 30 günlük min-maks aralığından tahmin edilen oynaklıkla %90 aralık"
+                   + (f"; olaylar yüzünden %{(up['sigma_mult'] - 1) * 100:.0f} genişletildi." if up["sigma_mult"] > 1.001 else "."),
+                   "Range: 90% band from volatility estimated from the 30-day min-max range"
+                   + (f"; widened by {(up['sigma_mult'] - 1) * 100:.0f}% because of the events." if up["sigma_mult"] > 1.001 else ".")))
+    basis.append(L(f"Skin türü: {market_events.category_label(category, lang)}. Olay etkileri bu türe göre seçildi.",
+                   f"Item type: {market_events.category_label(category, lang)}. Event effects were chosen for this type."))
+
+    top = max(drivers, key=lambda d: d["share_percent"])
+    summary = L(f"30 gün sonrası için beklenen değişim {pf(d30['change'])}. En büyük etken: {top['name']} (ağırlık %{top['share_percent']}). Güven: {label} ({score}/100).",
+                f"Expected change over 30 days: {pf(d30['change'])}. Biggest factor: {top['name']} (weight {top['share_percent']}%). Confidence: {label} ({score}/100).")
+    caveats = [L("Bu hızlı tahmin; skin için Steam geçmişi yüklenirse geri testli model ve skinin geçmiş olay tepkileri kullanılır.",
+                 "This is a quick forecast; when Steam history is available, the backtested model and the skin's own event reactions are used."),
+               L("Bu bir yatırım tavsiyesi değildir.", "This is not investment advice.")]
+    return {
+        "lang": "en" if en else "tr", "quick": True, "summary": summary,
+        "expected_price": d30["price"], "expected_change_percent": d30["change"],
+        "base_change_percent": d30.get("trend_change"), "event_change_percent": d30.get("event_change"),
+        "confidence": {"score": score, "key": key, "label": label, "parts": parts},
+        "drivers": drivers, "basis": basis,
+        "category": {"key": category, "label": market_events.category_label(category, lang)},
+        "events_upcoming": up["events"], "events_next": market_events.next_events(today, lang),
+        "event_history": [], "band_widening_percent": round((up["sigma_mult"] - 1) * 100),
+        "caveats": caveats,
+    }
 
 
 def _skinport_bucket_rows(market_hash_name: str, today: date | None = None):

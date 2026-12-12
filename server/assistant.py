@@ -26,6 +26,7 @@ from collections import Counter
 from datetime import date, datetime, timedelta, timezone
 
 import analysis
+import market_events
 
 from . import ai_engine, skin_profile
 
@@ -169,22 +170,21 @@ EVENT_TYPE_NAMES = {
     "update": "Oyun güncellemesi",
     "major": "Major turnuvası",
     "market": "Piyasa olayı",
+    "sale": "Steam indirimi",
 }
 
 
 def load_events() -> list[dict]:
-    try:
-        text = EVENTS_PATH.read_text(encoding="utf-8")
-    except OSError:
-        return []
+    """Olay takvimi: market_events.EVENTS (events.js grafikler için aynı listeyi taşır)."""
     events = []
-    for match in _EVENT_RE.finditer(text):
-        start = date.fromisoformat(match["date"])
-        end = date.fromisoformat(match["end"]) if match["end"] else start
+    for e in market_events.EVENTS:
+        start = date.fromisoformat(e["date"])
+        end = date.fromisoformat(e["end"]) if e.get("end") else start
         events.append({
-            "date": start, "end": end, "type": match["type"],
-            "type_name": EVENT_TYPE_NAMES.get(match["type"], match["type"]),
-            "title": match["title"],
+            "date": start, "end": end, "type": e["type"],
+            "type_name": EVENT_TYPE_NAMES.get(e["type"], e["type"]),
+            "title": e["tr"],
+            "title_en": e["en"],
         })
     return events
 
@@ -213,8 +213,8 @@ def _pct(a, b):
     return round((a / b - 1) * 100, 1)
 
 
-def _forecast_summary(series, horizon):
-    fc = analysis.forecast(series, horizon)
+def _forecast_summary(series, horizon, name=None):
+    fc = analysis.forecast(series, horizon, item_name=name)
     if not fc.get("success"):
         return {"success": False, "message": fc.get("message") or fc.get("warning")}
     last = (fc.get("predictions") or [{}])[-1]
@@ -246,6 +246,30 @@ def _forecast_summary(series, horizon):
             },
         },
         "warning": fc.get("warning"),
+        **_forecast_explain_brief(fc),
+    }
+
+
+def _forecast_explain_brief(fc) -> dict:
+    """Tahmin açıklamasından asistan için kısa özet (olay etkileri, güven puanı, etkenler)."""
+    ex = fc.get("explanation") or {}
+    if not ex:
+        return {}
+    titles_en = {e["date"] + e["type"]: e["en"] for e in market_events.EVENTS}
+    return {
+        "confidence_score": (ex.get("confidence") or {}).get("score"),
+        "base_change_percent": ex.get("base_change_percent"),
+        "event_change_percent": ex.get("event_change_percent"),
+        "drivers": [
+            {"name": d["name"], "effect_percent": d["effect_percent"], "share_percent": d["share_percent"]}
+            for d in ex.get("drivers") or []
+        ],
+        "events": [
+            {"title": e["title"], "title_en": titles_en.get(e["date"] + e["type"], e["title"]),
+             "type": e["type"], "date": e["date"], "end": e.get("end"), "in_days": e["in_days"],
+             "ongoing": e["ongoing"], "applied_percent": e["applied_percent"], "source": e["source"]}
+            for e in ex.get("events_upcoming") or []
+        ],
     }
 
 
@@ -389,7 +413,7 @@ def _own_daily(market_hash_name: str, limit: int = 8) -> list:
     return [{"date": r["date"], "price": r["price"], "volume": r["volume"]} for r in reversed(rows) if r["price"]]
 
 
-def _series_block(series, events, today) -> dict:
+def _series_block(series, events, today, name=None) -> dict:
     """Günlük fiyat serisinden metrikler, tahminler, sinyal ve olaylar."""
     # Son kayıt eskiyse (ör. Steam'de artık satılmayan skin) pencereyi son kayda kadar uzat.
     stale_days = max(0, (today - series[-1]["date"]).days)
@@ -409,8 +433,8 @@ def _series_block(series, events, today) -> dict:
         "last_365d": {k: m365.get(k) for k in (
             "lowest_price", "highest_price", "average_price", "change_percent")},
         "indicators": ind,
-        "forecast_7d": _forecast_summary(series, 7),
-        "forecast_30d": _forecast_summary(series, 30),
+        "forecast_7d": _forecast_summary(series, 7, name),
+        "forecast_30d": _forecast_summary(series, 30, name),
         "signal": {
             "label": sig.get("label"),
             "score": sig.get("score"),
@@ -456,7 +480,7 @@ def item_context(item_id: int) -> dict:
 
     events = load_events()
     today = datetime.now(timezone.utc).date()
-    block = _series_block(series, events, today)
+    block = _series_block(series, events, today, mhn)
     live = _live_listing(item_id)
     steam_ref = (live or {}).get("lowest_listing") or block["last_price"]
 
@@ -532,7 +556,7 @@ def skin_context(market_hash_name: str, allow_fetch: bool = True) -> dict | None
         try:
             series = analysis.build_series(rows, [])
             if series:
-                ctx.update(_series_block(series, events, today))
+                ctx.update(_series_block(series, events, today, market_hash_name))
                 ctx["series_source"] = "steam_history"
         except Exception as error:
             print(f"Skin analizi yapılamadı ({market_hash_name}): {error}")
@@ -564,7 +588,7 @@ def market_context() -> dict:
         m = analysis.compute_metrics(series, 30)
         ind = m.get("indicators") or {}
         sig = analysis.signal(series, 30)
-        fc = _forecast_summary(series, 30)
+        fc = _forecast_summary(series, 30, row["name"])
         items.append({
             "item_id": row["id"],
             "name": row["name"],

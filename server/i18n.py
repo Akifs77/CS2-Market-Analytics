@@ -94,6 +94,17 @@ _PATTERNS_EN = [
 ]
 
 
+# Olay takvimi (market_events.py) başlıkları ve türleri.
+try:
+    import market_events as _me
+    for _e in _me.EVENTS:
+        _EXACT_EN.setdefault(_e["tr"], _e["en"])
+    for _tr, _en in _me.TYPE_LABELS.values():
+        _EXACT_EN.setdefault(_tr, _en)
+except Exception:  # pragma: no cover
+    pass
+
+
 def tx(value, lang: str):
     """Bilinen Türkçe etiketi seçili dile çevirir; bilinmiyorsa aynen döndürür."""
     if lang != "en" or not isinstance(value, str):

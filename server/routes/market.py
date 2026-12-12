@@ -98,9 +98,11 @@ def market_skin(
     name: str = Query(..., min_length=3, max_length=200),
     history: bool = False,
     refresh: bool = False,
+    lang: str = "tr",
 ):
     _ensure()
-    detail = market_all.skin_detail(name, with_history=history, refresh=refresh)
+    detail = market_all.skin_detail(name, with_history=history, refresh=refresh,
+                                    lang="en" if lang == "en" else "tr")
     if detail is None:
         raise HTTPException(status_code=404, detail="Skin bulunamadı.")
     return detail

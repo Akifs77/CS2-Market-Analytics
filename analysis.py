@@ -24,6 +24,14 @@ MAX_TRAIN_DAYS = 730
 DEFAULT_TEST_ORIGINS = 120
 MIN_TEST_ORIGINS = 20
 
+MODEL_NAMES_EN = {
+    "naive": "Constant price (naive)",
+    "drift": "Trend continuation (drift)",
+    "moving_average": "30-day average",
+    "holt": "Holt exponential smoothing",
+    "linear_regression": "Linear regression (60 days)",
+}
+
 MODEL_NAMES = {
     "naive": "Sabit fiyat (naive)",
     "drift": "Trend sürüklenmesi (drift)",
@@ -606,9 +614,26 @@ def backtest(series: list[dict], horizon: int,
     }
 
 
-def forecast(series: list[dict], horizon: int) -> dict:
-    """Geri testte en iyi çıkan modelle tahmin + ampirik %90 aralık üretir."""
+def forecast(series: list[dict], horizon: int, item_name: str | None = None,
+             lang: str = "tr", use_events: bool = True) -> dict:
+    """Geri testte en iyi çıkan modelle tahmin + ampirik %90 aralık üretir.
 
+    use_events=True: takvimdeki Major / kasa / güncelleme / Steam indirimi
+    etkileri tahmine eklenir ve "explanation" alanında tahminin neye
+    dayandığı (etkenler, ağırlıklar, güven puanı) açıklanır.
+    """
+
+    result = _base_forecast(series, horizon)
+    if result.get("success") and use_events:
+        try:
+            _apply_events_and_explain(result, series, horizon, item_name, lang)
+        except Exception as error:  # açıklama hatası tahmini bozmasın
+            result["explanation_error"] = str(error)
+    result.pop("_bt", None)
+    return result
+
+
+def _base_forecast(series: list[dict], horizon: int) -> dict:
     distinct_days = len(series)
 
     if distinct_days < 5:
@@ -744,6 +769,295 @@ def forecast(series: list[dict], horizon: int) -> dict:
         "backtest": public_bt,
         "warning": warning,
     }
+
+
+# --------------------------------------------------
+# OLAY ETKİSİ + "BU TAHMİN NEYE DAYANIYOR?" AÇIKLAMASI
+# --------------------------------------------------
+
+_MODEL_DRIVER = {
+    "naive": ("Mevcut fiyat (yön beklenmiyor)", "Current price (no direction expected)",
+              "Geri testte hiçbir trend modeli 'fiyat aynı kalır' varsayımını geçemedi; bu yüzden fiyat yönü tahmin edilmiyor.",
+              "No trend model beat the 'price stays the same' assumption in the backtest, so no price direction is predicted."),
+    "drift": ("Son 90 günün trendi", "Trend of the last 90 days",
+              "Son 90 günde ortalama günlük değişim neyse onun devam ettiği varsayılır.",
+              "Assumes the average daily change of the last 90 days continues."),
+    "moving_average": ("30 günlük ortalamaya dönüş", "Return to the 30-day average",
+                       "Fiyatın son 30 günün ortalamasına doğru döneceği varsayılır.",
+                       "Assumes the price moves back towards its 30-day average."),
+    "holt": ("Sönümlenen trend (Holt)", "Damped trend (Holt)",
+             "Güncel fiyat seviyesi ve trend birlikte izlenir; trendin zamanla yavaşladığı varsayılır.",
+             "Tracks the current level and trend together, assuming the trend slows over time."),
+    "linear_regression": ("Son 60 günün doğrusal trendi", "Linear trend of the last 60 days",
+                          "Son 60 günün fiyatlarına düz bir çizgi oturtulur ve uzatılır.",
+                          "Fits a straight line to the last 60 days and extends it."),
+}
+
+
+def _confidence_label(score, lang):
+    if score >= 65:
+        return "high", ("Yüksek" if lang != "en" else "High")
+    if score >= 40:
+        return "medium", ("Orta" if lang != "en" else "Medium")
+    return "low", ("Düşük" if lang != "en" else "Low")
+
+
+def _fmt_pct(value, digits=1):
+    return f"{value:+.{digits}f}%"
+
+
+def _apply_events_and_explain(result, series, horizon, item_name, lang):
+    import market_events as me
+
+    en = lang == "en"
+    L = (lambda tr, eng: eng if en else tr)
+
+    regular = regularize(series)
+    last_date = series[-1]["date"]
+    current = result["current_price"] or series[-1]["price"]
+    category = me.item_category(item_name)
+    history = me.measure_history(regular)
+    upcoming = me.upcoming_effects(last_date, horizon, category, history, lang)
+
+    preds = result["predictions"]
+    base_final = preds[-1]["predicted_price"] if preds else current
+    # 1) olay etkisini uygula + aralığı genişlet
+    sigma_mult = upcoming["sigma_mult"]
+    for h, point in enumerate(preds, start=1):
+        p0 = point["predicted_price"] or current
+        lo0 = point["lower_bound"] or p0
+        hi0 = point["upper_bound"] or p0
+        mult = math.exp(upcoming["log_factors"][h - 1])
+        p1 = p0 * mult
+        lo_log = math.log(lo0 / p0) * sigma_mult if p0 and lo0 else 0.0
+        hi_log = math.log(hi0 / p0) * sigma_mult if p0 and hi0 else 0.0
+        point["predicted_price"] = _round(p1)
+        point["lower_bound"] = _round(p1 * math.exp(lo_log))
+        point["upper_bound"] = _round(p1 * math.exp(hi_log))
+        point["event_effect_percent"] = _round((mult - 1) * 100)
+    final = preds[-1]["predicted_price"] if preds else current
+    if horizon:
+        result["trend_per_day"] = _round((final - current) / horizon, 4)
+    result["base_predicted_price"] = _round(base_final)
+
+    # 2) etkenler (log katkıları)
+    model_key = result.get("model_key", "naive")
+    md = _MODEL_DRIVER.get(model_key, _MODEL_DRIVER["naive"])
+    model_log = math.log(base_final / current) if current and base_final else 0.0
+    drivers = [{
+        "key": "model",
+        "name": L(md[0], md[1]),
+        "effect_percent": _round((math.exp(model_log) - 1) * 100),
+        "_log": model_log,
+        "note": L(md[2], md[3]),
+        "source": "model",
+    }]
+    for ev in upcoming["events"]:
+        if ev["type"] == "update":
+            continue
+        lg = math.log(1 + ev["applied_percent"] / 100)
+        if ev["source"] == "prior":
+            src_note = L("Bu skinin geçmişinde ölçülebilen benzer olay yok; skin türü için genel eğilim kullanıldı.",
+                         "No similar event could be measured in this skin's history; the general trend for this item type was used.")
+        else:
+            src_note = L(f"Bu skin geçmişte {ev['n']} benzer olayda ortalama {_fmt_pct(ev['measured_percent'])} tepki verdi; genel eğilimle harmanlandı.",
+                         f"This skin reacted {_fmt_pct(ev['measured_percent'])} on average in {ev['n']} similar past events; blended with the general trend.")
+            if ev["prior_percent"] and ev["measured_percent"] and ev["prior_percent"] * ev["measured_percent"] < 0:
+                src_note += " " + L("Bu skinde genel eğilimin tersi görülmüş; ölçülen değer ağır bastı.",
+                                    "This skin has moved against the general trend; the measured value weighs more.")
+        drivers.append({
+            "key": "event",
+            "name": ev["title"],
+            "type": ev["type"],
+            "effect_percent": ev["applied_percent"],
+            "_log": lg,
+            "note": (ev["reason"] + " " + src_note).strip(),
+            "source": ev["source"],
+        })
+    total_abs = sum(abs(d["_log"]) for d in drivers)
+    for d in drivers:
+        d["share_percent"] = _round(abs(d["_log"]) / total_abs * 100, 0) if total_abs > 1e-9 else (
+            100.0 if d["key"] == "model" else 0.0)
+        del d["_log"]
+
+    # 3) güven puanı
+    bt = result.get("backtest") or {}
+    n_points = result.get("historical_points") or len(series)
+    parts = []
+
+    data_pts = min(n_points / 365, 1.0) * 25
+    parts.append({"key": "data", "name": L("Veri uzunluğu", "History length"), "points": round(data_pts, 1), "max": 25,
+                  "note": L(f"{n_points} günlük geçmiş (tam puan için 365 gün)", f"{n_points} days of history (365 for full marks)")})
+
+    gain = None
+    if bt.get("success"):
+        models = bt.get("models") or {}
+        naive_mae = (models.get("naive") or {}).get("mae")
+        best_mae = (models.get(model_key) or {}).get("mae")
+        if model_key != "naive" and naive_mae:
+            gain = (1 - best_mae / naive_mae) * 100
+            bt_pts = 10 + min(max(gain, 0), 30) / 30 * 15
+            bt_note = L(f"En iyi model sabit fiyata göre %{gain:.1f} daha az hata yaptı",
+                        f"Best model made {gain:.1f}% less error than constant price")
+        else:
+            bt_pts = 8
+            bt_note = L("Hiçbir model sabit fiyatı geçemedi", "No model beat constant price")
+    else:
+        bt_pts = 0
+        bt_note = L(f"Geri test için en az {bt.get('required_points', '?')} gün gerekli",
+                    f"Backtest needs at least {bt.get('required_points', '?')} days")
+    parts.append({"key": "backtest", "name": L("Geri test başarısı", "Backtest result"), "points": round(bt_pts, 1),
+                  "max": 25, "note": bt_note})
+
+    direction = None
+    if bt.get("success"):
+        mm = (bt.get("models") or {}).get(model_key) or {}
+        direction = mm.get("directional_accuracy_percent")
+    if direction is not None:
+        dir_pts = max(0.0, min((direction - 45) / 25, 1.0)) * 20
+        dir_note = L(f"Geçmişte yönü %{direction:.0f} oranında doğru bildi", f"Got the direction right {direction:.0f}% of the time")
+    else:
+        dir_pts = 0.0
+        dir_note = L("Yön tahmini yapılmadığı için ölçülemedi", "Not measurable (no direction predicted)")
+    parts.append({"key": "direction", "name": L("Yön doğruluğu", "Direction accuracy"), "points": round(dir_pts, 1),
+                  "max": 20, "note": dir_note})
+
+    rets = []
+    tail = regular[-91:]
+    for (_, a), (_, b) in zip(tail, tail[1:]):
+        if a > 0 and b > 0:
+            rets.append(math.log(b / a))
+    vol = _std(rets) or 0.0
+    mape = ((bt.get("models") or {}).get(model_key) or {}).get("mape_percent") if bt.get("success") else None
+    if mape is not None:
+        # Ufuk uzadıkça hata doğal olarak büyür: 7 gün ~%10, 30 gün ~%25 sıfır puan sınırı.
+        limit = 5 + 0.67 * horizon
+        err_pts = 20 * (1 - min(mape / limit, 1.0))
+        parts.append({"key": "error", "name": L("Tahmin hatası", "Forecast error"), "points": round(err_pts, 1),
+                      "max": 20, "note": L(f"Geri testte ortalama %{mape:.1f} saptı (sıfır puan sınırı %{limit:.0f})",
+                                           f"Missed by {mape:.1f}% on average in the backtest (zero-point limit {limit:.0f}%)")})
+    else:
+        vol_pts = 20 * (1 - min(vol / 0.10, 1.0))
+        parts.append({"key": "volatility", "name": L("Fiyat sakinliği", "Price stability"), "points": round(vol_pts, 1),
+                      "max": 20, "note": L(f"Günlük oynaklık %{vol * 100:.1f} (düşük oynaklık = daha öngörülebilir)",
+                                           f"Daily volatility {vol * 100:.1f}% (lower = more predictable)")})
+
+    risky = sum(1 for ev in upcoming["events"] if ev["type"] in ("major", "case", "update"))
+    mild = sum(1 for ev in upcoming["events"] if ev["type"] == "sale")
+    ev_pts = max(0.0, 10 - 3 * risky - 1 * mild)
+    parts.append({"key": "events", "name": L("Olay belirsizliği", "Event uncertainty"), "points": round(ev_pts, 1),
+                  "max": 10, "note": L(f"Ufukta {risky + mild} olay var" if risky + mild else "Ufukta bilinen olay yok",
+                                       f"{risky + mild} event(s) within the horizon" if risky + mild else "No known events within the horizon")})
+
+    score = int(round(max(5, min(95, sum(p["points"] for p in parts)))))
+    conf_key, conf_label = _confidence_label(score, lang)
+
+    # 4) "neye dayanıyor" maddeleri
+    basis = []
+    start_txt = regular[-min(n_points, len(regular))][0].isoformat() if regular else series[0]["date"].isoformat()
+    mname = MODEL_NAMES_EN.get(model_key, model_key) if en else MODEL_NAMES.get(model_key, model_key)
+    basis.append(L(f"Veri: {start_txt} – {last_date.isoformat()} arası {n_points} günlük fiyat geçmişi. Satış olmayan günler bir önceki fiyatla dolduruldu.",
+                   f"Data: {n_points} days of price history from {start_txt} to {last_date.isoformat()}. Days without sales were filled with the previous price."))
+    if bt.get("success"):
+        models = bt.get("models") or {}
+        best = models.get(model_key) or {}
+        naive = models.get("naive") or {}
+        basis.append(L(
+            f"Model seçimi: 5 farklı model son {bt.get('test_points')} günde geri test edildi ({bt.get('test_start')} – {bt.get('test_end')}). "
+            f"Her test gününde modeller sadece o güne kadarki fiyatları görüp {horizon} gün sonrasını tahmin etti. "
+            f"En az hatayı “{mname}” yaptı: ortalama hata ${best.get('mae')} (%{best.get('mape_percent')}); "
+            f"“fiyat aynı kalır” varsayımının hatası ${naive.get('mae')}.",
+            f"Model choice: 5 models were backtested over the last {bt.get('test_points')} days ({bt.get('test_start')} – {bt.get('test_end')}). "
+            f"On each test day the models only saw prices up to that day and predicted {horizon} days ahead. "
+            f"“{mname}” made the least error: average ${best.get('mae')} ({best.get('mape_percent')}%); "
+            f"the “price stays the same” assumption erred by ${naive.get('mae')}."))
+    else:
+        basis.append(L(
+            f"Model seçimi: geri test için en az {bt.get('required_points')} gün gerekiyor, şu an {n_points} gün var. "
+            "Bu yüzden temel tahmin “fiyat aynı kalır” varsayımı; aralık günlük oynaklıktan hesaplandı.",
+            f"Model choice: backtesting needs at least {bt.get('required_points')} days, there are {n_points}. "
+            "So the base forecast assumes the price stays the same; the range comes from daily volatility."))
+
+    def change_back(days):
+        if len(regular) <= days:
+            return None
+        old = regular[-1 - days][1]
+        return (regular[-1][1] / old - 1) * 100 if old else None
+
+    c30, c90 = change_back(30), change_back(90)
+    if c30 is not None or c90 is not None:
+        parts_txt = []
+        if c30 is not None:
+            parts_txt.append(L(f"son 30 günde {_fmt_pct(c30)}", f"{_fmt_pct(c30)} in the last 30 days"))
+        if c90 is not None:
+            parts_txt.append(L(f"son 90 günde {_fmt_pct(c90)}", f"{_fmt_pct(c90)} in the last 90 days"))
+        basis.append(L("Geçmiş hareket: fiyat " + ", ".join(parts_txt) + " değişti. "
+                       f"Seçilen model bunu {horizon} gün için {_fmt_pct((math.exp(model_log) - 1) * 100)} olarak yansıtıyor.",
+                       "Recent movement: the price changed " + ", ".join(parts_txt) + ". "
+                       f"The chosen model turns this into {_fmt_pct((math.exp(model_log) - 1) * 100)} over {horizon} days."))
+
+    evs = upcoming["events"]
+    if evs:
+        names = ", ".join(f"{e['title']} ({e['type_label']})" for e in evs)
+        basis.append(L(f"Olaylar: tahmin ufkuna giren {len(evs)} olay hesaba katıldı: {names}. Toplam olay etkisi {_fmt_pct((final / base_final - 1) * 100 if base_final else 0)}.",
+                       f"Events: {len(evs)} event(s) within the horizon were included: {names}. Total event effect {_fmt_pct((final / base_final - 1) * 100 if base_final else 0)}."))
+    else:
+        basis.append(L(f"Olaylar: önümüzdeki {horizon} günde takvimde Major, yeni kasa ya da Steam indirimi yok; olay etkisi eklenmedi.",
+                       f"Events: no Major, new case or Steam sale in the next {horizon} days; no event effect added."))
+
+    method = result.get("band_method") or ""
+    band_txt = L(f"Aralık: %90 olasılık aralığı ({method}). Fiyatın 10 seferden 9'unda bu aralıkta kalması beklenir.",
+                 f"Range: 90% probability band ({_tx_band(method)}). The price is expected to stay inside it 9 times out of 10.")
+    if sigma_mult > 1.001:
+        band_txt += L(f" Olaylar yüzünden aralık %{(sigma_mult - 1) * 100:.0f} genişletildi.",
+                      f" It was widened by {(sigma_mult - 1) * 100:.0f}% because of the events.")
+    basis.append(band_txt)
+    basis.append(L(f"Skin türü: {me.category_label(category, lang)}. Olay etkileri bu türe göre seçildi.",
+                   f"Item type: {me.category_label(category, 'en')}. Event effects were chosen for this type."))
+
+    change_pct = (final / current - 1) * 100 if current else 0.0
+    top = max(drivers, key=lambda d: d.get("share_percent") or 0)
+    summary = L(
+        f"{horizon} gün sonrası için beklenen değişim {_fmt_pct(change_pct)}. "
+        f"En büyük etken: {top['name']} (ağırlık %{top['share_percent']:.0f}). Güven: {conf_label} ({score}/100).",
+        f"Expected change over {horizon} days: {_fmt_pct(change_pct)}. "
+        f"Biggest factor: {top['name']} (weight {top['share_percent']:.0f}%). Confidence: {conf_label} ({score}/100).")
+
+    caveats = []
+    if any(e["type"] == "update" for e in evs):
+        caveats.append(L("Ufukta bir oyun güncellemesi var: yönü önceden bilinemediği için sadece aralık genişletildi.",
+                         "A game update is within the horizon: its direction can't be known, so only the range was widened."))
+    if category == "knife_glove":
+        caveats.append(L("Bıçak/eldivenler Ekim 2025 trade-up güncellemesinde sert düştü; bu tür yapısal değişiklikler modellenemez.",
+                         "Knives/gloves crashed after the October 2025 trade-up update; structural changes like that can't be modelled."))
+    caveats.append(L("Yeni duyurulan olaylar takvime eklenene kadar hesaba katılmaz. Bu bir yatırım tavsiyesi değildir.",
+                     "Newly announced events are only included once added to the calendar. This is not investment advice."))
+
+    result["explanation"] = {
+        "lang": "en" if en else "tr",
+        "summary": summary,
+        "expected_price": _round(final),
+        "expected_change_percent": _round(change_pct),
+        "base_change_percent": _round((base_final / current - 1) * 100 if current else 0.0),
+        "event_change_percent": _round((final / base_final - 1) * 100 if base_final else 0.0),
+        "confidence": {"score": score, "key": conf_key, "label": conf_label, "parts": parts},
+        "drivers": drivers,
+        "basis": basis,
+        "category": {"key": category, "label": me.category_label(category, lang)},
+        "events_upcoming": evs,
+        "events_next": me.next_events(last_date, lang),
+        "event_history": me.history_summary(history, lang),
+        "band_widening_percent": _round((sigma_mult - 1) * 100, 0),
+        "caveats": caveats,
+    }
+
+
+def _tx_band(method):
+    return {
+        "Geri test hatalarının %5–%95 dilimleri": "5th–95th percentiles of backtest errors",
+        "1 günlük geri test hatası × √gün": "1-day backtest error × √days",
+        "Günlük oynaklık × √gün (veri az olduğu için kaba)": "daily volatility × √days (rough, little data)",
+    }.get(method, method)
 
 
 def accuracy(series: list[dict], horizon: int) -> dict:

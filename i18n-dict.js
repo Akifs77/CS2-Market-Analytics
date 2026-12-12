@@ -1282,6 +1282,26 @@ window.I18N_PAIRS = [
     ["Takım değeri", "Team value"],
     ["HLTV sıralaması", "HLTV ranking"],
     ["HLTV dünya sıralamasındaki ilk 10 takımın bütün oyuncularının maçlarda kullandığı skinler ve güncel değerleri. Bir oyuncuya tıklayınca tüm skinleri açılır, skine tıklayınca fiyat analizi gelir. Aşağıdaki kutuya herhangi bir Steam profili yazarak o envanterin değerini de hesaplayabilirsiniz.", "Skins used in matches by every player of the top 10 teams in the HLTV world ranking, with current values. Click a player to see all their skins, click a skin for its price analysis. You can also enter any Steam profile in the box below to value that inventory."],
+    // Olay takvimi (market_events.py / events.js)
+    ["Steam Yaz İndirimi 2019", "Steam Summer Sale 2019"],
+    ["Steam Kış İndirimi 2019", "Steam Winter Sale 2019"],
+    ["Steam Yaz İndirimi 2020", "Steam Summer Sale 2020"],
+    ["Steam Kış İndirimi 2020", "Steam Winter Sale 2020"],
+    ["Steam Yaz İndirimi 2021", "Steam Summer Sale 2021"],
+    ["Steam Kış İndirimi 2021", "Steam Winter Sale 2021"],
+    ["Steam Yaz İndirimi 2022", "Steam Summer Sale 2022"],
+    ["Steam Kış İndirimi 2022", "Steam Winter Sale 2022"],
+    ["Steam Yaz İndirimi 2023", "Steam Summer Sale 2023"],
+    ["Steam Kış İndirimi 2023", "Steam Winter Sale 2023"],
+    ["Steam Yaz İndirimi 2024", "Steam Summer Sale 2024"],
+    ["Steam Kış İndirimi 2024", "Steam Winter Sale 2024"],
+    ["Steam Yaz İndirimi 2025", "Steam Summer Sale 2025"],
+    ["Steam Kış İndirimi 2025", "Steam Winter Sale 2025"],
+    ["Steam Yaz İndirimi 2026", "Steam Summer Sale 2026"],
+    ["Steam Kış İndirimi 2026", "Steam Winter Sale 2026"],
+    ["Steam Yaz İndirimi 2027", "Steam Summer Sale 2027"],
+    ["Steam indirimi", "Steam sale"],
+    ["Yeni kasa / operasyon", "New case / operation"]
 ];
 
 /* Çevrilmeyen, olduğu gibi kalan adlar (yalnızca eksik çeviri taraması için). */
