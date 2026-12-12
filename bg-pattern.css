@@ -1,0 +1,140 @@
+/* =========================================================
+   SKINPULSE - SEKME ARKA PLAN DESENLERİ (bg-pattern.css)
+   make_bg.py ile üretildi. Her sekmeye CS temalı, orijinal çizim
+   bir desen + köşede büyük soluk filigran. Renk tema değişkeninden:
+   koyu temada sarı, açık temada koyu gri. Paneller opak olduğu için
+   desen sadece boş alanlarda görünür; yazı okunurluğu etkilenmez.
+   Geri almak için: HTML'lerdeki bg-pattern.css / bg-pattern.js satırını silin.
+========================================================= */
+
+:root {
+    --bgp-color: rgba(245, 197, 24, 0.10);
+    --bgp-wm-color: rgba(245, 197, 24, 0.085);
+}
+html[data-theme="light"] {
+    --bgp-color: rgba(20, 26, 34, 0.07);
+    --bgp-wm-color: rgba(20, 26, 34, 0.07);
+}
+
+body::before,
+body::after {
+    content: "";
+    position: fixed;
+    pointer-events: none;
+    z-index: -1;
+}
+
+/* Tekrar eden desen: kenarlara doğru belirgin, ortada (içerik) soluk */
+body::before {
+    inset: 0;
+    background-color: var(--bgp-color);
+    -webkit-mask-image: var(--bgp-tile), radial-gradient(ellipse 75% 70% at 50% 45%, rgba(0,0,0,.5), #000 100%);
+            mask-image: var(--bgp-tile), radial-gradient(ellipse 75% 70% at 50% 45%, rgba(0,0,0,.5), #000 100%);
+    -webkit-mask-size: var(--bgp-size), 100% 100%;
+            mask-size: var(--bgp-size), 100% 100%;
+    -webkit-mask-repeat: repeat, no-repeat;
+            mask-repeat: repeat, no-repeat;
+    -webkit-mask-composite: source-in;
+            mask-composite: intersect;
+    transition: opacity .3s ease;
+}
+
+/* Büyük filigran: sağ alt köşede, yarısı ekran dışında */
+body::after {
+    right: calc(var(--bgp-wm-w) * -0.18);
+    bottom: calc(var(--bgp-wm-w) * -0.14);
+    width: var(--bgp-wm-w);
+    aspect-ratio: 1 / 1;
+    background-color: var(--bgp-wm-color);
+    -webkit-mask: var(--bgp-wm) center / contain no-repeat;
+            mask: var(--bgp-wm) center / contain no-repeat;
+    transform: rotate(-8deg);
+}
+
+/* Varsayılan (tanımsız sekme / diğer sayfalar) */
+body {
+    --bgp-tile: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='96' height='96' viewBox='0 0 96 96'%3E%3Cg fill='none' stroke='%23000' stroke-width='1.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M0 .5H96M.5 0V96' stroke-width='1'/%3E%3Cpath d='M48 42v4M48 50v4M42 48h4M50 48h4'/%3E%3Cpath d='M24 .5v4M72 .5v4M.5 24h4M.5 72h4' stroke-width='1'/%3E%3C/g%3E%3C/svg%3E");
+    --bgp-size: 96px 96px;
+    --bgp-wm: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='400' height='400' viewBox='0 0 400 400'%3E%3Cg fill='none' stroke='%23000' stroke-width='1.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='200' cy='200' r='180' stroke-width='2'/%3E%3Ccircle cx='200' cy='200' r='120'/%3E%3Ccircle cx='200' cy='200' r='6'/%3E%3Cpath d='M200 10v150M200 240v150M10 200h150M240 200h150' stroke-width='2'/%3E%3Cpath d='M190 60h20M190 100h20M190 300h20M190 340h20M60 190v20M100 190v20M300 190v20M340 190v20'/%3E%3C/g%3E%3C/svg%3E");
+    --bgp-wm-w: min(46vw, 560px);
+}
+
+body[data-bg-tab="market"] {
+    --bgp-tile: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='90' viewBox='0 0 120 90'%3E%3Cg fill='none' stroke='%23000' stroke-width='1.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14 20v40M30 34v34M46 14v30M62 40v30M78 22v26M94 30v40M110 18v28' stroke-width='1'/%3E%3Crect x='11' y='28' width='6' height='22'/%3E%3Crect x='27' y='42' width='6' height='16'/%3E%3Crect x='43' y='20' width='6' height='14'/%3E%3Crect x='59' y='48' width='6' height='14'/%3E%3Crect x='75' y='28' width='6' height='12'/%3E%3Crect x='91' y='38' width='6' height='22'/%3E%3Crect x='107' y='24' width='6' height='12'/%3E%3C/g%3E%3C/svg%3E");
+    --bgp-size: 120px 90px;
+    --bgp-wm: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='420' height='300' viewBox='0 0 420 300'%3E%3Cg fill='none' stroke='%23000' stroke-width='1.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10 290H410M10 10V290' stroke-width='2'/%3E%3Cpath d='M10 230h400M10 170h400M10 110h400M10 50h400' stroke-dasharray='3 8'/%3E%3Cpath d='M20 250l50-30 40 16 50-60 40 20 60-80 40 24 60-90' stroke-width='3'/%3E%3Ccircle cx='360' cy='50' r='8' stroke-width='2.4'/%3E%3C/g%3E%3C/svg%3E");
+    --bgp-wm-w: min(48vw, 600px);
+}
+
+body[data-bg-tab="inventory"] {
+    --bgp-tile: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='80' height='92' viewBox='0 0 80 92'%3E%3Cg fill='none' stroke='%23000' stroke-width='1' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M40 6l26 15v30L40 66 14 51V21zM14 21l26 15 26-15M40 36v30'/%3E%3C/g%3E%3C/svg%3E");
+    --bgp-size: 80px 92px;
+    --bgp-wm: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='400' height='320' viewBox='0 0 400 320'%3E%3Cg fill='none' stroke='%23000' stroke-width='1.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='30' y='80' width='340' height='210' rx='10' stroke-width='2.4'/%3E%3Cpath d='M30 140h340M30 230h340' stroke-width='2'/%3E%3Cpath d='M60 80V50a10 10 0 0 1 10-10h260a10 10 0 0 1 10 10v30' stroke-width='2'/%3E%3Crect x='175' y='120' width='50' height='40' rx='6' stroke-width='2'/%3E%3Ccircle cx='200' cy='140' r='6'/%3E%3Cpath d='M50 100l20 20M330 100l20 20M50 270l20-20M330 270l20-20'/%3E%3C/g%3E%3C/svg%3E");
+    --bgp-wm-w: min(44vw, 540px);
+}
+
+body[data-bg-tab="compare"] {
+    --bgp-tile: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='56' height='100' viewBox='0 0 56 100'%3E%3Cg fill='none' stroke='%23000' stroke-width='1' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M28 66L0 50V16L28 0l28 16v34L28 66v34'/%3E%3C/g%3E%3C/svg%3E");
+    --bgp-size: 56px 100px;
+    --bgp-wm: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='400' height='300' viewBox='0 0 400 300'%3E%3Cg fill='none' stroke='%23000' stroke-width='1.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M200 20v250M120 270h160M60 70h280' stroke-width='2.4'/%3E%3Cpath d='M60 70l-40 100h80zM340 70l-40 100h80z' stroke-width='2'/%3E%3Cpath d='M20 170a40 22 0 0 0 80 0M300 170a40 22 0 0 0 80 0' stroke-width='2'/%3E%3Ccircle cx='200' cy='20' r='8'/%3E%3C/g%3E%3C/svg%3E");
+    --bgp-wm-w: min(44vw, 540px);
+}
+
+body[data-bg-tab="history"] {
+    --bgp-tile: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='60' viewBox='0 0 160 60'%3E%3Cg fill='none' stroke='%23000' stroke-width='1.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M0 15c20-10 40-10 60 0s40 10 60 0 30-8 40-4'/%3E%3Cpath d='M0 45c20-12 40-12 60 0s40 12 60 0 30-9 40-5' stroke-width='1'/%3E%3C/g%3E%3C/svg%3E");
+    --bgp-size: 160px 60px;
+    --bgp-wm: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='360' height='360' viewBox='0 0 360 360'%3E%3Cg fill='none' stroke='%23000' stroke-width='1.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='180' cy='180' r='165' stroke-width='2'/%3E%3Ccircle cx='180' cy='180' r='140'/%3E%3Cpath d='M180 20v20M180 320v20M20 180h20M320 180h20M67 67l14 14M279 279l14 14M293 67l-14 14M67 293l14-14' stroke-width='2'/%3E%3Cpath d='M180 180V80M180 180l70 40' stroke-width='3'/%3E%3Ccircle cx='180' cy='180' r='6'/%3E%3Cpath d='M60 120A130 130 0 0 1 120 60' stroke-width='2'/%3E%3Cpath d='M112 52l10 8-12 6'/%3E%3C/g%3E%3C/svg%3E");
+    --bgp-wm-w: min(40vw, 500px);
+}
+
+body[data-bg-tab="forecast"] {
+    --bgp-tile: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='64' height='64' viewBox='0 0 64 64'%3E%3Cg fill='none' stroke='%23000' stroke-width='1.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M32 27v10M27 32h10'/%3E%3Ccircle cx='0' cy='0' r='1.5' fill='%23000' stroke='none'/%3E%3Ccircle cx='64' cy='0' r='1.5' fill='%23000' stroke='none'/%3E%3Ccircle cx='0' cy='64' r='1.5' fill='%23000' stroke='none'/%3E%3Ccircle cx='64' cy='64' r='1.5' fill='%23000' stroke='none'/%3E%3C/g%3E%3C/svg%3E");
+    --bgp-size: 64px 64px;
+    --bgp-wm: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='400' height='400' viewBox='0 0 400 400'%3E%3Cg fill='none' stroke='%23000' stroke-width='1.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='200' cy='200' r='190' stroke-width='2'/%3E%3Ccircle cx='200' cy='200' r='140'/%3E%3Ccircle cx='200' cy='200' r='90'/%3E%3Ccircle cx='200' cy='200' r='40'/%3E%3Cpath d='M200 10v380M10 200h380' stroke-dasharray='3 7'/%3E%3Cpath d='M200 200L334 66' stroke-width='2.4'/%3E%3Cpath d='M200 200L334 66A190 190 0 0 1 390 200z' fill='%23000' fill-opacity='.35' stroke='none'/%3E%3Ccircle cx='290' cy='150' r='5' fill='%23000' stroke='none'/%3E%3Ccircle cx='130' cy='270' r='4' fill='%23000' stroke='none'/%3E%3C/g%3E%3C/svg%3E");
+    --bgp-wm-w: min(46vw, 580px);
+}
+
+body[data-bg-tab="alerts"] {
+    --bgp-tile: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='28' viewBox='0 0 28 28'%3E%3Cg fill='none' stroke='%23000' stroke-width='1.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M-7 7L7-7M0 28L28 0M21 35L35 21' stroke-width='2.2'/%3E%3C/g%3E%3C/svg%3E");
+    --bgp-size: 28px 28px;
+    --bgp-wm: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='400' height='400' viewBox='0 0 400 400'%3E%3Cg fill='none' stroke='%23000' stroke-width='1.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='200' cy='200' r='180' stroke-width='2'/%3E%3Ccircle cx='200' cy='200' r='120'/%3E%3Ccircle cx='200' cy='200' r='6'/%3E%3Cpath d='M200 10v150M200 240v150M10 200h150M240 200h150' stroke-width='2'/%3E%3Cpath d='M190 60h20M190 100h20M190 300h20M190 340h20M60 190v20M100 190v20M300 190v20M340 190v20'/%3E%3C/g%3E%3C/svg%3E");
+    --bgp-wm-w: min(44vw, 540px);
+}
+
+body[data-bg-tab="explorer"] {
+    --bgp-tile: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='72' height='72' viewBox='0 0 72 72'%3E%3Cg fill='none' stroke='%23000' stroke-width='1.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M0 .5H72M.5 0V72' stroke-dasharray='2 6' stroke-width='1'/%3E%3Cpath d='M36 33v6M33 36h6' /%3E%3C/g%3E%3C/svg%3E");
+    --bgp-size: 72px 72px;
+    --bgp-wm: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='380' height='380' viewBox='0 0 380 380'%3E%3Cg fill='none' stroke='%23000' stroke-width='1.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='190' cy='190' r='170' stroke-width='2'/%3E%3Ccircle cx='190' cy='190' r='150' stroke-dasharray='2 9'/%3E%3Cpath d='M190 60l26 130-26 130-26-130z' stroke-width='2'/%3E%3Cpath d='M190 60l26 130h-52z' fill='%23000' fill-opacity='.35' stroke='none'/%3E%3Cpath d='M60 190l130-22 130 22-130 22z'/%3E%3Cpath d='M190 4v24M190 352v24M4 190h24M352 190h24' stroke-width='2'/%3E%3C/g%3E%3C/svg%3E");
+    --bgp-wm-w: min(42vw, 520px);
+}
+
+body[data-bg-tab="cases"] {
+    --bgp-tile: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='48' viewBox='0 0 48 48'%3E%3Cg fill='none' stroke='%23000' stroke-width='1' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M24 4L44 24 24 44 4 24z'/%3E%3Ccircle cx='24' cy='24' r='1.4' fill='%23000' stroke='none'/%3E%3C/g%3E%3C/svg%3E");
+    --bgp-size: 48px 48px;
+    --bgp-wm: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='400' height='320' viewBox='0 0 400 320'%3E%3Cg fill='none' stroke='%23000' stroke-width='1.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='30' y='80' width='340' height='210' rx='10' stroke-width='2.4'/%3E%3Cpath d='M30 140h340M30 230h340' stroke-width='2'/%3E%3Cpath d='M60 80V50a10 10 0 0 1 10-10h260a10 10 0 0 1 10 10v30' stroke-width='2'/%3E%3Crect x='175' y='120' width='50' height='40' rx='6' stroke-width='2'/%3E%3Ccircle cx='200' cy='140' r='6'/%3E%3Cpath d='M50 100l20 20M330 100l20 20M50 270l20-20M330 270l20-20'/%3E%3C/g%3E%3C/svg%3E");
+    --bgp-wm-w: min(44vw, 540px);
+}
+
+body[data-bg-tab="pros"] {
+    --bgp-tile: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='110' height='110' viewBox='0 0 110 110'%3E%3Cg fill='none' stroke='%23000' stroke-width='1.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 14l2.4 5 5.4.6-4 3.7 1.1 5.3-4.9-2.7-4.8 2.7 1-5.3-4-3.7 5.4-.6z'/%3E%3Cpath d='M76 66l1.6 3.3 3.6.4-2.7 2.5.8 3.5-3.3-1.8-3.2 1.8.7-3.5-2.6-2.5 3.6-.4z'/%3E%3Ccircle cx='80' cy='22' r='1.3' fill='%23000' stroke='none'/%3E%3Ccircle cx='30' cy='84' r='1.3' fill='%23000' stroke='none'/%3E%3C/g%3E%3C/svg%3E");
+    --bgp-size: 110px 110px;
+    --bgp-wm: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='360' height='380' viewBox='0 0 360 380'%3E%3Cg fill='none' stroke='%23000' stroke-width='1.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M100 40h160v80a80 80 0 0 1-160 0z' stroke-width='2.4'/%3E%3Cpath d='M100 60H50v30a50 50 0 0 0 55 50M260 60h50v30a50 50 0 0 1-55 50' stroke-width='2'/%3E%3Cpath d='M180 200v60M130 340h100M140 340l10-80h60l10 80' stroke-width='2.4'/%3E%3Cpath d='M180 80l9 18 20 3-14 14 3 20-18-9-18 9 3-20-14-14 20-3z' stroke-width='2'/%3E%3C/g%3E%3C/svg%3E");
+    --bgp-wm-w: min(40vw, 480px);
+}
+
+/* Uyarı şeridi çok yoğun olmasın */
+body[data-bg-tab="alerts"] { --bgp-color: rgba(245, 197, 24, 0.06); }
+html[data-theme="light"] body[data-bg-tab="alerts"] { --bgp-color: rgba(20, 26, 34, 0.05); }
+
+/* Mobil: filigran küçük ve daha soluk, desen biraz daha seyrek */
+@media (max-width: 720px) {
+    body::after { --bgp-wm-w: 78vw; opacity: .7; }
+    body::before {
+        -webkit-mask-image: var(--bgp-tile), linear-gradient(#000, rgba(0,0,0,.45) 30%, rgba(0,0,0,.45) 70%, #000);
+                mask-image: var(--bgp-tile), linear-gradient(#000, rgba(0,0,0,.45) 30%, rgba(0,0,0,.45) 70%, #000);
+    }
+}
+
+@media print {
+    body::before, body::after { display: none; }
+}
