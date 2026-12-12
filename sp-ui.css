@@ -530,8 +530,11 @@ h1, h2, h3, h4 { letter-spacing: 0 !important; }
 
 /* ---------- Mobil ---------- */
 
-@media (max-width: 900px) {
+@media (max-width: 1180px) {
     .main-nav { margin-left: 0; order: 3; flex-basis: 100%; }
+    .site-header > :not(.brand):not(.main-nav) { margin-left: auto; }
+}
+@media (max-width: 900px) {
     .site-header { padding-left: 14px !important; padding-right: 14px !important; }
 }
 @media (max-width: 640px) {
