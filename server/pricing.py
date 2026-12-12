@@ -283,13 +283,14 @@ def get_cached_steam_price(item_id: int):
 
     with get_connection() as conn:
         row = conn.execute("""
-            SELECT fetched_at, lowest_price, median_price, volume
+            SELECT *
             FROM steam_cache
             WHERE item_id = ?
         """, (item_id,)).fetchone()
 
     if row is None:
         return None
+    from_skinport = "source" in row.keys() and row["source"] == "skinport"
 
     try:
         fetched_at = datetime.fromisoformat(row["fetched_at"])
@@ -320,16 +321,32 @@ def get_cached_steam_price(item_id: int):
     )
 
     if age < cache_duration:
+        extra = {}
+        if from_skinport:
+            try:
+                with get_connection() as conn2:
+                    r = conn2.execute(
+                        "SELECT ratio FROM skinport_ratio WHERE item_id = ?",
+                        (item_id,)).fetchone()
+                ratio = float(r["ratio"]) if r and r["ratio"] else 1.0
+                price = float(str(row["lowest_price"]).replace("$", "").replace(",", ""))
+                extra = {"skinport_price": round(price / ratio, 2),
+                         "steam_ratio": round(ratio, 3)}
+            except Exception:
+                extra = {}
         return {
+            **extra,
             "success": True,
             "lowest_price": row["lowest_price"],
             "median_price": row["median_price"],
             "volume": row["volume"],
             "cached": True,
             "stale": False,
-            "source": "steam_cache",
+            "source": "skinport_estimate" if from_skinport else "steam_cache",
             "fetched_at": row["fetched_at"],
             "message": (
+                "Steam'e ulaşılamadığı için fiyat Skinport'tan hesaplandı."
+                if from_skinport else
                 "Steam fiyatı cache üzerinden gösteriliyor."
                 if has_price
                 else "Steam'de fiyat bulunamadı. "

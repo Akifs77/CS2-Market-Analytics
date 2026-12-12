@@ -605,7 +605,11 @@ async function loadMarketSnapshot() {
             ) : "--"
         );
 
-        setText(
+        const medianLabel = document.querySelector("#detailMedianPrice")?.previousElementSibling;
+        if (data.source === "skinport_estimate" && data.skinport_price) {
+            if (medianLabel) medianLabel.textContent = window.t ? window.t("SKINPORT FİYATI") : "SKINPORT FİYATI";
+            setText("detailMedianPrice", formatPrice(Number(data.skinport_price)));
+        } else setText(
             "detailMedianPrice",
             median ? formatPrice(
                 typeof median === "number"
@@ -672,41 +676,36 @@ function parseMarketPrice(value) {
    ========================================== */
 
 function updatePriceStatus(item) {
+    const T = text => (window.t ? window.t(text) : text);
     const statusElement = getElement("priceStatus");
     const messageElement = getElement("priceMessage");
 
     if (!statusElement) return;
 
-    const isStale =
-        item.price_is_stale === true ||
-        item.is_stale === true;
+    // steam-price uç noktasının "source" bilgisi en günceli; yoksa /items durumu.
+    const source = item.source || item.price_source || "";
+    const status = item.price_status || "";
+    let label, cls, message;
 
-    const source = item.price_source || item.source || "Steam";
-
-    if (isStale) {
-        statusElement.textContent = "STALE DATA";
-        statusElement.className = "status-warning";
-
-        if (messageElement) {
-            messageElement.textContent =
-                "Gösterilen fiyat güncel olmayabilir.";
-        }
+    if (source === "skinport_estimate" || status === "skinport") {
+        label = "SKİNPORT'TAN";
+        cls = "status-live";
+        const sp = Number(item.skinport_price);
+        message = T("Steam'e ulaşılamadığı için fiyat Skinport'tan hesaplandı ve Steam fiyat düzeyine göre ayarlandı.")
+            + (Number.isFinite(sp) && sp > 0 ? ` (Skinport: ${formatPrice(sp)})` : "");
+    } else if (source === "steam_cache" || status === "fresh") {
+        label = "CANLI STEAM";
+        cls = "status-live";
+        message = T("Steam Market'ten alınan güncel fiyat.");
     } else {
-        statusElement.textContent = "LIVE DATA";
-        statusElement.className = "status-live";
-
-        if (messageElement) {
-            messageElement.textContent =
-                source + " üzerinden alınan fiyat verisi.";
-        }
+        label = "ESKİ STEAM VERİSİ";
+        cls = "status-warning";
+        message = T("Gösterilen fiyat güncel olmayabilir.");
     }
 
-    if (
-        item.price_status &&
-        typeof item.price_status === "string"
-    ) {
-        statusElement.textContent = item.price_status.toUpperCase();
-    }
+    statusElement.textContent = T(label);
+    statusElement.className = cls;
+    if (messageElement) messageElement.textContent = message;
 }
 
 /* ==========================================

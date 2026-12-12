@@ -10,6 +10,7 @@ import steam_history
 from .. import config
 from ..config import CACHE_MINUTES, NO_MARKET_RECHECK_HOURS
 from ..db import get_connection, load_item_series
+from .. import skinport_fallback
 from ..pricing import check_price_alerts, get_cached_steam_price, get_steam_price, parse_price, save_daily_price
 from ..schemas import CatalogItemCreate, ItemCreate, PriceHistoryCreate
 
@@ -64,7 +65,8 @@ def get_items():
             SELECT
                 items.*,
                 steam_cache.fetched_at AS fetched_at,
-                steam_cache.lowest_price AS steam_price
+                steam_cache.lowest_price AS steam_price,
+                steam_cache.source AS cache_source
             FROM items
             LEFT JOIN steam_cache
                 ON items.id = steam_cache.item_id
@@ -141,6 +143,10 @@ def get_items():
 
                 elif is_stale:
                     item_data["price_status"] = "stale"
+
+                elif item_data.get("cache_source") == "skinport":
+                    item_data["price_status"] = "skinport"
+                    item_data["price_source"] = "skinport_estimate"
 
                 else:
                     item_data["price_status"] = "fresh"
@@ -507,6 +513,29 @@ def steam_price(item_id: int):
         data = get_steam_price(market_hash_name)
 
     except (HTTPException, requests.exceptions.RequestException):
+
+        # Steam'e ulaşılamıyor (canlı sunucuda hep böyle): Skinport'tan hesapla.
+        est = skinport_fallback.estimate(item_id, market_hash_name)
+        if est:
+            fetched = skinport_fallback.save(item_id, est)
+            save_daily_price(item_id, est["price"], fetched)
+            check_price_alerts(item_id, est["price"])
+            text = f"${est['price']:,.2f}"
+            return {
+                "success": True,
+                "item_id": item_id,
+                "market_hash_name": market_hash_name,
+                "lowest_price": text,
+                "median_price": text,
+                "volume": est.get("volume"),
+                "cached": False,
+                "stale": False,
+                "source": "skinport_estimate",
+                "skinport_price": est["skinport_price"],
+                "steam_ratio": est["ratio"],
+                "fetched_at": fetched,
+                "message": "Steam'e ulaşılamadığı için fiyat Skinport'tan hesaplandı."
+            }
 
         with get_connection() as conn:
             old_cache = conn.execute("""

@@ -841,9 +841,9 @@
                 ${statBox("Son 24 saat", pct(m.change_24h), `${num(m.volume_24h)} ${esc(T("satış"))}`, pctClass(m.change_24h))}
                 ${statBox("7 gün", pct(m.change_7d), `${num(m.volume_7d)} ${esc(T("satış"))}`, pctClass(m.change_7d))}
                 ${statBox("30 gün", pct(m.change_30d), `${num(m.volume_30d)} ${esc(T("satış"))}`, pctClass(m.change_30d))}
-                ${statBox("30 gün aralığı", `${money(m.range_30d[0])} – ${money(m.range_30d[1])}`, m.volatility !== null ? `${esc(T("oynaklık"))} ~${m.volatility}%` : "")}
+                ${statBox("30 gün aralığı", `${money(m.range_30d[0])} – ${money(m.range_30d[1])}`, m.range_30d_trimmed ? esc(T("tek seferlik uç satışlar hariç")) : (m.volatility !== null ? `${esc(T("oynaklık"))} ~${m.volatility}%` : ""))}
                 ${statBox("Likidite", esc(T(LIQ[m.liquidity] || "—")), `${num(m.listings)} ${esc(T("ilan"))} · ${esc(T("en ucuz"))} ${money(m.min_price)}`)}
-                ${statBox("90 gün ortalama", money(m.avg_90d), `${num(m.volume_90d)} ${esc(T("satış"))}`)}
+                ${statBox("90 gün medyanı", money(m.avg_90d), `${num(m.volume_90d)} ${esc(T("satış"))}`)}
             </div>
 
             <div class="ma-grid2">

@@ -518,6 +518,16 @@ def analyze_row(r: dict) -> dict:
             change_7d = change_7d_med
     change_30d = _pct(r.get("d30_avg"), b3) if r.get("d30_vol") else None
     change_24h = _pct(r.get("h24_avg"), b1) if h24_vol else None
+    # Aynı medyan kontrolü 24 saat ve 30 gün için de (ör. Redline: 24 saatte tek bir
+    # $58'lik satış ortalamayı şişirip -%5 gösteriyordu; medyanlar yatay).
+    if change_24h is not None and r.get("h24_med") and r.get("d7_med") and h24_vol >= 3:
+        med = _pct(r["h24_med"], r["d7_med"])
+        if med is not None and abs(change_24h - med) > max(10.0, abs(med) * 0.75):
+            change_24h = med
+    if change_30d is not None and r.get("d30_med") and r.get("d90_med") and (r.get("d30_vol") or 0) >= 3:
+        med = _pct(r["d30_med"], r["d90_med"])
+        if med is not None and abs(change_30d - med) > max(15.0, abs(med) * 0.75):
+            change_30d = med
 
     vol30 = r.get("d30_vol") or 0
     per_day = vol30 / 30
@@ -531,9 +541,18 @@ def analyze_row(r: dict) -> dict:
         liquidity = "none"
 
     # Oynaklık: 30 günlük min-max aralığından kaba günlük sapma.
+    # Tek tük aşırı satışlar (nadir desen, çıkartma) aralığı bozmasın: medyanın
+    # 3 katından yüksek / üçte birinden düşük uçlar kırpılır.
+    lo30, hi30 = r.get("d30_min"), r.get("d30_max")
+    med30 = r.get("d30_med")
+    range_trimmed = False
+    if med30 and hi30 and hi30 > 3 * med30:
+        hi30, range_trimmed = 3 * med30, True
+    if med30 and lo30 and lo30 < med30 / 3:
+        lo30, range_trimmed = med30 / 3, True
     sigma = None
-    if r.get("d30_min") and r.get("d30_max") and r["d30_max"] > r["d30_min"]:
-        sigma = math.log(r["d30_max"] / r["d30_min"]) / (4 * math.sqrt(30))
+    if lo30 and hi30 and hi30 > lo30:
+        sigma = math.log(hi30 / lo30) / (4 * math.sqrt(30))
         sigma = min(max(sigma, 0.004), 0.08)
 
     # Trend: dönem ortalamalarına hacim ağırlıklı log-doğrusal eğim.
@@ -640,9 +659,12 @@ def analyze_row(r: dict) -> dict:
         "listings": r.get("quantity") or 0,
         "min_price": r.get("min_price"),
         "suggested_price": r.get("suggested_price"),
-        "range_30d": [r.get("d30_min"), r.get("d30_max")],
-        "avg_30d": r.get("d30_avg"),
-        "avg_90d": r.get("d90_avg"),
+        "range_30d": [round(lo30, 2) if lo30 else None, round(hi30, 2) if hi30 else None],
+        "range_30d_trimmed": range_trimmed,
+        "range_30d_raw": [r.get("d30_min"), r.get("d30_max")],
+        # "ortalama" yerine medyan: tek bir pahalı satış ortalamayı ikiye katlayabiliyor.
+        "avg_30d": r.get("d30_med") or r.get("d30_avg"),
+        "avg_90d": r.get("d90_med") or r.get("d90_avg"),
     }
 
 
@@ -1385,9 +1407,9 @@ def quick_explanation(row: dict, market_hash_name: str, lang: str = "tr") -> dic
 
     basis = [
         L(f"Veri: Skinport'un son 90 günlük satış özetleri: 24 saat ({row.get('volume_24h') or 0} satış), 7 gün ({row.get('volume_7d') or 0}), "
-          f"30 gün ({vol30}), 90 gün ({row.get('volume_90d') or 0}). 30 günlük ortalama {money(row.get('avg_30d'))}, 90 günlük {money(row.get('avg_90d'))}.",
+          f"30 gün ({vol30}), 90 gün ({row.get('volume_90d') or 0}). 30 günlük medyan {money(row.get('avg_30d'))}, 90 günlük {money(row.get('avg_90d'))}.",
           f"Data: Skinport sales summaries for the last 90 days: 24h ({row.get('volume_24h') or 0} sales), 7d ({row.get('volume_7d') or 0}), "
-          f"30d ({vol30}), 90d ({row.get('volume_90d') or 0}). 30-day average {money(row.get('avg_30d'))}, 90-day {money(row.get('avg_90d'))}."),
+          f"30d ({vol30}), 90d ({row.get('volume_90d') or 0}). 30-day median {money(row.get('avg_30d'))}, 90-day {money(row.get('avg_90d'))}."),
         L(f"Model: dönem ortalamalarından hacim ağırlıklı log-doğrusal trend. Trend tek başına 30 günde {pf(d30.get('trend_change', d30['change']))} diyor.",
           f"Model: volume-weighted log-linear trend over the period averages. The trend alone says {pf(d30.get('trend_change', d30['change']))} over 30 days."),
     ]

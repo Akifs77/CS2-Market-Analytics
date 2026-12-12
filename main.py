@@ -22,7 +22,7 @@ import asyncio
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from server import deploy, site
+from server import deploy, site, skinport_fallback
 from server.db import init_db, ensure_history_table, init_feature_tables
 from server.routes import items, analytics, forecast, alerts, wear, inventory, fx, assistant, market, public, cases, pros
 from server.market_all import init_market_tables, automatic_market_refresher
@@ -71,6 +71,7 @@ init_feature_tables()
 init_market_tables()
 init_case_tables()
 init_pro_tables()
+skinport_fallback.init_tables()
 
 # Uç noktaları ekle
 for module in (items, analytics, forecast, alerts, wear, inventory, fx, assistant, market, public, cases, pros):

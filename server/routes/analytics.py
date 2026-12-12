@@ -288,7 +288,17 @@ def get_market_overview(days: int = 30):
         ]
         total_volume = sum(volumes) if volumes else None
 
-        all_time_high = max(point["price"] for point in series)
+        # Tek günlük uç satışlar (ör. hacmi 1 olan tek işlem) zirveyi
+        # şişirmesin: 3 günlük kayan medyanın en yükseği kullanılır.
+        raw_prices = [point["price"] for point in series]
+        if len(raw_prices) >= 3:
+            all_time_high = max(
+                sorted(raw_prices[i - 1:i + 2])[1]
+                for i in range(1, len(raw_prices) - 1)
+            )
+            all_time_high = max(all_time_high, last_price)
+        else:
+            all_time_high = max(raw_prices)
 
         spark = _downsample(
             [{"d": d.isoformat(), "p": round(p, 2)} for d, p in window],

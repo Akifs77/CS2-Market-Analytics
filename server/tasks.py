@@ -120,6 +120,14 @@ async def automatic_price_updater():
 
                     source = result.get("source")
 
+                    if source == "skinport_estimate":
+                        print(
+                            f"Steam yok, Skinport'tan hesaplandı: "
+                            f"ID={item_id} | {item_name}"
+                        )
+                        # Steam zaten yanıt vermiyor: kalanları beklemeden geç.
+                        continue
+
                     if source in (
                         "database_fallback",
                         "old_cache"

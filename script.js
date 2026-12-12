@@ -119,7 +119,8 @@ function getPriceStatus(item) {
         "fresh",
         "stale",
         "no_market_data",
-        "database"
+        "database",
+        "skinport"
     ];
 
     return validStatuses.includes(item.price_status)
@@ -133,6 +134,7 @@ function getStatusLabel(item) {
         stale: "OLD STEAM DATA",
         no_market_data: "NO STEAM PRICE",
         database: "DATABASE PRICE",
+        skinport: "SKINPORT-BASED",
         unknown: "WAITING FOR DATA"
     };
 
@@ -145,6 +147,7 @@ function getStatusClass(item) {
         stale: "status-stale",
         no_market_data: "status-unavailable",
         database: "status-database",
+        skinport: "status-fresh",
         unknown: "status-unknown"
     };
 
