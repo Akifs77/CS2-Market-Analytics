@@ -354,6 +354,41 @@ def _live_listing(item_id):
     }
 
 
+def _daily_block(series) -> dict | None:
+    """Son iki günlük kayıttan günlük değişim + son 7 günün fiyatları (günlük sorular için)."""
+    if not series or len(series) < 2:
+        return None
+    last, prev = series[-1], series[-2]
+    pts = series[-8:]
+    diffs = [b["price"] - a["price"] for a, b in zip(pts, pts[1:])]
+    return {
+        "date": last["date"].isoformat(),
+        "price": round(last["price"], 2),
+        "prev_date": prev["date"].isoformat(),
+        "prev_price": round(prev["price"], 2),
+        "change_1d_percent": round((last["price"] / prev["price"] - 1) * 100, 2) if prev["price"] else None,
+        "volume_last_day": last.get("volume"),
+        "volume_prev_day": prev.get("volume"),
+        "last_7_days": [{"date": p["date"].isoformat(), "price": round(p["price"], 2)} for p in pts],
+        "up_days_7": sum(1 for d in diffs if d > 0),
+        "down_days_7": sum(1 for d in diffs if d < 0),
+    }
+
+
+def _own_daily(market_hash_name: str, limit: int = 8) -> list:
+    """Sitenin kendi Skinport günlük kayıtları (market_snap_daily), eskiden yeniye."""
+    if not market_hash_name:
+        return []
+    try:
+        with get_connection() as conn:
+            rows = conn.execute(
+                "SELECT date, price, volume FROM market_snap_daily WHERE market_hash_name = ? "
+                "ORDER BY date DESC LIMIT ?", (market_hash_name, limit)).fetchall()
+    except Exception:
+        return []
+    return [{"date": r["date"], "price": r["price"], "volume": r["volume"]} for r in reversed(rows) if r["price"]]
+
+
 def _series_block(series, events, today) -> dict:
     """Günlük fiyat serisinden metrikler, tahminler, sinyal ve olaylar."""
     # Son kayıt eskiyse (ör. Steam'de artık satılmayan skin) pencereyi son kayda kadar uzat.
@@ -384,6 +419,7 @@ def _series_block(series, events, today) -> dict:
             "caution": sig.get("caution"),
         },
         "notable_moves_last_year": _notable_moves(series, events),
+        "daily": _daily_block(series),
     }
 
 
@@ -442,6 +478,7 @@ def item_context(item_id: int) -> dict:
         "wear_compare_cached": _wear_cache(name),
         "my_inventory": _inventory_for(item_id, block["last_price"]),
         "profile": _safe_profile(mhn, steam_ref),
+        "own_daily": _own_daily(mhn),
     }
 
 
@@ -472,6 +509,7 @@ def skin_context(market_hash_name: str, allow_fetch: bool = True) -> dict | None
         "currency": "USD (Skinport, Steam geçmişi varsa Steam)",
         "today": today.isoformat(),
         "profile": prof,
+        "own_daily": _own_daily(market_hash_name),
         **_events_block(events, today),
     }
     # Günlük seri: önce Steam geçmişi (önbellek/çerez), yoksa kendi Skinport kayıtlarımız
@@ -534,6 +572,7 @@ def market_context() -> dict:
             "price": round(series[-1]["price"], 2),
             "live_lowest_listing": (_live_listing(row["id"]) or {}).get("lowest_listing"),
             "last_price_date": series[-1]["date"].isoformat(),
+            "change_1d_percent": (_daily_block(series) or {}).get("change_1d_percent"),
             "change_7d_percent": ind.get("change_7d_percent"),
             "change_30d_percent": ind.get("change_30d_percent"),
             "change_365d_percent": ind.get("change_365d_percent"),
@@ -566,6 +605,7 @@ def market_context() -> dict:
                          key=lambda r: -(r.get("volume_24h") or 0))[:8]
             all_market["today_most_sold"] = [
                 {k: r.get(k) for k in ("market_hash_name", "price", "change_24h", "volume_24h", "volume_7d")} for r in hot]
+            all_market["daily"] = daily_market(rows)
     except Exception as error:
         print(f"Tüm piyasa özeti alınamadı: {error}")
     return {
@@ -577,6 +617,95 @@ def market_context() -> dict:
         "_rows": rows,
         **_events_block(events, today),
     }
+
+
+DAILY_KEYS = ("market_hash_name", "price", "change_24h", "volume_24h", "change_7d", "volume_7d")
+
+
+def _slim_daily(r, extra=None):
+    out = {k: r.get(k) for k in DAILY_KEYS}
+    if extra:
+        out.update(extra)
+    return out
+
+
+def _snap_day_over_day(min_volume: int = 3) -> dict | None:
+    """market_snap_daily: son iki günün fiyatlarından gün-gün değişim (sitenin kendi kayıtları)."""
+    try:
+        with get_connection() as conn:
+            dates = [r[0] for r in conn.execute(
+                "SELECT DISTINCT date FROM market_snap_daily ORDER BY date DESC LIMIT 2")]
+            if len(dates) < 2:
+                return None
+            last, prev = dates
+            rows = conn.execute(
+                "SELECT a.market_hash_name AS n, a.price AS p1, b.price AS p0, a.volume AS v "
+                "FROM market_snap_daily a JOIN market_snap_daily b "
+                "ON a.market_hash_name = b.market_hash_name AND b.date = ? "
+                "WHERE a.date = ? AND a.price >= 1 AND b.price >= 1 AND COALESCE(a.volume, 0) >= ?",
+                (prev, last, min_volume)).fetchall()
+    except Exception:
+        return None
+    changes = sorted(((r["p1"] / r["p0"] - 1) * 100, r["n"]) for r in rows if r["p0"])
+    changes = [c for c in changes if abs(c[0]) <= 80]
+    if len(changes) < 10:
+        return None
+    vals = [c for c, _ in changes]
+    return {
+        "date": last, "prev_date": prev, "count": len(vals),
+        "up": sum(1 for v in vals if v > 0.5), "down": sum(1 for v in vals if v < -0.5),
+        "median_change": round(vals[len(vals) // 2], 2),
+        "top": [{"market_hash_name": n, "change": round(c, 2)} for c, n in changes[::-1][:5]],
+        "bottom": [{"market_hash_name": n, "change": round(c, 2)} for c, n in changes[:5]],
+    }
+
+
+def daily_market(rows: list) -> dict:
+    """Son 24 saatin piyasa özeti: genişlik, en çok artan/düşen/satılan, kasalar, gün-gün kayıtlar."""
+    active = [r for r in rows if (r.get("volume_24h") or 0) >= 3 and (r.get("price") or 0) >= 0.5
+              and r.get("change_24h") is not None and abs(r["change_24h"]) <= 80]
+    vals = sorted(r["change_24h"] for r in active)
+    # Listeler için daha sıkı: tek tük satışla %70 oynayan "saçma" skinler girmesin
+    sane = [r for r in active if (r.get("volume_24h") or 0) >= 5 and (r.get("price") or 0) >= 1
+            and (r.get("volume_7d") or 0) >= 12 and abs(r["change_24h"]) <= 45]
+    gainers = sorted([r for r in sane if r["change_24h"] > 0], key=lambda r: -r["change_24h"])
+    losers = sorted([r for r in sane if r["change_24h"] < 0], key=lambda r: r["change_24h"])
+    sold = sorted([r for r in rows if (r.get("volume_24h") or 0) >= 2 and (r.get("price") or 0) >= 0.5],
+                  key=lambda r: (-(r.get("volume_24h") or 0), -(r.get("importance") or 0)))
+    total_24h = sum(r.get("volume_24h") or 0 for r in rows)
+    total_7d = sum(r.get("volume_7d") or 0 for r in rows)
+    value_24h = sum((r.get("volume_24h") or 0) * (r.get("price") or 0) for r in rows)
+    out = {
+        "active_skins": len(active),
+        "up": sum(1 for v in vals if v > 0.5),
+        "down": sum(1 for v in vals if v < -0.5),
+        "flat": sum(1 for v in vals if -0.5 <= v <= 0.5),
+        "median_change_24h": round(vals[len(vals) // 2], 2) if vals else None,
+        "sales_24h": total_24h,
+        "sales_per_day_7d": round(total_7d / 7) if total_7d else None,
+        "traded_value_24h": round(value_24h, 2),
+        "gainers": [_slim_daily(r) for r in gainers[:15]],
+        "losers": [_slim_daily(r) for r in losers[:15]],
+        "most_sold": [_slim_daily(r) for r in sold[:15]],
+        "day_over_day": _snap_day_over_day(),
+    }
+    try:
+        from . import cases
+        cases._load()
+        crows = [r for r in cases._state.get("rows") or [] if r.get("price")]
+        hot = sorted([r for r in crows if (r.get("volume_24h") or 0) >= 1], key=lambda r: -(r.get("volume_24h") or 0))
+        mv = [r for r in crows if (r.get("volume_24h") or 0) >= 5 and r.get("change_24h") is not None
+              and abs(r["change_24h"]) <= 80]
+        out["cases"] = {
+            "most_sold": [_slim_daily(r) for r in hot[:3]],
+            "gainer": _slim_daily(max(mv, key=lambda r: r["change_24h"])) if mv else None,
+            "loser": _slim_daily(min(mv, key=lambda r: r["change_24h"])) if mv else None,
+            "sales_24h": sum(r.get("volume_24h") or 0 for r in crows),
+        } if crows else None
+    except Exception as error:
+        print(f"Kasa günlük özeti alınamadı: {error}")
+        out["cases"] = None
+    return out
 
 
 # --------------------------------------------------
@@ -625,9 +754,29 @@ def rule_answer(ctx: dict, message: str = "", lang: str = "tr", seen=None, rng=N
     if ctx.get("type") == "market":
         facts = ai_engine.market_facts(ctx, message, lang, rng, seen_counts)
         eff = set(intents)
+        has_cat = any(re.search(p, ai_engine.fold(message)) for p in ai_engine.CATEGORY_WORDS.values())
+        if "deep" in eff and not ai_engine.parse_budget(message) and not has_cat and not (
+                eff & {"gainers", "losers", "traded", "cheapest", "priciest", "recommend", "invest"}):
+            text, keys, sugg = ai_engine.deep_compose(facts, ai_engine.MARKET_SECTIONS, seen_counts, lang, rng,
+                                                      suggest_map=ai_engine.SUGGEST_MARKET)
+            if text:
+                return _with_disclaimer(text, keys, {"signal"}, seen_counts, lang, sugg)
+        eff.discard("deep")
+        if "daily" in eff and not ai_engine.parse_budget(message):
+            spec = eff & {"gainers", "losers", "traded"}
+            if spec:
+                eff = {"d_" + x for x in spec}
+            elif eff & {"cheapest", "priciest", "recommend", "invest", "signal", "risk", "forecast", "trending"} or has_cat:
+                eff.discard("daily")
+            else:
+                eff = {"daily"}
+        if eff & {"daily", "d_gainers", "d_losers", "d_traded"} and not any(
+                f.tags & {"daily", "d_gainers", "d_losers", "d_traded"} for f in facts):
+            # Günlük veri yok (ör. ilk açılış): haftalık karşılığına düş
+            eff = {x[2:] if x.startswith("d_") else x for x in eff} - {"daily"} or {"summary"}
         if ai_engine.parse_budget(message):
             eff = {"budget"}
-        elif any(re.search(p, ai_engine.fold(message)) for p in ai_engine.CATEGORY_WORDS.values()):
+        elif has_cat:
             eff = (eff & {"signal", "risk", "forecast", "gainers", "losers", "cheapest", "priciest",
                           "recommend", "invest", "trending"}) or {"category"}
         if eff & {"cheapest", "priciest", "trending", "recommend", "invest"}:
@@ -636,8 +785,10 @@ def rule_answer(ctx: dict, message: str = "", lang: str = "tr", seen=None, rng=N
         eff -= {"more", "price"}
         if not eff:
             eff = {"fallback"} if len(words) >= 2 else {"summary"}
-        text, keys, sugg = ai_engine.compose(facts, eff, seen_counts, lang, rng, max_n=4,
-                                             suggest_map=ai_engine.SUGGEST_MARKET, page_kind="market")
+        daily_q = eff == {"daily"}
+        text, keys, sugg = ai_engine.compose(facts, eff, seen_counts, lang, rng, max_n=7 if daily_q else 5,
+                                             suggest_map=ai_engine.SUGGEST_MARKET, page_kind="market",
+                                             max_lists=3 if daily_q else 2)
         if not text and eff != {"fallback"} and message:
             text, keys, sugg = ai_engine.compose(facts, {"fallback"}, seen_counts, lang, rng, max_n=3,
                                                  suggest_map=ai_engine.SUGGEST_MARKET, page_kind="market")
@@ -656,6 +807,14 @@ def rule_answer(ctx: dict, message: str = "", lang: str = "tr", seen=None, rng=N
     facts = ai_engine.item_facts(ctx, message, lang, rng)
     eff = set(intents)
     forced = set(ai_engine.forced_facts(message))
+    if "deep" in eff and not (eff & {"profit"} and ai_engine.parse_bought_price(message)):
+        text, keys, sugg = ai_engine.deep_compose(facts, ai_engine.ITEM_SECTIONS, seen_counts, lang, rng, max_lists=2)
+        if text:
+            return _with_disclaimer(text, keys, {"signal"}, seen_counts, lang, sugg)
+    eff.discard("deep")
+    if "daily" in eff:
+        has_daily = any("daily" in f.tags and f.key != "price_now" for f in facts)
+        eff = ({"daily"} | (eff & set(ai_engine.TOPIC_TAGS) - {"history"})) if has_daily else (eff - {"daily"}) | {"price", "summary"}
     if eff & {"invest", "recommend"}:
         if not seen_counts.get("signal_verdict"):
             forced.add("signal_verdict")
@@ -666,7 +825,7 @@ def rule_answer(ctx: dict, message: str = "", lang: str = "tr", seen=None, rng=N
         eff = {"summary"}
     elif eff <= {"more"}:
         eff = set(ai_engine.TOPIC_TAGS) | {"summary", "price"} if eff else {"summary"}
-    max_n = 5 if eff == {"summary"} else 3 if len(eff) <= 2 else 4
+    max_n = 6 if eff == {"summary"} else 5 if "daily" in eff else 4 if len(eff) <= 2 else 5
     text, keys, sugg = ai_engine.compose(facts, eff, seen_counts, lang, rng, max_n=max_n,
                                          allow_closer=bool(message),
                                          forced={k for k in forced if any(f.key == k for f in facts)})
@@ -712,7 +871,9 @@ Görevin sitenin ürettiği analizleri ve tahminleri açıklamak, skinleri yorum
 
 Kurallar:
 - Cevap dili aşağıdaki CEVAP DİLİ satırında yazar; kullanıcı başka dilde yazsa bile o dilde cevap ver. \
-Samimi ama net yaz. Kısa tut: genelde 3-8 cümle ya da kısa maddeler. Kullanıcı ayrıntı isterse uzat.
+Samimi ama net yaz. Kapsamlı ol ama dağılma: genelde 6-12 cümle ya da kısa maddeler; önce net cevabı ver, \
+sonra destekleyen sayıları, en sonda tek cümlelik "Kısaca" özetini yaz. Kullanıcı "detaylı/kapsamlı" isterse \
+**kalın** küçük başlıklarla (Fiyat, Trend, Tahmin, Risk, Aşınma, Olaylar...) bölümlere ayır.
 - SİTE VERİSİ'ndeki etiketler (model adı, trend, sinyal notları) Türkçe olabilir; İngilizce cevapta \
 bunları İngilizceye çevirerek kullan.
 - "Ne alabilirim?", "günün revaçta skini", "en ucuz bıçak" gibi serbest sorulara da veriden somut \
@@ -736,6 +897,11 @@ arz (listings, supply_days) ve Steam-Skinport farkı var; soruyla ilgili olanlar
 yeniden gelirse farklı bir açıdan, henüz söylemediğin verilerle cevap ver. Her cevaba aynı girişle başlama.
 - type "compare" ise iki skini (a, b) yan yana kıyasla; type "weapon" ise o silahın skinlerini (top_skins) yorumla. \
 type "market" ise all_market (Skinport'taki tüm piyasa: yükselen/düşen/en çok satılan) ve takip listesini (items) kullan.
+- GÜNLÜK SORULAR ("bugün", "dün", "son 24 saat", "today", "yesterday"): haftalık değil günlük veriyle cevap ver. \
+Piyasa için all_market.daily (son 24 saat: up/down/median_change_24h, sales_24h ile sales_per_day_7d kıyası, \
+gainers/losers/most_sold, cases, day_over_day = sitenin kendi iki günlük kaydı) ve items[].change_1d_percent; \
+tek skin için daily (son iki günlük kayıt, son 7 gün), own_daily (Skinport günlük kayıtları), \
+profile.skinport.change_24h / volume_24h ve live_steam'i kullan. Günlük hareketi skinin normal günlük oynaklığıyla kıyasla.
 - Kullanıcı "X dolara aldım" derse Steam kesintisiyle (fiyat/1.15) kâr/zararı hesapla.
 - Konu CS2 skinleri ve bu sitenin dışına çıkarsa kibarca konuya geri dön.
 - Biçim: düz metin, gerekirse **kalın** ve "- " ile başlayan maddeler. Tablo ve başlık kullanma."""
@@ -860,13 +1026,19 @@ GENERIC_CATEGORY_TOKENS = {"knife", "knives", "gloves", "glove", "rifle", "rifle
 MARKET_WIDE_INTENTS = {"recommend", "trending", "cheapest", "priciest", "gainers", "losers", "traded"}
 
 
+DAILY_MARKET_RE = re.compile(r"(piyasa|market|skinler|skins|genel|en cok|hangi|which|most|kasalar|cases|herkes)")
 MARKET_WORDS_RE = re.compile(r"(gunun|revac|revas|rebac|hangi|which|skinler|skins|\bne\b|what|en cok|most|top|piyasa|market)")
 
 
 def _market_wide(message, intents, generic_category=False):
     """Skin sayfasında sorulan soru o skinle değil tüm piyasayla mı ilgili?"""
     text = ai_engine.fold(message)
-    if FOLLOW_UP_RE.search(text) or not intents & MARKET_WIDE_INTENTS:
+    if FOLLOW_UP_RE.search(text):
+        return False
+    if "daily" in intents and not intents & MARKET_WIDE_INTENTS:
+        # "bugün piyasa nasıl?" -> piyasa; "bugün ne yaptı?" -> bu skin
+        return bool(DAILY_MARKET_RE.search(text))
+    if not intents & MARKET_WIDE_INTENTS:
         return False
     if generic_category or intents & {"recommend", "cheapest", "priciest"}:
         return True

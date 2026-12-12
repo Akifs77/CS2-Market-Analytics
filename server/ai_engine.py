@@ -84,6 +84,16 @@ def month_name(iso, lang):
     return f"{(tr if lang == 'tr' else en)[d.month - 1]} {d.year}"
 
 
+def dshort(iso, lang):
+    """'2026-12-05' -> TR '05.12', EN 'Dec 5'."""
+    try:
+        d = date.fromisoformat(str(iso)[:10])
+    except ValueError:
+        return str(iso)
+    en = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+    return f"{d.day:02d}.{d.month:02d}" if lang == "tr" else f"{en[d.month - 1]} {d.day}"
+
+
 @dataclass
 class Fact:
     key: str
@@ -150,8 +160,14 @@ INTENT_PATTERNS = {
     "recommend": r"(\bne (al|alay|alsam|almal|alabil|alin|onerir|tavsiye)|\bneler? al|hangi(si|sini|lerini|leri)? (skin\w* )?"
                  r"(al|alay|alsam|almal|alabil|alin)|\boner|tavsiye|recommend|suggest|what (should|can|could|to) i (buy|get)|"
                  r"what to buy|alinacak|almaya deger|alinmaya deger|iyi bir skin|guzel bir skin|pick for me)",
-    "trending": r"(revac|revas|rebac|trend|gunun|bugun|today|hype|gundem|cok konusulan|\bhot\b|son 24|24 saat|24h|"
+    "trending": r"(revac|revas|rebac|trend|gunun (skin|gozde|yildiz)|hype|gundem|cok konusulan|\bhot\b|"
                 r"moda|furor|patlayan|patlama|ilgi goren|cok aranan|talep goren|kapis|in demand|buzz)",
+    "daily": r"(gunluk|bugun|\bdun\b|dunku|dunden|son 24|24 saat|\b24 ?s\b|24h|24 hour|gun icinde|gunun ozeti|"
+             r"gun sonu|bu sabah|bu aksam|bu gece|today|daily|yesterday|overnight|last 24|past 24|this morning|"
+             r"tonight|day over day|intraday)",
+    "deep": r"(detayli|kapsamli|ayrintili|derinlemesine|derin analiz|tam analiz|full analiz|her seyi|her sey|"
+            r"hepsini anlat|komple|uzun uzun|incele|analiz et|analizini yap|rapor|detailed|in depth|in-depth|"
+            r"comprehensive|full analysis|full report|everything|deep dive|thorough|break it down)",
     "invest": r"(en iyi yatirim|yatirimlik|yatirim icin|yatirima|uzun vade|long.term|best investment|invest in|"
               r"good investment|deger kazan|para kazandir|kazandiracak|getiri|biriktir|hold for)",
     "cheapest": r"(en ucuz|cheapest|en uygun|ucuza|en dusuk fiyat|lowest price|budget friendly|ekonomik)",
@@ -267,7 +283,7 @@ def item_facts(ctx: dict, message: str, lang: str, rng: random.Random) -> list:
                  if sp.get("price") else "")
         sp_en = (f" On Skinport recent sales sit around {usd(sp['price'])} with {sp.get('listings') or 0} listings."
                  if sp.get("price") else "")
-        b.add("price_now", {"price", "summary"}, 9, [
+        b.add("price_now", {"price", "summary", "daily"}, 9, [
             (f"**{name}** Steam'de günlük medyan **{usd(price)}** seviyesinde ({ctx.get('last_price_date')}).{live_tr}{sp_tr}",
              f"**{name}** trades around **{usd(price)}** (Steam daily median, {ctx.get('last_price_date')}).{live_en}{sp_en}"),
             (f"Son günlük satış fiyatına göre **{name}** = **{usd(price)}**.{live_tr}{sp_tr}",
@@ -279,7 +295,7 @@ def item_facts(ctx: dict, message: str, lang: str, rng: random.Random) -> list:
                  f"⚠️ Heads up: the last Steam price record is {stale} days old; this skin may rarely trade on Steam."),
             ])
     elif sp.get("price"):
-        b.add("price_now", {"price", "summary"}, 9, [
+        b.add("price_now", {"price", "summary", "daily"}, 9, [
             (f"**{name}** Skinport'ta **{usd(sp['price'])}** civarında el değiştiriyor "
              f"(en ucuz ilan {usd(sp.get('min_price'))}, {sp.get('listings') or 0} ilan).",
              f"**{name}** changes hands around **{usd(sp['price'])}** on Skinport "
@@ -290,11 +306,107 @@ def item_facts(ctx: dict, message: str, lang: str, rng: random.Random) -> list:
              f"{sp.get('listings') or 0} sellers right now, cheapest at {usd(sp.get('min_price'))}."),
         ])
     elif sp.get("min_price") or sp.get("suggested_price"):
-        b.add("price_now", {"price", "summary"}, 9, [
+        b.add("price_now", {"price", "summary", "daily"}, 9, [
             (f"**{name}** son 90 günde Skinport'ta neredeyse hiç satılmamış; yalnızca ilan fiyatı var "
              f"({usd(sp.get('min_price') or sp.get('suggested_price'))}). Bu kadar az satışta fiyat güvenilir değil.",
              f"**{name}** has barely sold on Skinport in 90 days; there's only a listing price "
              f"({usd(sp.get('min_price') or sp.get('suggested_price'))}). With so few sales the price isn't reliable."),
+        ])
+
+    # 1b) Günlük hareket (bugün / dün / son 24 saat) -------------------
+    dly = ctx.get("daily") or {}
+    own = [r for r in ctx.get("own_daily") or [] if r.get("price")]
+    vol_d = ind.get("daily_volatility_percent")
+
+    def week_line(points, src_tr, src_en):
+        if len(points) < 3:
+            return
+        pts = points[-8:]
+        chain = " · ".join(f"{dshort(p['date'], lang)} {usd(p['price'])}" for p in pts)
+        diffs = [b2["price"] - a2["price"] for a2, b2 in zip(pts, pts[1:])]
+        up_n, dn_n = sum(1 for d in diffs if d > 0), sum(1 for d in diffs if d < 0)
+        first, last = pts[0]["price"], pts[-1]["price"]
+        tot = (last / first - 1) * 100 if first else None
+        b.add("d_week", {"daily", "history"}, 9, [
+            (f"Son günler ({src_tr}): {chain}. {len(diffs)} günün {up_n} tanesinde artış, {dn_n} tanesinde düşüş; toplamda {pc(tot, lang)}.",
+             f"Recent days ({src_en}): {chain}. Up on {up_n} of {len(diffs)} days, down on {dn_n}; {pc(tot, lang)} in total."),
+        ])
+
+    def move_vs_vol(ch):
+        if ch is None or not vol_d:
+            return
+        ratio = abs(ch) / vol_d if vol_d else 0
+        if ratio >= 2:
+            b.add("d_unusual", {"daily", "risk"}, 9, [
+                (f"Bu günlük hareket ({pc(ch, lang)}) olağan dışı: skin normalde günde ±{pc(vol_d, lang, signed=False)} oynuyor, yani normalin ~{ratio:.1f} katı. Böyle sert günlerden sonra kısmi geri dönüş sık görülür.",
+                 f"This daily move ({pc(ch, lang)}) is unusual: the skin normally moves ±{pc(vol_d, lang, signed=False)} a day, so this is ~{ratio:.1f}x normal. Partial pullbacks after days like this are common."),
+            ])
+        elif ratio <= 0.5:
+            b.add("d_unusual", {"daily"}, 6, [
+                (f"Sakin bir gün: değişim ({pc(ch, lang)}) skinin olağan günlük oynaklığının (±{pc(vol_d, lang, signed=False)}) çok altında.",
+                 f"A quiet day: the change ({pc(ch, lang)}) is well inside the skin's usual daily swing (±{pc(vol_d, lang, signed=False)})."),
+            ])
+        else:
+            b.add("d_unusual", {"daily"}, 6, [
+                (f"Bu hareket ({pc(ch, lang)}) skinin normal günlük oynaklığı (±{pc(vol_d, lang, signed=False)}) içinde; alarm gerektiren bir şey yok.",
+                 f"This move ({pc(ch, lang)}) is within the skin's normal daily swing (±{pc(vol_d, lang, signed=False)}); nothing alarming."),
+            ])
+
+    if dly.get("change_1d_percent") is not None:
+        ch1 = dly["change_1d_percent"]
+        vtr = vin = ""
+        if dly.get("volume_last_day") is not None:
+            prev_v = dly.get("volume_prev_day")
+            vtr = f" O gün Steam'de {dly['volume_last_day']} adet satıldı" + (f" (önceki gün {prev_v})." if prev_v is not None else ".")
+            vin = f" {dly['volume_last_day']} sold on Steam that day" + (f" (previous day {prev_v})." if prev_v is not None else ".")
+        word_tr = "yükseldi" if ch1 > 0.3 else "düştü" if ch1 < -0.3 else "neredeyse hiç değişmedi"
+        word_en = "rose" if ch1 > 0.3 else "fell" if ch1 < -0.3 else "barely moved"
+        b.add("d_change", {"daily", "price"}, 10, [
+            (f"Günlük bazda {nick} {word_tr}: {dshort(dly['prev_date'], lang)} {usd(dly['prev_price'])} → {dshort(dly['date'], lang)} **{usd(dly['price'])}** ({pc(ch1, lang)}).{vtr}",
+             f"Day over day {nick} {word_en}: {dshort(dly['prev_date'], lang)} {usd(dly['prev_price'])} → {dshort(dly['date'], lang)} **{usd(dly['price'])}** ({pc(ch1, lang)}).{vin}"),
+        ])
+        week_line(dly.get("last_7_days") or [], "Steam günlük medyan", "Steam daily median")
+        move_vs_vol(ch1)
+    elif len(own) >= 2:
+        p0, p1 = own[-2], own[-1]
+        ch1 = (p1["price"] / p0["price"] - 1) * 100 if p0["price"] else None
+        b.add("d_change", {"daily", "price"}, 10, [
+            (f"Sitenin kendi günlük kayıtlarına göre (Skinport): {dshort(p0['date'], lang)} {usd(p0['price'])} → {dshort(p1['date'], lang)} **{usd(p1['price'])}** ({pc(ch1, lang)}).",
+             f"By the site's own daily records (Skinport): {dshort(p0['date'], lang)} {usd(p0['price'])} → {dshort(p1['date'], lang)} **{usd(p1['price'])}** ({pc(ch1, lang)})."),
+        ])
+        week_line(own, "Skinport günlük kayıt", "Skinport daily record")
+        move_vs_vol(ch1)
+
+    if sp:
+        v24, v7 = sp.get("volume_24h") or 0, sp.get("volume_7d") or 0
+        avg_day = v7 / 7 if v7 else 0
+        ch24 = sp.get("change_24h")
+        if v24:
+            pace_tr = pace_en = ""
+            if avg_day >= 0.5:
+                r = v24 / avg_day
+                if r >= 1.5:
+                    pace_tr, pace_en = f" Bu, haftalık günlük ortalamanın (~{avg_day:.1f}) {r:.1f} katı: bugün ilgi yüksek.", f" That's {r:.1f}x the weekly daily average (~{avg_day:.1f}): interest is high today."
+                elif r <= 0.6:
+                    pace_tr, pace_en = f" Haftalık günlük ortalamanın (~{avg_day:.1f}) altında: bugün sakin.", f" Below the weekly daily average (~{avg_day:.1f}): a quiet day."
+                else:
+                    pace_tr, pace_en = f" Haftalık günlük ortalamaya (~{avg_day:.1f}) yakın.", f" Close to the weekly daily average (~{avg_day:.1f})."
+            ch_tr = f" Son 24 saatin ortalama satış fiyatı önceki günlere göre {pc(ch24, lang)}." if ch24 is not None else ""
+            ch_en = f" The last 24h average sale price is {pc(ch24, lang)} versus the previous days." if ch24 is not None else ""
+            b.add("d_sp24", {"daily", "liquidity"}, 10 if ch24 is not None else 8, [
+                (f"Skinport'ta son 24 saatte **{v24} satış** oldu.{pace_tr}{ch_tr}",
+                 f"**{v24} sales** on Skinport in the last 24 hours.{pace_en}{ch_en}"),
+            ])
+        elif v7 or sp.get("volume_30d"):
+            b.add("d_sp24", {"daily", "liquidity"}, 8, [
+                (f"Skinport'ta son 24 saatte satış yok (7 günde {v7}, 30 günde {sp.get('volume_30d') or 0} satış). Bu kadar az işlemde günlük fiyat değişimi pek anlam taşımaz.",
+                 f"No Skinport sales in the last 24 hours ({v7} in 7 days, {sp.get('volume_30d') or 0} in 30). With so few trades a daily price change means little."),
+            ])
+    live = ctx.get("live_steam") or {}
+    if live.get("volume_24h") or live.get("median_sale_24h"):
+        b.add("d_steam24", {"daily", "liquidity", "price"}, 8, [
+            (f"Steam'in kendi 24 saatlik özeti: {live.get('volume_24h') or '?'} satış, medyan {usd(live.get('median_sale_24h'))}, en ucuz ilan {usd(live.get('lowest_listing'))}.",
+             f"Steam's own 24h summary: {live.get('volume_24h') or '?'} sales, median {usd(live.get('median_sale_24h'))}, cheapest listing {usd(live.get('lowest_listing'))}."),
         ])
 
     # 2) Fiyat hikâyesi (momentum) ----------------------------------
@@ -844,6 +956,74 @@ def item_facts(ctx: dict, message: str, lang: str, rng: random.Random) -> list:
              "Opening the deep analysis in the skin window adds the model forecast and backtest."),
         ])
 
+    # 37) Kısaca / sonuç: tüm göstergelerin tek cümlelik özeti ----------
+    pos_pts, neg_pts, bits_tr, bits_en = 0, 0, [], []
+    sig_key = None
+    if sig.get("label"):
+        sc = sig.get("score") or 0
+        sig_key = "cheap" if sc >= 2 else "expensive" if sc <= -2 else "neutral"
+        bits_tr.append(f"sinyal {tx(sig['label'], 'tr').lower()}")
+        bits_en.append(f"signal {tx(sig['label'], 'en').lower()}")
+    elif sp.get("signal"):
+        sig_key = sp["signal"].get("key")
+        bits_tr.append(f"sinyal {SIGNAL_SP.get(sig_key, SIGNAL_SP['unknown'])[0]}")
+        bits_en.append(f"signal {SIGNAL_SP.get(sig_key, SIGNAL_SP['unknown'])[1]}")
+    if sig_key == "cheap":
+        pos_pts += 1
+    elif sig_key == "expensive":
+        neg_pts += 1
+    fch = fc30.get("predicted_change_percent") if fc30.get("success") else ((spf or {}).get("d30") or {}).get("change")
+    if fch is not None:
+        bits_tr.append(f"30 günlük beklenti {pc(fch, lang)}")
+        bits_en.append(f"30-day outlook {pc(fch, lang)}")
+        if fch >= 2:
+            pos_pts += 1
+        elif fch <= -2:
+            neg_pts += 1
+    if c7 is not None or c30 is not None:
+        tr_word = ("yukarı" if (c30 or c7 or 0) >= 3 else "aşağı" if (c30 or c7 or 0) <= -3 else "yatay")
+        en_word = ("up" if (c30 or c7 or 0) >= 3 else "down" if (c30 or c7 or 0) <= -3 else "sideways")
+        bits_tr.append(f"trend {tr_word}")
+        bits_en.append(f"trend {en_word}")
+    risk_hi = (vol is not None and vol >= 4) or (sp.get("volatility") or 0) >= 25
+    liq_key = ind.get("liquidity") or sp.get("liquidity")
+    liq_low = str(liq_key or "").lower() in ("low", "none", "düşük", "dusuk", "yok")
+    if risk_hi:
+        bits_tr.append("oynaklık yüksek")
+        bits_en.append("volatility high")
+    if liq_low:
+        bits_tr.append("likidite düşük")
+        bits_en.append("liquidity low")
+    if len(bits_tr) >= 2:
+        if pos_pts >= 2 and not liq_low:
+            end_tr = "Veriler alıcıdan yana; yine de kademeli almak ve Steam'in ~%15 kesintisini hesaba katmak mantıklı."
+            end_en = "The data leans towards buyers; still, buying in steps and counting Steam's ~15% fee makes sense."
+        elif neg_pts >= 2:
+            end_tr = "Veriler temkinli olmayı söylüyor; acele alım yerine geri çekilmeyi beklemek daha güvenli görünüyor."
+            end_en = "The data says be careful; waiting for a pullback looks safer than rushing in."
+        elif pos_pts > neg_pts:
+            end_tr = "Hafif olumlu bir tablo var ama güçlü bir sinyal değil; izlemeye almak iyi bir orta yol."
+            end_en = "The picture is mildly positive but not a strong signal; adding it to your watchlist is a good middle ground."
+        elif neg_pts > pos_pts:
+            end_tr = "Hafif olumsuz bir tablo var; elinde varsa panik gerektirmez ama yeni alım için acele etme."
+            end_en = "The picture is mildly negative; no need to panic if you hold it, but don't rush a new buy."
+        else:
+            end_tr = "Net bir yön yok; fiyat oturana kadar izlemek mantıklı."
+            end_en = "There's no clear direction; watching until the price settles makes sense."
+        if risk_hi and liq_low:
+            end_tr += " Hem oynak hem az satılan bir skin; küçük miktarla sınırlı kalmak iyi olur."
+            end_en += " It's both volatile and thinly traded; keeping the position small is wise."
+        elif risk_hi:
+            end_tr += " Fiyatı sert oynayabildiği için tek seferde büyük alım yerine küçük adımlar daha güvenli."
+            end_en += " Since the price can swing hard, small steps are safer than one big buy."
+        elif liq_low:
+            end_tr += " Az satıldığı için çıkmak istediğinde alıcı bulmak zaman alabilir."
+            end_en += " It trades thinly, so finding a buyer when you want out can take time."
+        b.add("verdict", {"verdict", "summary", "deep", "signal"}, 7.5, [
+            (f"**Kısaca:** {', '.join(bits_tr)}. {end_tr}", f"**In short:** {', '.join(bits_en)}. {end_en}"),
+            (f"**Sonuç:** {', '.join(bits_tr)}. {end_tr}", f"**Bottom line:** {', '.join(bits_en)}. {end_en}"),
+        ])
+
     return b.facts
 
 
@@ -882,6 +1062,119 @@ def market_facts(ctx: dict, message: str, lang: str, rng: random.Random, seen_co
                 (f"Sinyal dağılımı: {sigs.get('cheap', 0):,} ucuz, {sigs.get('expensive', 0):,} pahalı, {sigs.get('neutral', 0):,} nötr görünüyor.",
                  f"Signal split: {sigs.get('cheap', 0):,} look cheap, {sigs.get('expensive', 0):,} expensive, {sigs.get('neutral', 0):,} neutral."),
             ])
+
+    # ---- Günlük (son 24 saat) rapor ----
+    dly = allm.get("daily") or {}
+    if dly.get("active_skins"):
+        med24 = dly.get("median_change_24h")
+        up, down = dly.get("up") or 0, dly.get("down") or 0
+        dmood_tr = "alıcılı" if up > down * 1.2 else "satıcılı" if down > up * 1.2 else "dengeli"
+        dmood_en = "bullish" if up > down * 1.2 else "bearish" if down > up * 1.2 else "balanced"
+        b.add("m_daily_head", {"daily", "summary"}, 13, [
+            (f"**Son 24 saat** (Skinport, 24 saatte 3+ satışı olan {dly['active_skins']:,} skin): gün **{dmood_tr}** geçiyor. "
+             f"Yükselen {up:,}, düşen {down:,}, yatay {dly.get('flat', 0):,}; medyan 24 saatlik değişim {pc(med24, lang, digits=2)}.",
+             f"**Last 24 hours** (Skinport, {dly['active_skins']:,} skins with 3+ sales in 24h): the day is **{dmood_en}**. "
+             f"{up:,} up, {down:,} down, {dly.get('flat', 0):,} flat; median 24h change {pc(med24, lang, digits=2)}."),
+            (f"**Bugünün özeti:** 24 saatte 3+ kez satılan {dly['active_skins']:,} skinden {up:,} tanesi yükselişte, {down:,} tanesi düşüşte "
+             f"(medyan {pc(med24, lang, digits=2)}); genel hava {dmood_tr}.",
+             f"**Today's summary:** of {dly['active_skins']:,} skins sold 3+ times in 24h, {up:,} are up and {down:,} down "
+             f"(median {pc(med24, lang, digits=2)}); overall mood {dmood_en}."),
+        ])
+        # Hacim + hafta ile kıyas
+        parts_tr, parts_en = [], []
+        if dly.get("sales_24h") and dly.get("sales_per_day_7d"):
+            r = dly["sales_24h"] / dly["sales_per_day_7d"]
+            diff = (r - 1) * 100
+            avg7 = f"{dly['sales_per_day_7d']:,}"
+            pct_txt = pc(abs(diff), lang, signed=False)
+            if diff > 5:
+                tail_tr, tail_en = f"{pct_txt} üstünde, yani ilgi artmış", f"{pct_txt} above it, so interest is up"
+            elif diff < -5:
+                tail_tr, tail_en = f"{pct_txt} altında, piyasa sakin", f"{pct_txt} below it, a quiet market"
+            else:
+                tail_tr, tail_en = "civarında, normal bir gün", "about the same, a normal day"
+            parts_tr.append(f"Son 24 saatte toplam {dly['sales_24h']:,} satış oldu (~{usd(dly.get('traded_value_24h'))} hacim); "
+                            f"son 7 günün günlük ortalaması {avg7}, bugün bunun {tail_tr}.")
+            parts_en.append(f"There were {dly['sales_24h']:,} sales in the last 24 hours (~{usd(dly.get('traded_value_24h'))} volume); "
+                            f"the 7-day daily average is {avg7}, and today is {tail_en}.")
+        med7 = allm.get("median_change_7d")
+        if med24 is not None and med7 is not None:
+            if med24 > 0.3 and med7 < 0:
+                parts_tr.append(f"Haftalık tablo eksi ({pc(med7, lang)}) olsa da bugün toparlanma var.")
+                parts_en.append(f"The week is negative ({pc(med7, lang)}) but today shows a bounce.")
+            elif med24 < -0.3 and med7 > 0:
+                parts_tr.append(f"Hafta artıda ({pc(med7, lang)}) ama bugün kâr satışı görülüyor.")
+                parts_en.append(f"The week is positive ({pc(med7, lang)}) but today shows profit-taking.")
+            else:
+                parts_tr.append(f"Bugünkü yön haftalık eğilimle ({pc(med7, lang)}) uyumlu.")
+                parts_en.append(f"Today's direction matches the weekly trend ({pc(med7, lang)}).")
+        if parts_tr:
+            b.add("m_daily_pace", {"daily"}, 11, [(" ".join(parts_tr), " ".join(parts_en))])
+        dod = dly.get("day_over_day")
+        if dod:
+            top = dod["top"][0]
+            bot = dod["bottom"][0]
+            b.add("m_daily_dod", {"daily", "history"}, 9, [
+                (f"Sitenin kendi günlük kayıtlarına göre {dshort(dod['prev_date'], lang)} → {dshort(dod['date'], lang)}: {dod['count']:,} skinden "
+                 f"{dod['up']:,} yükseldi, {dod['down']:,} düştü (medyan {pc(dod['median_change'], lang, digits=2)}). "
+                 f"En çok artan {top['market_hash_name']} ({pc(top['change'], lang)}), en çok düşen {bot['market_hash_name']} ({pc(bot['change'], lang)}).",
+                 f"By the site's own daily records {dshort(dod['prev_date'], lang)} → {dshort(dod['date'], lang)}: of {dod['count']:,} skins "
+                 f"{dod['up']:,} rose and {dod['down']:,} fell (median {pc(dod['median_change'], lang, digits=2)}). "
+                 f"Top riser {top['market_hash_name']} ({pc(top['change'], lang)}), worst {bot['market_hash_name']} ({pc(bot['change'], lang)})."),
+            ])
+
+        def d_line(r, extra=""):
+            ch = r.get("change_24h")
+            return (f"- {r['market_hash_name']}: {usd(r.get('price'))}"
+                    + (f" (24{'s' if lang == 'tr' else 'h'} {pc(ch, lang)})" if ch is not None else "")
+                    + T(f", {r.get('volume_24h')} satış", f", {r.get('volume_24h')} sales") + extra)
+
+        def d_list(key, tags, prio, title_opts, pool, size=5):
+            if not pool:
+                return
+            p = page(key)
+            start = p * size
+            if start >= len(pool) or len(pool) - start < 3:
+                start = 0
+            chunk = pool[start:start + size]
+            lines = "\n".join(d_line(r) for r in chunk)
+            cont_tr = "" if start == 0 else " (devamı)"
+            cont_en = "" if start == 0 else " (more)"
+            b.add(f"{key}:{p}", tags, prio,
+                  [(t + cont_tr + ":\n" + lines, e + cont_en + ":\n" + lines) for t, e in title_opts], bullet=True)
+
+        d_list("m_d_gainers", {"daily", "d_gainers"}, 11,
+               [("Son 24 saatte en çok yükselenler (5+ satış, 1$ üstü)", "Top gainers in the last 24 hours (5+ sales, over $1)"),
+                ("Son 24 saatin kazandıranları", "The last 24 hours' winners")], dly.get("gainers") or [])
+        d_list("m_d_losers", {"daily", "d_losers"}, 10,
+               [("Bugün en çok düşenler", "Today's biggest losers"),
+                ("Son 24 saatte değer kaybedenler", "Losing value in the last 24 hours")], dly.get("losers") or [])
+        d_list("m_d_sold", {"daily", "d_traded"}, 10,
+               [("Son 24 saatte en çok satılanlar", "Most sold in the last 24 hours")], dly.get("most_sold") or [])
+        cs = dly.get("cases") or {}
+        if cs.get("most_sold"):
+            hot_c = cs["most_sold"][0]
+            bits_tr = [f"en çok satılan {hot_c['market_hash_name']} ({hot_c.get('volume_24h')} satış, {usd(hot_c.get('price'))})"]
+            bits_en = [f"most sold {hot_c['market_hash_name']} ({hot_c.get('volume_24h')} sales, {usd(hot_c.get('price'))})"]
+            if cs.get("gainer") and (cs["gainer"].get("change_24h") or 0) > 0:
+                bits_tr.append(f"en çok artan {cs['gainer']['market_hash_name']} ({pc(cs['gainer']['change_24h'], lang)})")
+                bits_en.append(f"top riser {cs['gainer']['market_hash_name']} ({pc(cs['gainer']['change_24h'], lang)})")
+            if cs.get("loser") and (cs["loser"].get("change_24h") or 0) < 0:
+                bits_tr.append(f"en çok düşen {cs['loser']['market_hash_name']} ({pc(cs['loser']['change_24h'], lang)})")
+                bits_en.append(f"biggest drop {cs['loser']['market_hash_name']} ({pc(cs['loser']['change_24h'], lang)})")
+            b.add("m_daily_cases", {"daily", "cases"}, 8, [
+                (f"Kasalarda bugün ({cs.get('sales_24h', 0):,} satış): " + "; ".join(bits_tr) + ".",
+                 f"Cases today ({cs.get('sales_24h', 0):,} sales): " + "; ".join(bits_en) + "."),
+            ])
+    watch = [i for i in items if i.get("change_1d_percent") is not None]
+    if watch:
+        watch.sort(key=lambda i: -abs(i["change_1d_percent"]))
+        lines = "\n".join(f"- {i['name']}" + (f" ({ws(i.get('wear'))})" if i.get("wear") else "")
+                          + f": {usd(i.get('price'))} ({pc(i['change_1d_percent'], lang)} / " + T("gün", "day") + ")" for i in watch[:6])
+        b.add("m_daily_watch", {"daily"}, 9, [
+            ("Takip listende günlük değişim (Steam günlük medyan):\n" + lines,
+             "Daily change on your watchlist (Steam daily median):\n" + lines),
+        ], bullet=True)
 
     def ranked_block(key, tags, prio, title_opts, pool, extra_fn=None, size=5):
         if not pool:
@@ -1161,7 +1454,7 @@ def market_facts(ctx: dict, message: str, lang: str, rng: random.Random, seen_co
     ongoing = [e for e in ctx.get("recent_events") or [] if e.get("end") and e["end"] >= (ctx.get("today") or "")]
     if ongoing:
         e = ongoing[0]
-        b.add("m_event", {"events", "summary"}, 5, [
+        b.add("m_event", {"events", "summary", "daily"}, 5, [
             (f"Şu an {tx(e['title'], 'tr')} sürüyor (bitiş {e.get('end')}); Major dönemlerinde souvenir ve çıkartma piyasası hareketlenir.",
              f"{tx(e['title'], 'en')} is running now (until {e.get('end')}); souvenir and sticker markets get busy during Majors."),
         ])
@@ -1245,15 +1538,19 @@ OPENERS = {
     "fee": [("", ""), ("Platform farkı:", "The platform gap:")],
     "budget": [("", ""), ("Bütçene göre baktım:", "I checked against your budget:")],
     "gainers": [("", "")], "losers": [("", "")], "traded": [("", "")],
+    "daily": [("Bugünün tablosu:", "Here's today's picture:"), ("Son 24 saate bakalım:", "Let's look at the last 24 hours:"), ("", "")],
+    "d_gainers": [("", "")], "d_losers": [("", "")], "d_traded": [("", "")],
     "more": [("Bir de şunlar var:", "A few more things:"), ("Henüz söylemediklerim:", "Things I haven't mentioned yet:"), ("Ek olarak:", "On top of that:")],
     "repeat": [("Bu konuda elimdeki veriyi az önce paylaştım; kısa bir hatırlatma ve henüz söylemediğim birkaç şey:",
                 "I've already shared what I have on this; a quick recap plus a few things I haven't mentioned:"),
                ("Bunu konuşmuştuk. Özetini geçip yeni bir şey ekleyeyim:", "We covered this. Recap first, then something new:")],
 }
 
-TOPIC_TAGS = ["forecast", "reliability", "signal", "risk", "wear", "stattrak", "events", "liquidity", "info", "similar", "history", "fee"]
+TOPIC_TAGS = ["daily", "forecast", "reliability", "signal", "risk", "wear", "stattrak", "events", "liquidity", "info", "similar", "history", "fee"]
 
 SUGGEST_ITEM = {
+    "daily": ("Bugün fiyatı ne yaptı?", "What did the price do today?"),
+    "deep": ("Detaylı analiz yap", "Give me a full analysis"),
     "forecast": ("Önümüzdeki ay ne olur?", "What happens next month?"),
     "reliability": ("Tahmin ne kadar güvenilir?", "How reliable is the forecast?"),
     "signal": ("Şu an almak mantıklı mı?", "Is it a good time to buy?"),
@@ -1270,6 +1567,8 @@ SUGGEST_ITEM = {
 }
 SUGGEST_MARKET = {
     "summary": ("Piyasayı özetle", "Summarize the market"),
+    "daily": ("Bugün piyasada ne oldu?", "What happened in the market today?"),
+    "deep": ("Piyasayı detaylı analiz et", "Give me a detailed market analysis"),
     "gainers": ("Bu hafta en çok yükselenler", "Top gainers this week"),
     "losers": ("En çok düşenler hangileri?", "Which ones dropped the most?"),
     "signal": ("Hangi skinler ucuz görünüyor?", "Which skins look cheap?"),
@@ -1290,6 +1589,7 @@ CLOSERS = [
     ("Sıradaki soru için öneri: {x}", "Next question idea: {x}"),
 ]
 TOPIC_NAMES = {
+    "daily": ("bugünkü fiyat hareketi", "today's price move"), "deep": ("detaylı analiz", "a full analysis"),
     "forecast": ("tahmin", "the forecast"), "reliability": ("tahminin güvenilirliği", "forecast reliability"),
     "signal": ("al/sat sinyali", "the buy/sell signal"), "risk": ("riskler", "the risks"),
     "wear": ("aşınma fiyat farkları", "wear price gaps"), "stattrak": ("StatTrak primi", "the StatTrak premium"),
@@ -1304,7 +1604,7 @@ DISCLAIMER = {
 }
 
 
-PRIMARY_ORDER = ["budget", "cheapest", "priciest", "trending", "recommend", "invest", "category", "profit", "stattrak", "wear", "gainers", "losers", "traded",
+PRIMARY_ORDER = ["budget", "d_gainers", "d_losers", "d_traded", "cheapest", "priciest", "trending", "daily", "recommend", "invest", "category", "profit", "stattrak", "wear", "gainers", "losers", "traded",
                  "reliability", "forecast", "similar", "info", "events", "liquidity", "history", "fee", "risk",
                  "timing", "signal", "price", "summary", "fallback"]
 
@@ -1313,7 +1613,7 @@ def primary_intent(intents):
     return next((i for i in PRIMARY_ORDER if i in intents), None)
 
 
-def _choose(facts, intents, seen_counts, rng, max_n, forced=()):
+def _choose(facts, intents, seen_counts, rng, max_n, forced=(), max_lists=2):
     """Niyete uyan, henüz söylenmemiş, önemli bilgileri seçer.
     Önce asıl niyet (en spesifik olan) doldurulur, yer kalırsa diğer niyetler."""
     if intents:
@@ -1335,10 +1635,17 @@ def _choose(facts, intents, seen_counts, rng, max_n, forced=()):
     prim_fresh = [f for f in fresh if primary and primary in f.tags]
     repeat = False
     if primary and primary not in ("summary",) and len(intents) > 1:
-        chosen = prim_fresh[:max_n]
+        # Asıl konu önce; sorudaki diğer konulara da yer bırak (daha kapsamlı cevap)
+        specific = intents - {"price", "summary", "more"}
+        cap = max_n - 2 if (specific - {primary}) and max_n >= 4 else max_n
+        chosen = prim_fresh[:cap]
+        room = max_n - len(chosen)
         if len(chosen) < 2:
-            specific = intents - {"price", "summary", "more"}
-            chosen += [f for f in fresh if f not in chosen and (f.tags & specific)][:max(0, min(2, max_n) - len(chosen))]
+            room = max(room, min(2, max_n) - len(chosen))
+        others = specific - {primary}
+        extra = [f for f in fresh if f not in chosen and (f.tags & others)]
+        extra += [f for f in fresh if f not in chosen and f not in extra and (f.tags & specific)]
+        chosen += extra[:room]
     else:
         chosen = fresh[:max_n]
     if forced:
@@ -1351,11 +1658,11 @@ def _choose(facts, intents, seen_counts, rng, max_n, forced=()):
         others = sorted([f for f in facts if not seen_counts.get(f.key) and f not in prim],
                         key=lambda f: f.prio + rng.random(), reverse=True)
         chosen = prim[:1] + others[:2]
-    # Liste içeren bilgilerden en fazla iki tane
+    # Liste içeren bilgilerden en fazla max_lists tane
     out, lists = [], 0
     for f in chosen:
         if f.bullet:
-            if lists >= 2:
+            if lists >= max_lists:
                 continue
             lists += 1
         out.append(f)
@@ -1375,9 +1682,9 @@ def _join(chosen, rng, lang):
 
 
 def compose(facts, intents, seen_counts, lang, rng, *, max_n=4, suggest_map=None, page_kind="item",
-            allow_closer=True, forced=()):
+            allow_closer=True, forced=(), max_lists=2):
     """Bilgilerden cevap metni + kullanılan anahtarlar + öneriler üretir."""
-    chosen, repeat = _choose(facts, intents, seen_counts, rng, max_n, forced)
+    chosen, repeat = _choose(facts, intents, seen_counts, rng, max_n, forced, max_lists)
     if not chosen:
         return None, [], []
 
@@ -1420,6 +1727,74 @@ def compose(facts, intents, seen_counts, lang, rng, *, max_n=4, suggest_map=None
     return text, [f.key for f in chosen], suggestions
 
 
+# Detaylı analiz: her başlık için en önemli bilgi(ler), başlıklı rapor
+ITEM_SECTIONS = [
+    (("", ""), ["verdict"], set(), 1),
+    (("Fiyat ve bugün", "Price and today"), ["price_now", "stale", "d_change", "d_sp24", "d_steam24"], set(), 3),
+    (("Trend ve geçmiş", "Trend and history"), ["momentum", "range_pos", "ath", "sma90", "d_week"], {"trend", "history"}, 3),
+    (("Tahmin", "Forecast"), ["fc30", "fc7", "sp_fc"], {"forecast"}, 2),
+    (("Tahmine güven", "How reliable"), ["bt_naive", "fc_why", "bt_dir", "fc_rel", "data_quality"], {"reliability"}, 2),
+    (("Sinyal ve zamanlama", "Signal and timing"), ["signal_verdict", "signal_caution", "sp_listing_gap", "rsi", "sp_range30"], {"signal", "timing"}, 2),
+    (("Risk ve likidite", "Risk and liquidity"), ["vol", "dd", "liq", "d_unusual", "outlier", "vol_trend"], {"risk", "liquidity"}, 3),
+    (("Aşınma ve varyantlar", "Wears and variants"), ["wear_specific", "wear_table", "wear_value", "wear_float", "st_premium", "sv_premium"], {"wear", "stattrak"}, 2),
+    (("Kimlik ve sıralama", "Background and ranking"), ["identity", "rank", "collection_top"], {"info"}, 2),
+    (("Maliyet ve platform", "Fees and platforms"), ["spread", "fee", "profit_calc", "inventory"], {"fee", "profit"}, 2),
+    (("Olaylar", "Events"), ["big_move", "event_now", "event_next"], {"events"}, 1),
+    (("Alternatifler", "Alternatives"), ["peers"], {"similar"}, 1),
+]
+MARKET_SECTIONS = [
+    (("Bugün (son 24 saat)", "Today (last 24 hours)"), ["m_daily_head", "m_daily_pace", "m_daily_dod"], set(), 3),
+    (("Bugünün hareketlileri", "Today's movers"), ["m_d_gainers", "m_d_losers"], set(), 1),
+    (("Bu hafta", "This week"), ["m_breadth", "m_signals"], set(), 2),
+    (("Haftanın yükselenleri", "Weekly gainers"), ["m_gainers"], set(), 1),
+    (("Haftanın düşenleri", "Weekly losers"), ["m_losers"], set(), 1),
+    (("Revaçta", "Trending"), ["m_trend_top"], set(), 1),
+    (("Kasalar", "Cases"), ["m_daily_cases"], set(), 1),
+    (("Takip listen", "Your watchlist"), ["t_overview", "m_daily_watch"], set(), 2),
+    (("Olaylar", "Events"), ["m_event"], set(), 1),
+]
+
+
+def deep_compose(facts, sections, seen_counts, lang, rng, *, max_lists=3, suggest_map=None):
+    """Başlıklı, kapsamlı rapor. Daha önce söylenenler yine yazılır ama yeni bilgiler önce gelir."""
+    by_key = {}
+    for f in facts:
+        by_key.setdefault(f.key.split(":")[0], []).append(f)
+    used, parts, keys, lists = set(), [], [], 0
+    for (title_tr, title_en), pref, tags, n in sections:
+        cands = []
+        for k in pref:
+            cands += by_key.get(k, [])
+        cands += sorted([f for f in facts if f.tags & tags and f not in cands],
+                        key=lambda f: -(f.prio - seen_counts.get(f.key, 0) * 2))
+        picked = []
+        for f in cands:
+            if id(f) in used or len(picked) >= n:
+                continue
+            if f.bullet:
+                if lists >= max_lists:
+                    continue
+                lists += 1
+            used.add(id(f))
+            picked.append(f)
+        if picked:
+            body = "\n".join(f.text if not (len(picked) > 1 and not f.bullet) else f"- {f.text}" for f in picked)
+            title = title_en if lang == "en" else title_tr
+            parts.append(f"**{title}**\n{body}" if title else body)
+            keys += [f.key for f in picked]
+    if not parts:
+        return None, [], []
+    opener = rng.choice([("İşte detaylı analiz:", "Here's the full analysis:"),
+                         ("Her açıdan bakalım:", "Let's look at it from every angle:"),
+                         ("Kapsamlı tablo:", "The full picture:")])
+    text = (opener[1] if lang == "en" else opener[0]) + "\n\n" + "\n\n".join(parts)
+    suggest_map = suggest_map or SUGGEST_ITEM
+    rest = [t for t in suggest_map if t not in ("deep", "summary")]
+    rng.shuffle(rest)
+    sugg = [(suggest_map[t][1] if lang == "en" else suggest_map[t][0]) for t in rest[:3]]
+    return text, keys, sugg
+
+
 def small_talk(kind, lang, rng, subject=None):
     subj_tr = f" Şu an konumuz **{subject}**." if subject else ""
     subj_en = f" We're currently on **{subject}**." if subject else ""
@@ -1434,11 +1809,15 @@ def small_talk(kind, lang, rng, subject=None):
                   "- Aşınmalar, StatTrak ve Souvenir arasındaki fiyat farkını göstermek\n- Riskleri, likiditeyi, Steam ile Skinport farkını anlatmak\n"
                   "- '80 dolara aldım' dersen kâr/zararını hesaplamak\n- Piyasada en çok yükselen/düşen, ucuz görünen ya da bütçene uygun skinleri listelemek\n"
                   "- 'Ne alabilirim?', 'günün revaçta skini', 'en ucuz bıçak', 'uzun vadede ne mantıklı' gibi sorulara cevap vermek\n"
+                  "- 'Bugün piyasada ne oldu?', 'dün ne düştü?', 'bugün bu skin ne yaptı?' gibi günlük soruları son 24 saatin verisiyle cevaplamak\n"
+                  "- 'Detaylı analiz et' dersen fiyat, trend, tahmin, risk, aşınma ve olayları başlık başlık anlatmak\n"
                   "Piyasa sayfasında da bir skin adı yazarsan (ör. 'AK Redline') o skin hakkında konuşurum.",
                   "Here's what I can do:\n- Read a skin's price, trend and where it sits in its 1-year range\n- Explain the 7/30-day forecast and how reliable it is\n"
                   "- Show price gaps between wears, StatTrak and Souvenir\n- Cover risks, liquidity and the Steam vs Skinport gap\n"
                   "- Work out your P/L if you say 'I bought at $80'\n- List top gainers/losers, cheap-looking skins or picks for your budget\n"
                   "- Answer things like 'what could I buy?', 'what's trending today', 'cheapest knife', 'what's good long term'\n"
+                  "- Answer daily questions ('what happened in the market today?', 'what dropped yesterday?', 'what did this skin do today?') with the last 24 hours of data\n"
+                  "- Say 'detailed analysis' and I'll cover price, trend, forecast, risk, wears and events section by section\n"
                   "On the market page, type a skin name (e.g. 'AK Redline') and I'll talk about that skin.")],
     }
     tr, en = rng.choice(options[kind])

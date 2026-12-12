@@ -202,6 +202,9 @@ def profile(market_hash_name: str, steam_price: float | None = None) -> dict | N
 # --------------------------------------------------
 
 STOPWORDS = set("""
+dun dün dunku dünkü dunden dünden bugun bugün bugunku bugünkü bugunun bugünün gunluk günlük today yesterday daily
+sabah aksam akşam gece saat saatte saatlik detayli detaylı kapsamli kapsamlı ayrintili ayrıntılı derin incele
+oldu olmus olmuş yapti yaptı neler hepsi her sey şey detailed comprehensive
 bu su o bunun sunun onun buna ona bunu onu bi bir iki uc ve veya ile ama fakat ki de da mi mu mı mü
 ne neden niye nasil nasıl hangi hangisi hangisini kac kaç kadar icin için gibi daha en cok çok az
 mi midir misin musun peki simdi şimdi sence bence acaba lutfen lütfen hakkinda hakkında

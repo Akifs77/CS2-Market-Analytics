@@ -18,6 +18,8 @@ sys.path.insert(0, str(ROOT))
 _tmp_dir = tempfile.mkdtemp(prefix="cs2-test-")
 os.environ["CS2_DB_PATH"] = str(Path(_tmp_dir) / "test.db")
 os.environ.pop("STEAM_LOGIN_SECURE", None)
+# Boş veritabanıyla başla: yayın için hazırlanan tohum kopya testlere yüklenmesin.
+os.environ["CS2_SEED_DB"] = str(Path(_tmp_dir) / "seed-yok.db.gz")
 
 
 def _offline(*args, **kwargs):

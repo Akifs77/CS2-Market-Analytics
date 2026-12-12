@@ -295,3 +295,72 @@ def test_no_false_skin_match_from_common_words():
     assert not skin_profile._word_known("olan", tokens)
     assert not skin_profile._word_known("oner", tokens)
     assert skin_profile._word_known("asii", tokens)
+
+
+# --------------------------------------------------
+# Günlük sorular + detaylı analiz
+# --------------------------------------------------
+
+def test_daily_and_deep_intent_detection():
+    from server import ai_engine
+    assert "daily" in ai_engine.detect("bugün piyasada ne oldu?")
+    assert "daily" in ai_engine.detect("dün en çok düşenler")
+    assert "daily" in ai_engine.detect("what happened today?")
+    assert "daily" in ai_engine.detect("son 24 saatte ne değişti")
+    t = ai_engine.detect("günün revaçta skini")
+    assert "trending" in t and "daily" not in t
+    assert "deep" in ai_engine.detect("detaylı analiz yap")
+    assert "deep" in ai_engine.detect("give me a comprehensive analysis")
+
+
+def test_daily_market_summary_filters_outliers():
+    from server import assistant
+
+    def r(name, ch, v24=8, v7=40, price=10.0):
+        return {"market_hash_name": name, "price": price, "change_24h": ch, "volume_24h": v24,
+                "volume_7d": v7, "change_7d": 1.0, "importance": 1.0}
+
+    rows = [r("Up A", 12), r("Up B", 5), r("Down A", -9), r("Flat", 0.1),
+            r("Spike thin", 70, v24=4), r("Wild", 60, v24=9), r("Cheap", 20, price=0.2)]
+    d = assistant.daily_market(rows)
+    names = [g["market_hash_name"] for g in d["gainers"]]
+    assert names[:2] == ["Up A", "Up B"]
+    assert "Spike thin" not in names and "Wild" not in names and "Cheap" not in names
+    assert d["losers"][0]["market_hash_name"] == "Down A"
+    assert d["up"] >= 2 and d["down"] >= 1
+    assert d["sales_24h"] == sum(x["volume_24h"] for x in rows)
+
+
+def test_daily_market_answer(client, market_data):
+    r = _ask(client, "bugün piyasada ne oldu?", mode="rules")
+    assert "m_daily_head" in r["facts"], r["facts"]
+    assert "24" in r["reply"]
+    en = _ask(client, "what happened in the market today?", mode="rules", lang="en")
+    assert "m_daily_head" in en["facts"]
+    assert "Last 24 hours" in en["reply"] or "Today's summary" in en["reply"]
+
+
+def test_daily_words_are_not_skin_names(market_data):
+    from server import skin_profile
+    assert skin_profile.find_skin_in_text("dün en çok yükselenler hangileri") is None
+    assert skin_profile.find_skin_in_text("bugün piyasa nasıl") is None
+
+
+def test_item_daily_answer(client):
+    item_id = _make_item(client, name="AI Daily Skin")
+    r = _ask(client, "bugün ne yaptı?", item_id=item_id, mode="rules")
+    assert "d_change" in r["facts"], r["facts"]
+    assert "Günlük bazda" in r["reply"]
+    assert not any(k.startswith("m_") for k in r["facts"])
+    en = _ask(client, "what did it do today?", item_id=item_id, mode="rules", lang="en")
+    assert "d_change" in en["facts"] and "Day over day" in en["reply"]
+
+
+def test_deep_analysis(client, market_data):
+    item_id = _make_item(client, name="AI Deep Skin")
+    r = _ask(client, "detaylı analiz yap", item_id=item_id, mode="rules")
+    assert len(r["facts"]) >= 6, r["facts"]
+    assert "**Tahmin**" in r["reply"] and "**Risk ve likidite**" in r["reply"]
+    assert "verdict" in r["facts"]
+    m = _ask(client, "piyasayı detaylı analiz et", mode="rules")
+    assert "**Bu hafta**" in m["reply"], m["reply"]
