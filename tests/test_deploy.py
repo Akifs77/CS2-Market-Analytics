@@ -77,11 +77,53 @@ def test_public_evaluate_endpoints_are_stateless(client, public):
 
 def test_chat_rate_limit(monkeypatch):
     monkeypatch.setattr(deploy, "CHAT_LIMIT", 2)
-    deploy._chat_hits.clear()
+    deploy._chat_limiter.clear()
     assert deploy.chat_allowed("1.2.3.4")
     assert deploy.chat_allowed("1.2.3.4")
     assert not deploy.chat_allowed("1.2.3.4")
     assert deploy.chat_allowed("5.6.7.8")
+
+
+def test_chat_global_limit_stops_ip_spoofing(monkeypatch):
+    monkeypatch.setattr(deploy, "CHAT_LIMIT", 5)
+    monkeypatch.setattr(deploy, "CHAT_GLOBAL_LIMIT", 3)
+    deploy._chat_limiter.clear()
+    assert all(deploy.chat_allowed(f"10.0.0.{i}") for i in range(3))
+    assert not deploy.chat_allowed("10.0.0.99")
+    deploy._chat_limiter.clear()
+
+
+def test_client_ip_ignores_spoofed_forwarded_for():
+    class Req:
+        def __init__(self, headers):
+            self.headers = headers
+            self.client = None
+
+    # ziyaretçinin yazdığı ilk değer değil, vekilin eklediği son değer
+    assert deploy.client_ip(Req({"x-forwarded-for": "1.1.1.1, 9.9.9.9"})) == "9.9.9.9"
+    assert deploy.client_ip(Req({"cf-connecting-ip": "8.8.8.8",
+                                 "x-forwarded-for": "1.1.1.1, 9.9.9.9"})) == "8.8.8.8"
+
+
+def test_security_headers_and_hidden_docs(client, public):
+    response = client.get("/market.html")
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert response.headers["x-frame-options"] == "DENY"
+    for path in ("/docs", "/redoc", "/openapi.json"):
+        assert client.get(path).status_code == 404, path
+    assert client.get("/openapi.json", headers={"X-Admin-Token": "test-token"}).status_code == 200
+
+
+def test_steam_lookup_rate_limit(client, public, monkeypatch):
+    monkeypatch.setattr(deploy, "STEAM_LOOKUP_LIMIT", 1)
+    deploy._steam_limiter.clear()
+    from server import pros
+    monkeypatch.setattr(pros, "analyze_inventory", lambda profile, refresh=False: {"ok": True})
+    assert client.get("/pros/inventory?profile=abc").status_code == 200
+    blocked = client.get("/pros/inventory?profile=abc")
+    assert blocked.status_code == 429
+    assert blocked.json()["code"] == "rate_limited"
+    deploy._steam_limiter.clear()
 
 
 def test_cors_origins_from_env(monkeypatch):

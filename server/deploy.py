@@ -13,6 +13,12 @@ Sunucuda (Render vb.) şu değişkenler kullanılır:
     CS2_SEED_DB=seed/seed.db.gz
                              Veritabanı yoksa ilk açılışta buradan kurulur.
     CS2_CHAT_LIMIT=20        Bir ziyaretçinin 10 dakikada sorabileceği soru.
+    CS2_CHAT_GLOBAL_LIMIT=300
+                             Tüm ziyaretçilerin toplamda 10 dakikada
+                             sorabileceği soru (IP taklidine karşı emniyet).
+    CS2_STEAM_LOOKUP_LIMIT=15
+                             Bir ziyaretçinin 10 dakikada yapabileceği Steam
+                             envanter sorgusu.
 """
 
 from __future__ import annotations
@@ -38,6 +44,8 @@ def _flag(name: str) -> bool:
 PUBLIC_MODE = _flag("CS2_PUBLIC_MODE")
 ADMIN_TOKEN = os.environ.get("CS2_ADMIN_TOKEN", "").strip()
 CHAT_LIMIT = int(os.environ.get("CS2_CHAT_LIMIT", "20") or 20)
+CHAT_GLOBAL_LIMIT = int(os.environ.get("CS2_CHAT_GLOBAL_LIMIT", "300") or 300)
+STEAM_LOOKUP_LIMIT = int(os.environ.get("CS2_STEAM_LOOKUP_LIMIT", "15") or 15)
 CHAT_WINDOW_SECONDS = 10 * 60
 
 DEFAULT_ORIGINS = [
@@ -110,27 +118,85 @@ def is_admin(request: Request) -> bool:
 
 
 def client_ip(request: Request) -> str:
+    """Ziyaretçinin gerçek IP'si.
+
+    X-Forwarded-For'un İLK değerini ziyaretçi kendisi yazabilir (IP taklidi
+    ile hız sınırı aşılırdı). Render önündeki Cloudflare'in koyduğu
+    CF-Connecting-IP / True-Client-IP ziyaretçi tarafından değiştirilemez;
+    yoksa zincirin en sağındaki (son vekilin gördüğü) adres kullanılır.
+    """
+    for header in ("cf-connecting-ip", "true-client-ip"):
+        value = request.headers.get(header, "").strip()
+        if value:
+            return value
     forwarded = request.headers.get("x-forwarded-for", "")
     if forwarded:
-        return forwarded.split(",")[0].strip()
+        parts = [p.strip() for p in forwarded.split(",") if p.strip()]
+        if parts:
+            return parts[-1]
     return request.client.host if request.client else "?"
 
 
-_chat_hits: dict[str, deque] = defaultdict(deque)
+class RateLimiter:
+    """Kayan pencereli basit hız sınırı (IP başına + isteğe bağlı toplam)."""
+
+    def __init__(self, per_ip: int, window: int = CHAT_WINDOW_SECONDS, total: int | None = None):
+        self.per_ip = per_ip
+        self.window = window
+        self.total = total
+        self.hits: dict[str, deque] = defaultdict(deque)
+        self.all_hits: deque = deque()
+
+    def _trim(self, hits: deque, now: float) -> None:
+        while hits and now - hits[0] > self.window:
+            hits.popleft()
+
+    def clear(self) -> None:
+        self.hits.clear()
+        self.all_hits.clear()
+
+    def allow(self, ip: str, per_ip: int | None = None, total: int | None = None) -> bool:
+        per_ip = self.per_ip if per_ip is None else per_ip
+        total = self.total if total is None else total
+        now = time.monotonic()
+        hits = self.hits[ip]
+        self._trim(hits, now)
+        self._trim(self.all_hits, now)
+        if len(hits) >= per_ip:
+            return False
+        if total is not None and len(self.all_hits) >= total:
+            return False
+        hits.append(now)
+        self.all_hits.append(now)
+        if len(self.hits) > 5000:          # bellek şişmesin
+            for key in list(self.hits)[:1000]:
+                self.hits.pop(key, None)
+        return True
+
+
+_chat_limiter = RateLimiter(CHAT_LIMIT, total=CHAT_GLOBAL_LIMIT)
+_steam_limiter = RateLimiter(STEAM_LOOKUP_LIMIT)
+_chat_hits = _chat_limiter.hits      # eski testlerle uyum
 
 
 def chat_allowed(ip: str) -> bool:
-    now = time.monotonic()
-    hits = _chat_hits[ip]
-    while hits and now - hits[0] > CHAT_WINDOW_SECONDS:
-        hits.popleft()
-    if len(hits) >= CHAT_LIMIT:
-        return False
-    hits.append(now)
-    if len(_chat_hits) > 5000:          # bellek şişmesin
-        for key in list(_chat_hits)[:1000]:
-            _chat_hits.pop(key, None)
-    return True
+    return _chat_limiter.allow(ip, per_ip=CHAT_LIMIT, total=CHAT_GLOBAL_LIMIT)
+
+
+def steam_lookup_allowed(ip: str) -> bool:
+    return _steam_limiter.allow(ip, per_ip=STEAM_LOOKUP_LIMIT)
+
+
+# Her cevaba eklenen temel güvenlik başlıkları.
+SECURITY_HEADERS = {
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "strict-origin-when-cross-origin",
+    "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+}
+
+# Herkese açık modda gizlenen otomatik API belgeleri.
+DOC_PATHS = {"/docs", "/redoc", "/openapi.json", "/docs/oauth2-redirect"}
 
 
 def _blocked(detail: str, status: int = 403):
@@ -161,15 +227,32 @@ def install(app: FastAPI) -> None:
                     "/ Alerts and inventory are stored in your browser."
                 )
 
+        if PUBLIC_MODE and request.url.path in DOC_PATHS and not is_admin(request):
+            return JSONResponse({"detail": "Not Found"}, status_code=404)
+
         if request.url.path == "/assistant/chat" and request.method == "POST" and PUBLIC_MODE:
             if not chat_allowed(client_ip(request)):
                 return _blocked(
-                    "Çok fazla soru sordun, birkaç dakika sonra tekrar dene. "
+                    "Çok fazla soru soruldu, birkaç dakika sonra tekrar dene. "
                     "/ Too many questions, please try again in a few minutes.",
                     429,
                 )
 
-        return await call_next(request)
+        if (PUBLIC_MODE and request.method == "GET"
+                and request.url.path.rstrip("/") == "/pros/inventory"
+                and not is_admin(request)):
+            if not steam_lookup_allowed(client_ip(request)):
+                return JSONResponse(
+                    {"detail": "Çok fazla envanter sorgusu, birkaç dakika sonra tekrar dene. "
+                               "/ Too many inventory lookups, please try again in a few minutes.",
+                     "code": "rate_limited", "public_mode": True},
+                    status_code=429,
+                )
+
+        response = await call_next(request)
+        for name, value in SECURITY_HEADERS.items():
+            response.headers.setdefault(name, value)
+        return response
 
     @app.get("/healthz", include_in_schema=False)
     def healthz():
