@@ -276,3 +276,4 @@ def test_outlier_change_ignored_in_portfolio():
     pf = ii.portfolio(items)
     assert pf["gainers_7d"][0]["market_hash_name"] == "B"
     assert 90 < pf["value"]["d7"] < 100
+    assert 0 < pf["value"]["change_7d"] < 10

@@ -345,6 +345,7 @@ def portfolio(items: list) -> dict:
             "now": round(total, 2),
             "h24": round(v24, 2), "d7": round(v7, 2), "d30": round(v30, 2), "d90": round(v90, 2),
             "change_24h": round((total / v24 - 1) * 100, 2) if v24 else None,
+            "change_7d": round((total / v7 - 1) * 100, 2) if v7 else None,
             "change_30d": round((total / v30 - 1) * 100, 2) if v30 else None,
             "change_90d": round((total / v90 - 1) * 100, 2) if v90 else None,
             "net_steam": round(total / STEAM_FEE_DIV, 2),

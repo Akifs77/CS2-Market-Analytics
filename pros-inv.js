@@ -120,7 +120,7 @@
             <div class="pi-kpi pi-kpi-main">
                 <span>${esc(T("TOPLAM DEĞER"))}</span>
                 <b>${money(v.now)}</b>
-                <small><span class="${cls(d.change_7d)}">${pct(d.change_7d)}</span> ${esc(T("7G"))} · <span class="${cls(v.change_30d)}">${pct(v.change_30d)}</span> ${esc(T("30G"))}</small>
+                <small><span class="${cls(v.change_7d ?? d.change_7d)}">${pct(v.change_7d ?? d.change_7d)}</span> ${esc(T("7G"))} · <span class="${cls(v.change_30d)}">${pct(v.change_30d)}</span> ${esc(T("30G"))}</small>
             </div>
             <div class="pi-kpi">
                 <span>${esc(T("SATINCA ELE GEÇEN"))}</span>
