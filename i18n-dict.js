@@ -1310,7 +1310,30 @@ window.I18N_PAIRS = [
     ["Steam Kış İndirimi 2026", "Steam Winter Sale 2026"],
     ["Steam Yaz İndirimi 2027", "Steam Summer Sale 2027"],
     ["Steam indirimi", "Steam sale"],
-    ["Yeni kasa / operasyon", "New case / operation"]
+    ["Yeni kasa / operasyon", "New case / operation"],
+
+    /* ---------- Rahat kullanım (rahat.js) ---------- */
+    ["Markete dön", "Back to market"],
+    ["Hızlı arama", "Quick search"],
+    ["Skin, sekme veya komut ara...", "Search skins, tabs or commands..."],
+    ["seç", "select"],
+    ["aç", "open"],
+    ["Skin aramak için en az 2 harf yaz", "Type at least 2 letters to search skins"],
+    ["Sonuç yok", "No results"],
+    ["Git ve yap", "Go to & actions"],
+    ["Temayı değiştir", "Toggle theme"],
+    ["Para birimini değiştir (USD / TL)", "Switch currency (USD / TL)"],
+    ["Dili değiştir (TR / EN)", "Switch language (TR / EN)"],
+    ["Sayfanın başına dön", "Back to top of page"],
+    ["Satış hesaplayıcı", "Sell calculator"],
+    ["komisyon sonrası eline ne geçer?", "what do you get after fees?"],
+    ["Satış fiyatı", "Sale price"],
+    ["Skinport kesintisi", "Skinport fee"],
+    ["Alıcı öder", "Buyer pays"],
+    ["Kesinti", "Fee"],
+    ["Eline geçer", "You receive"],
+    ["Steam: %5 Steam + %10 CS2 payı. Skinport oranı hesabına göre değişebilir, kendin düzenleyebilirsin. Steam bakiyesi nakde çevrilemez.", "Steam: 5% Steam + 10% CS2 fee. The Skinport rate can differ by account, you can edit it. Steam wallet funds can't be cashed out."],
+    ["Steam'de eline tam {x} geçsin istersen ilanı {y} olarak aç.", "To receive exactly {x} on Steam, list it at {y}."]
 ];
 
 /* Çevrilmeyen, olduğu gibi kalan adlar (yalnızca eksik çeviri taraması için). */
