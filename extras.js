@@ -307,7 +307,9 @@
                     const endIndex = indexForDate(dates, endDay);
                     if (endIndex >= 0) {
                         const x2 = x.getPixelForValue(endIndex);
-                        ctx.fillStyle = type.color + (light ? "22" : "1f");
+                        // Endeks grafiğinde dolgu zaten renkli: bant daha silik.
+                        const soft = chart.canvas?.id === "marketIndexChart";
+                        ctx.fillStyle = type.color + (soft ? (light ? "0d" : "0c") : (light ? "22" : "1f"));
                         ctx.fillRect(x1, area.top, Math.max(x2 - x1, 2), area.bottom - area.top);
                     }
                 }

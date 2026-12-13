@@ -40,6 +40,7 @@
     <link rel="stylesheet" href="bg-pattern.css">
     <link rel="stylesheet" href="sp-ui.css">
     <link rel="stylesheet" href="rahat.css">
+    <link rel="stylesheet" href="endeks.css">
     <script src="i18n-dict.js"></script>
     <script src="i18n.js"></script>
     <script>
@@ -245,15 +246,19 @@
                 <!-- ENDEKS + DUYARLILIK -->
                 <div class="ov-main-grid ov-main-single">
                     <div class="overview-chart-card ov-index-card">
-                        <div class="overview-chart-heading">
-                            <div>
-                                <span class="eyebrow">MARKET INDEX</span>
-                                <h3>Tracked Skins Index <span class="ov-index-badge" id="ovIndexBadge"></span></h3>
+                        <div class="ovx-head">
+                            <div class="ovx-title">
+                                <h3>Takip edilen skin endeksi</h3>
+                                <p class="ovx-sub" id="ovxSub">Başlangıç = 100</p>
                             </div>
-                            <span class="chart-type-label">START = 100</span>
+                            <div class="ovx-hero">
+                                <strong id="ovxValue">—</strong>
+                                <span class="ov-index-badge" id="ovIndexBadge"></span>
+                            </div>
                         </div>
+                        <dl class="ovx-stats" id="ovxStats" hidden></dl>
                         <div class="ov-index-wrapper">
-                            <canvas id="marketIndexChart"></canvas>
+                            <canvas id="marketIndexChart" role="img" aria-label="Takip edilen skin endeksi grafiği"></canvas>
                         </div>
                         <p class="ov-footnote" id="ovIndexNote">Each skin starts the period at 100; the line is their geometric average.</p>
                     </div>

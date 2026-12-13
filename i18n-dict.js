@@ -105,7 +105,7 @@ window.I18N_PAIRS = [
     ["{n} tanesi eski piyasa verisiyle", "{n} with old market data"],
     ["{n} tanesi canlı Steam fiyatıyla", "{n} with live Steam price"],
     ["Takip Edilen Skin Endeksi", "Tracked Skins Index"],
-    ["BAŞLANGIÇ = 100", "START = 100"],
+    ["Başlangıç = 100", "Start = 100"],
     ["Her skin döneme 100 ile başlar; çizgi bunların geometrik ortalamasıdır.", "Each skin starts the period at 100; the line is their geometric average."],
     ["Her skin döneme 100 ile başlar; çizgi bunların geometrik ortalamasıdır. Eski verisi olan skinler hariç tutulur.", "Each skin starts the period at 100; the line is their geometric average. Skins with old data are left out."],
     ["Endeks için uzun Steam geçmişi gerekiyor (aktardıktan sonra backend'i yeniden başlat).", "Index needs the long Steam history (restart the backend after importing)."],
@@ -1352,7 +1352,19 @@ window.I18N_PAIRS = [
     ["Tüm skinlerin fiyatı Skinport'un herkese açık satış verisinden yaklaşık 30 dakikada bir alınır. Takip edilen skinler için Steam Topluluk Pazarı'nın günlük satış geçmişi de kullanılır.", "Prices for every skin come from Skinport's public sales data, refreshed about every 30 minutes. For tracked skins the daily sales history of the Steam Community Market is used too."],
     ["Son 24 saat, 7, 30 ve 90 günlük satış ortalamalarından hacme göre ağırlıklı bir trend çıkarılır. Major, yeni kasa, güncelleme ve Steam indirimi gibi etkinliklerin geçmişteki etkisi de eklenir. Modeller geçmiş veride test edilir. Tahminler kesin değildir ve yatırım tavsiyesi değildir.", "A volume-weighted trend is fitted to the 24 hour, 7, 30 and 90 day sale averages. The past effect of events such as Majors, new cases, game updates and Steam sales is added. The models are backtested on past data. Forecasts are not certain and are not investment advice."],
     ["Hayır. Site ücretsizdir ve üyelik istemez. Favorilerin, alarmların ve envanterin yalnızca kendi tarayıcında saklanır.", "No. The site is free and needs no account. Your favorites, alerts and inventory are stored only in your own browser."],
-    ["Evet. Piyasa ekranında para birimini USD ve TL arasında değiştirebilirsin. Skin sayfalarında TL karşılığı da yazar.", "Yes. In the market terminal you can switch the currency between USD and TRY. Turkish skin pages also show the TRY amount."]
+    ["Evet. Piyasa ekranında para birimini USD ve TL arasında değiştirebilirsin. Skin sayfalarında TL karşılığı da yazar.", "Yes. In the market terminal you can switch the currency between USD and TRY. Turkish skin pages also show the TRY amount."],
+    // Takip edilen skin endeksi kartı (endeks.css / script.js renderMarketIndex)
+    ["Takip edilen skin endeksi", "Tracked skins index"],
+    ["Takip edilen skin endeksi grafiği", "Tracked skins index chart"],
+    ["Başlangıç 100", "Start 100"],
+    ["Dönem tepesi", "Period high"],
+    ["Dönem dibi", "Period low"],
+    ["En sert düşüş", "Deepest drop"],
+    ["Son gün", "Last day"],
+    ["Tepe", "High"],
+    ["Dip", "Low"],
+    ["Başlangıca göre", "vs start"],
+    ["Önceki güne göre", "vs previous day"],
 ];
 
 /* Çevrilmeyen, olduğu gibi kalan adlar (yalnızca eksik çeviri taraması için). */

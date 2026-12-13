@@ -1,0 +1,116 @@
+/* =========================================================
+   SKINPULSE - TAKİP EDİLEN SKİN ENDEKSİ (endeks.css)
+   Genel Bakış'taki endeks kartı: başlık + büyük son değer,
+   zirve/dip/düşüş şeridi, daha yüksek grafik alanı.
+   Geri almak için: market.html'deki endeks.css <link> satırını silin.
+========================================================= */
+
+.ov-index-card { padding-bottom: 14px; }
+
+.ovx-head {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 16px;
+    margin-bottom: 14px;
+}
+.ovx-title h3 {
+    margin: 0;
+    font-family: var(--sp-display, "Saira Semi Condensed", sans-serif);
+    font-size: 18px;
+    font-weight: 600;
+    letter-spacing: 0;
+    color: var(--t-text);
+}
+.ovx-sub {
+    margin: 4px 0 0;
+    font-size: 12px;
+    color: var(--t-muted);
+}
+
+.ovx-hero {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    white-space: nowrap;
+}
+.ovx-hero strong {
+    font-family: var(--sp-display, "Saira Semi Condensed", sans-serif);
+    font-size: 34px;
+    font-weight: 600;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+    color: var(--t-text);
+}
+.ovx-hero .ov-index-badge {
+    font-family: var(--sp-display, "Saira Semi Condensed", sans-serif);
+    font-size: 16px !important;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+/* Zirve / dip / en sert düşüş / son gün: tek birleşik şerit */
+.ovx-stats {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    margin: 0 0 14px;
+    border-top: 1px solid var(--t-border);
+    border-bottom: 1px solid var(--t-border);
+}
+.ovx-stats[hidden] { display: none; }
+.ovx-stat {
+    padding: 9px 12px;
+    min-width: 0;
+}
+.ovx-stat + .ovx-stat { border-left: 1px solid var(--t-border); }
+.ovx-stat:first-child { padding-left: 0; }
+.ovx-stat dt {
+    font-size: 12px;
+    color: var(--t-muted);
+    margin: 0 0 3px;
+}
+.ovx-stat dd {
+    margin: 0;
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    min-width: 0;
+}
+.ovx-num {
+    font-family: var(--sp-display, "Saira Semi Condensed", sans-serif);
+    font-size: 17px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    color: var(--t-text);
+}
+.ovx-num.positive { color: var(--t-green); }
+.ovx-num.negative { color: var(--t-red); }
+.ovx-stat small {
+    font-size: 12px;
+    color: var(--t-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.ov-main-single .ov-index-card .ov-index-wrapper,
+.ov-index-card .ov-index-wrapper {
+    position: relative;
+    height: 330px;
+}
+.ov-index-card .ov-footnote { margin-top: 10px; }
+
+@media (max-width: 900px) {
+    .ovx-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .ovx-stat:nth-child(3) { border-left: 0; padding-left: 0; }
+    .ovx-stat:nth-child(n + 3) { border-top: 1px solid var(--t-border); }
+}
+
+@media (max-width: 600px) {
+    .ovx-head { flex-direction: column; align-items: flex-start; gap: 8px; }
+    .ovx-hero strong { font-size: 28px; }
+    .ovx-stat { padding: 8px 10px; }
+    .ovx-stat dd { flex-direction: column; gap: 1px; }
+    .ov-main-single .ov-index-card .ov-index-wrapper,
+    .ov-index-card .ov-index-wrapper { height: 250px; }
+}

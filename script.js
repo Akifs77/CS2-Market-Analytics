@@ -1113,6 +1113,248 @@ function destroyChart(chart) {
     }
 }
 
+/* ---------- Takip edilen skin endeksi ----------
+   Başlangıç = 100 çizgisine göre iki renkli çizgi + dolgu (üstü yeşil, altı kırmızı),
+   zirve/dip işaretleri, son değer etiketi, dikey imleç çizgisi ve özet şeridi.
+   Renkler sp-ui.css değişkenlerinden okunur; tema değişince yeniden boyanır. */
+
+function ovxTheme() {
+    const css = getComputedStyle(document.documentElement);
+    const read = (name, fallback) => css.getPropertyValue(name).trim() || fallback;
+    const light = document.documentElement.dataset.theme === "light";
+    return {
+        light,
+        up: read("--t-green", light ? "#15814e" : "#3fb67a"),
+        down: read("--t-red", light ? "#c4372e" : "#e5564d"),
+        text: read("--t-text", light ? "#16181b" : "#e9e7e2"),
+        muted: read("--t-muted", light ? "#5a6069" : "#8f949c"),
+        border: read("--t-border", light ? "#d6dadf" : "#2a2f36"),
+        panel: read("--t-panel", light ? "#ffffff" : "#1a1d21")
+    };
+}
+
+function ovxAlpha(color, alpha) {
+    const hex = String(color).replace("#", "");
+    if (!/^[0-9a-f]{6}$/i.test(hex)) return color;
+    const n = parseInt(hex, 16);
+    return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
+}
+
+function ovxDate(day, withYear) {
+    const d = new Date(`${day}T00:00:00`);
+    const locale = window.I18N ? I18N.locale : "tr-TR";
+    return d.toLocaleDateString(locale, withYear
+        ? { day: "numeric", month: "short", year: "numeric" }
+        : { day: "numeric", month: "short" });
+}
+
+function ovxT(text) {
+    return typeof window.t === "function" ? window.t(text) : text;
+}
+
+// Zirve, dip, en sert düşüş (zirveden dibe), son gün değişimi.
+function ovxSummary(points) {
+    let hi = 0;
+    let lo = 0;
+    let peak = 0;
+    let ddPeak = 0;
+    let ddTrough = 0;
+    let maxDrawdown = 0;
+
+    points.forEach((point, i) => {
+        if (point.v > points[hi].v) hi = i;
+        if (point.v < points[lo].v) lo = i;
+        if (point.v > points[peak].v) peak = i;
+        const drawdown = (point.v / points[peak].v - 1) * 100;
+        if (drawdown < maxDrawdown) {
+            maxDrawdown = drawdown;
+            ddPeak = peak;
+            ddTrough = i;
+        }
+    });
+
+    const n = points.length;
+    const lastDay = n > 1 && points[n - 2].v ? (points[n - 1].v / points[n - 2].v - 1) * 100 : null;
+    return { hi, lo, maxDrawdown, ddPeak, ddTrough, lastDay };
+}
+
+function ovxRenderStats(points, summary, withYear) {
+    const box = $("ovxStats");
+    if (!box) return;
+    const cell = (label, value, cls, note) => `
+        <div class="ovx-stat">
+            <dt>${escapeHTML(ovxT(label))}</dt>
+            <dd><span class="ovx-num ${cls || ""}">${escapeHTML(value)}</span>${note ? `<small>${escapeHTML(note)}</small>` : ""}</dd>
+        </div>`;
+
+    const hi = points[summary.hi];
+    const lo = points[summary.lo];
+    const dd = summary.maxDrawdown;
+
+    box.innerHTML =
+        cell("Dönem tepesi", hi.v.toFixed(2), "", ovxDate(hi.d, withYear)) +
+        cell("Dönem dibi", lo.v.toFixed(2), "", ovxDate(lo.d, withYear)) +
+        cell("En sert düşüş", dd < -0.005 ? formatPercent(dd) : "—", dd < -0.005 ? "negative" : "",
+            dd < -0.005 ? `${ovxDate(points[summary.ddPeak].d, withYear)} → ${ovxDate(points[summary.ddTrough].d, withYear)}` : "") +
+        cell("Son gün", summary.lastDay === null ? "—" : formatPercent(summary.lastDay), ovChangeClass(summary.lastDay),
+            ovxDate(points[points.length - 1].d, withYear));
+    box.hidden = false;
+}
+
+// Çizgi rengi: 100'ün üstü yeşil, altı kırmızı (tek çizgide keskin geçiş).
+function ovxSplitStroke(chart) {
+    const th = chart.$ovx?.th || ovxTheme();
+    const { chartArea, scales } = chart;
+    if (!chartArea || !scales.y) return th.up;
+    const y = scales.y.getPixelForValue(100);
+    const f = Math.min(1, Math.max(0, (y - chartArea.top) / ((chartArea.bottom - chartArea.top) || 1)));
+    const g = chart.ctx.createLinearGradient(0, chartArea.top, 0, chartArea.bottom);
+    g.addColorStop(0, th.up);
+    g.addColorStop(f, th.up);
+    g.addColorStop(f, th.down);
+    g.addColorStop(1, th.down);
+    return g;
+}
+
+const ovxData = new WeakMap();
+
+const ovxPlugin = {
+    id: "ovxIndex",
+    beforeUpdate(chart) {
+        const th = ovxTheme();
+        const data = ovxData.get(chart.canvas) || {};
+        chart.$ovx = { th, points: data.points || [], summary: data.summary || {} };
+        const raw = chart.config.options;
+        const ds = chart.config.data.datasets[0];
+        ds.fill = {
+            target: { value: 100 },
+            above: ovxAlpha(th.up, th.light ? 0.12 : 0.14),
+            below: ovxAlpha(th.down, th.light ? 0.12 : 0.14)
+        };
+        ds.pointHoverBorderColor = th.panel;
+        Object.assign(raw.plugins.tooltip, {
+            backgroundColor: th.panel,
+            borderColor: th.border,
+            titleColor: th.text,
+            bodyColor: th.text,
+            footerColor: th.muted
+        });
+        raw.scales.y.grid.color = th.light ? "rgba(15, 23, 42, 0.07)" : "rgba(255, 255, 255, 0.05)";
+        raw.scales.x.border.color = th.border;
+    },
+    beforeDatasetsDraw(chart) {
+        // Başlangıç = 100 çizgisi + doğrudan etiket.
+        const { ctx, chartArea: area, scales } = chart;
+        const th = chart.$ovx?.th;
+        if (!th || !area || !scales.y) return;
+        const y = Math.round(scales.y.getPixelForValue(100)) + 0.5;
+        if (y < area.top || y > area.bottom) return;
+        ctx.save();
+        ctx.strokeStyle = ovxAlpha(th.muted, 0.7);
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(area.left, y);
+        ctx.lineTo(area.right, y);
+        ctx.stroke();
+        ctx.fillStyle = th.muted;
+        ctx.font = "500 11px 'IBM Plex Sans', 'Segoe UI', sans-serif";
+        // Sol uçta çizgi hep 100'de başlar; etiket sağda, çizginin hemen üstünde.
+        // Dar ekranda eksendeki 100 yeterli.
+        if (area.right - area.left >= 480) {
+            ctx.textAlign = "right";
+            ctx.textBaseline = "bottom";
+            ctx.lineWidth = 3;
+            ctx.strokeStyle = th.panel;
+            ctx.strokeText(ovxT("Başlangıç 100"), area.right - 26, y - 4);
+            ctx.fillText(ovxT("Başlangıç 100"), area.right - 26, y - 4);
+        }
+        ctx.restore();
+    },
+    afterDatasetsDraw(chart) {
+        const { ctx, chartArea: area, scales } = chart;
+        const st = chart.$ovx;
+        const meta = chart.getDatasetMeta(0);
+        if (!st || !area || !meta?.data?.length || !st.points.length) return;
+        const th = st.th;
+        const values = st.points.map(p => p.v);
+        const last = values.length - 1;
+        const colorOf = v => (v >= 100 ? th.up : th.down);
+        const font = "600 11px 'Saira Semi Condensed', 'IBM Plex Sans', sans-serif";
+
+        ctx.save();
+
+        // İmleç: aktif günün dikey çizgisi.
+        const active = chart.tooltip?.getActiveElements?.() || [];
+        if (active.length) {
+            const x = Math.round(active[0].element.x) + 0.5;
+            ctx.strokeStyle = ovxAlpha(th.muted, 0.55);
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(x, area.top);
+            ctx.lineTo(x, area.bottom);
+            ctx.stroke();
+        }
+
+        // Zirve / dip işaretleri (son nokta zaten etiketli).
+        const mark = (i, above, label) => {
+            const pt = meta.data[i];
+            if (!pt || i === last) return;
+            ctx.fillStyle = th.panel;
+            ctx.strokeStyle = colorOf(values[i]);
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.arc(pt.x, pt.y, 3.5, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            ctx.font = font;
+            const text = `${ovxT(label)} ${values[i].toFixed(1)}`;
+            const w = ctx.measureText(text).width;
+            const tx = Math.min(Math.max(pt.x, area.left + w / 2 + 2), area.right - w / 2 - 2);
+            const ty = above ? Math.max(pt.y - 9, area.top + 10) : Math.min(pt.y + 9, area.bottom - 10);
+            ctx.textAlign = "center";
+            ctx.textBaseline = above ? "bottom" : "top";
+            ctx.lineWidth = 3;
+            ctx.strokeStyle = th.panel;
+            ctx.strokeText(text, tx, ty);
+            ctx.fillStyle = th.text;
+            ctx.fillText(text, tx, ty);
+        };
+        if (values[st.summary.hi] > 100.05) mark(st.summary.hi, true, "Tepe");
+        if (values[st.summary.lo] < 99.95) mark(st.summary.lo, false, "Dip");
+
+        // Son nokta + sağ eksende değer etiketi.
+        const lp = meta.data[last];
+        if (lp) {
+            const c = colorOf(values[last]);
+            ctx.fillStyle = ovxAlpha(c, 0.22);
+            ctx.beginPath();
+            ctx.arc(lp.x, lp.y, 7, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = c;
+            ctx.beginPath();
+            ctx.arc(lp.x, lp.y, 3.5, 0, Math.PI * 2);
+            ctx.fill();
+
+            const text = values[last].toFixed(2);
+            ctx.font = font;
+            const w = ctx.measureText(text).width + 10;
+            const h = 18;
+            const x = area.right + 4;
+            const y = Math.min(Math.max(lp.y - h / 2, area.top), area.bottom - h);
+            ctx.fillStyle = c;
+            ctx.beginPath();
+            if (ctx.roundRect) ctx.roundRect(x, y, w, h, 3); else ctx.rect(x, y, w, h);
+            ctx.fill();
+            ctx.fillStyle = th.light ? "#ffffff" : "#0e1013";
+            ctx.textAlign = "left";
+            ctx.textBaseline = "middle";
+            ctx.fillText(text, x + 5, y + h / 2 + 0.5);
+        }
+
+        ctx.restore();
+    }
+};
+
 function renderMarketIndex(data) {
     const canvas = $("marketIndexChart");
     if (!canvas) return;
@@ -1120,30 +1362,41 @@ function renderMarketIndex(data) {
     destroyChart(marketIndexChart);
     marketIndexChart = null;
 
-    const points = data.index || [];
+    const points = (data.index || []).filter(p => Number.isFinite(Number(p.v)));
     const badge = $("ovIndexBadge");
+    const stats = data.stats || {};
 
     if (points.length < 2) {
         if (badge) badge.textContent = "";
+        setText("ovxValue", "—");
+        const box = $("ovxStats");
+        if (box) { box.hidden = true; box.innerHTML = ""; }
         setText("ovIndexNote", "Index needs the long Steam history (restart the backend after importing).");
         return;
     }
 
+    const withYear = overviewDays > 365;
     const last = points[points.length - 1].v;
-    const up = last >= 100;
-    const color = up ? OV_COLORS.green : OV_COLORS.red;
+    const summary = ovxSummary(points);
 
+    setText("ovxValue", last.toFixed(2));
     if (badge) {
         badge.textContent = formatPercent(last - 100);
         badge.className = `ov-index-badge ov-chip ${ovChangeClass(last - 100)}`;
     }
+    const members = stats.index_members && window.I18N
+        ? I18N.f("{n} skin · eşit ağırlıklı", { n: stats.index_members })
+        : "";
+    setText("ovxSub", [members, ovxT(ovPeriodLabel()), ovxT("Başlangıç = 100")].filter(Boolean).join(" · "));
+    ovxRenderStats(points, summary, withYear);
 
-    const ctx = canvas.getContext("2d");
-    const gradient = ctx.createLinearGradient(0, 0, 0, canvas.parentElement.clientHeight || 280);
-    gradient.addColorStop(0, up ? "rgba(25, 195, 125, 0.28)" : "rgba(240, 71, 79, 0.28)");
-    gradient.addColorStop(1, "rgba(0, 0, 0, 0)");
+    canvas.setAttribute("aria-label", `${ovxT("Takip edilen skin endeksi")}: ${ovxDate(points[0].d, true)} → ${ovxDate(points[points.length - 1].d, true)}, 100 → ${last.toFixed(2)} (${formatPercent(last - 100)}). ${ovxT("Dönem tepesi")} ${points[summary.hi].v.toFixed(2)}, ${ovxT("Dönem dibi")} ${points[summary.lo].v.toFixed(2)}.`);
 
     const labels = points.map(point => point.d);
+    const narrow = (canvas.parentElement?.clientWidth || 800) < 560;
+    const numFont = { family: "'Saira Semi Condensed', 'IBM Plex Sans', sans-serif", size: 11, weight: "500" };
+    const th = ovxTheme();
+    ovxData.set(canvas, { points, summary });
 
     marketIndexChart = new Chart(canvas, {
         type: "line",
@@ -1153,65 +1406,91 @@ function renderMarketIndex(data) {
                 {
                     label: "Index",
                     data: points.map(point => point.v),
-                    borderColor: color,
-                    backgroundColor: gradient,
-                    fill: true,
+                    borderColor: ctx => ovxSplitStroke(ctx.chart),
+                    fill: { target: { value: 100 } },
                     borderWidth: 2,
-                    tension: 0.25,
+                    tension: 0.2,
+                    cubicInterpolationMode: "monotone",
                     pointRadius: 0,
-                    pointHoverRadius: 4,
-                    pointHoverBackgroundColor: color
-                },
-                {
-                    label: "Start",
-                    data: labels.map(() => 100),
-                    borderColor: "rgba(245, 197, 24, 0.45)",
-                    borderDash: [4, 4],
-                    borderWidth: 1,
-                    pointRadius: 0,
-                    fill: false
+                    pointHitRadius: 12,
+                    pointHoverRadius: 5,
+                    pointHoverBorderWidth: 2,
+                    pointHoverBackgroundColor: ctx => (Number(ctx.raw) >= 100 ? (ctx.chart.$ovx?.th || th).up : (ctx.chart.$ovx?.th || th).down)
                 }
             ]
         },
         options: {
             responsive: true,
             maintainAspectRatio: false,
+            animation: { duration: 350 },
+            layout: { padding: { top: 6, right: 2 } },
             interaction: { mode: "index", intersect: false },
             plugins: {
                 legend: { display: false },
                 tooltip: {
-                    ...ovTooltipDefaults(),
-                    filter: item => item.datasetIndex === 0,
+                    displayColors: false,
+                    padding: { x: 12, y: 10 },
+                    cornerRadius: 4,
+                    borderWidth: 1,
+                    caretSize: 0,
+                    titleFont: { weight: "600", size: 12 },
+                    bodyFont: { size: 12 },
+                    footerFont: { size: 11, weight: "400" },
+                    titleMarginBottom: 6,
                     callbacks: {
-                        label: context => `Index ${context.parsed.y.toFixed(2)} (${formatPercent(context.parsed.y - 100)})`
+                        title: items => items.length ? ovxDate(labels[items[0].dataIndex], true) : "",
+                        label: context => `${ovxT("Endeks")}  ${context.parsed.y.toFixed(2)}`,
+                        afterLabel: context => {
+                            const i = context.dataIndex;
+                            const lines = [`${ovxT("Başlangıca göre")}  ${formatPercent(context.parsed.y - 100)}`];
+                            if (i > 0 && points[i - 1].v) {
+                                lines.push(`${ovxT("Önceki güne göre")}  ${formatPercent((points[i].v / points[i - 1].v - 1) * 100)}`);
+                            }
+                            return lines;
+                        }
                     }
                 }
             },
             scales: {
                 x: {
                     grid: { display: false },
-                    border: { color: "#232a33" },
+                    border: { color: th.border },
                     ticks: {
-                        color: OV_COLORS.muted,
-                        maxTicksLimit: 7,
+                        color: th.muted,
+                        font: numFont,
+                        autoSkip: true,
+                        maxTicksLimit: narrow ? 4 : 7,
                         maxRotation: 0,
+                        padding: 6,
                         callback: function (value) {
                             const label = this.getLabelForValue(value);
                             const d = new Date(`${label}T00:00:00`);
-                            return overviewDays > 365
-                                ? d.toLocaleDateString(window.I18N ? I18N.locale : "en-US", { month: "short", year: "2-digit" })
-                                : d.toLocaleDateString(window.I18N ? I18N.locale : "en-US", { month: "short", day: "numeric" });
+                            const locale = window.I18N ? I18N.locale : "tr-TR";
+                            return withYear
+                                ? d.toLocaleDateString(locale, { month: "short", year: "2-digit" })
+                                : d.toLocaleDateString(locale, { month: "short", day: "numeric" });
                         }
                     }
                 },
                 y: {
                     position: "right",
-                    grid: { color: OV_COLORS.grid },
+                    suggestedMin: 100,
+                    suggestedMax: 100,
+                    grace: "12%",
+                    grid: { color: "rgba(255, 255, 255, 0.05)", drawTicks: false },
                     border: { display: false },
-                    ticks: { color: OV_COLORS.muted, maxTicksLimit: 6 }
+                    ticks: {
+                        color: th.muted,
+                        font: numFont,
+                        maxTicksLimit: narrow ? 4 : 6,
+                        padding: 8,
+                        callback: value => Number(value).toFixed(Math.abs(value % 1) > 0.001 ? 1 : 0)
+                    },
+                    afterFit: scale => { scale.width = Math.max(scale.width, 54); }
                 }
             }
-        }
+        },
+        plugins: [ovxPlugin]
     });
 
     setText("ovIndexNote", "Each skin starts the period at 100; the line is their geometric average. Skins with old data are left out.");
