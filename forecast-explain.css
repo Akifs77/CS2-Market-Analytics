@@ -95,7 +95,27 @@
 
 .fx-caveats { margin: 12px 0 0; padding-left: 18px; color: var(--t-muted, #8a94a3); font-size: 12px; }
 
+/* Ayrıntılı bölümler: senaryolar, karne, model tablosu, veri, riskler */
+.fx-scen td small, .fx-rec td small { display: block; font-weight: 400; }
+.fx-scroll { overflow-x: auto; }
+.fx-why { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; }
+.fx-acc { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; margin-bottom: 6px; }
+.fx-acc > div { background: var(--t-panel-2, #181c23); border: 1px solid var(--t-border, #2a2f38); border-radius: 8px; padding: 8px 11px; display: flex; flex-direction: column; gap: 2px; }
+.fx-acc span { font-size: 11px; color: var(--t-muted, #8a94a3); }
+.fx-acc b { font-size: 17px; }
+.fx-acc small { font-size: 11px; color: var(--t-muted, #8a94a3); }
+.fx-rec { margin-top: 8px; font-size: 13px; }
+.fx-chosen td { background: rgba(245, 197, 24, .07); }
+.fx-data { display: grid; grid-template-columns: max-content 1fr; gap: 5px 14px; margin: 0; font-size: 13px; }
+.fx-data dt { color: var(--t-muted, #8a94a3); }
+.fx-data dd { margin: 0; }
+.fx-risks { margin: 0; padding-left: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
+.fx-risks li { border-left: 3px solid var(--t-red, #f0474f); padding: 4px 10px; background: rgba(240, 71, 79, .06); border-radius: 0 6px 6px 0; font-size: 13px; }
+
 @media (max-width: 760px) {
+    .fx-acc { grid-template-columns: 1fr 1fr; }
+    .fx-data { grid-template-columns: 1fr; gap: 0 0; }
+    .fx-data dd { margin-bottom: 6px; }
     .fx-cols { grid-template-columns: 1fr; }
     .fx-weight { width: 90px; }
     .fx-head { flex-direction: column; }
@@ -103,5 +123,5 @@
 }
 
 html[data-theme=light] .fx-panel { background: #fff; }
-html[data-theme=light] .fx-split > div { background: #f6f7f9; }
+html[data-theme=light] .fx-split > div, html[data-theme=light] .fx-acc > div { background: #f6f7f9; }
 html[data-theme=light] .fx-type { color: #fff; }

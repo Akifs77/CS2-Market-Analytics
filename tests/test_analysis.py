@@ -83,3 +83,64 @@ def test_signal_score_is_within_range():
     result = analysis.signal(make_series(400, daily_growth=-0.001))
     assert result["score"] is not None
     assert -4 <= result["score"] <= 4
+
+
+# ---------- Dec 13 2026: yeni modeller + ayrıntılı açıklama ----------
+
+import random
+
+
+def _noisy_series(days, seed=7, start_price=20.0, vol=0.02):
+    rng = random.Random(seed)
+    start = date(2024, 1, 1)
+    price = start_price
+    out = []
+    for i in range(days):
+        price *= math.exp(rng.gauss(0, vol))
+        out.append({"date": start + timedelta(days=i), "price": price, "volume": 30,
+                    "source": "steam_history"})
+    return out
+
+
+def test_backtest_includes_new_models_and_win_rate():
+    bt = analysis.backtest(_noisy_series(500), 7)
+    assert bt["success"]
+    assert {"mean_reversion", "ensemble"} <= set(bt["models"])
+    assert bt["models"]["naive"]["win_rate_vs_naive_percent"] is None
+    assert bt["models"]["holt"]["win_rate_vs_naive_percent"] is not None
+    assert bt["test_points"] == analysis.DEFAULT_TEST_ORIGINS
+
+
+def test_mean_reversion_moves_towards_median():
+    y = [math.log(10.0)] * 89 + [math.log(12.0)]
+    fc = analysis._Forecasters(y, holt_fit_end=len(y))
+    preds = fc.predict("mean_reversion", len(y) - 1, 30)
+    assert math.log(10.0) < preds[-1] < math.log(12.0)
+    assert preds[0] > preds[-1]
+
+
+def test_forecast_explanation_has_detail_sections():
+    result = analysis.forecast(_noisy_series(600), 30, item_name="AK-47 | Redline (Field-Tested)")
+    ex = result["explanation"]
+    assert "detail_error" not in ex
+    assert [s["days"] for s in ex["scenarios"]] == [7, 14, 30]
+    for s in ex["scenarios"]:
+        assert s["low"] <= s["expected"] <= s["high"]
+    assert ex["accuracy"]["test_points"] == analysis.DEFAULT_TEST_ORIGINS
+    assert ex["accuracy"]["band"]["tested"] > 0
+    assert 1 <= len(ex["track_record"]) <= 6
+    assert sum(1 for m in ex["model_board"] if m["chosen"]) == 1
+    assert ex["model_why"]
+    assert ex["data_info"]["sources"][0]["key"] == "steam"
+    assert ex["data_info"]["liquidity"]["key"] == "medium"
+
+
+def test_sparse_history_is_flagged_in_english():
+    series = _noisy_series(400)[::20]  # 20 günde bir satış
+    result = analysis.forecast(series, 7, lang="en", data_source="snapshots")
+    ex = result["explanation"]
+    assert ex["data_info"]["sources"][0]["key"] == "snapshots"
+    assert ex["data_info"]["filled_percent_last_year"] > 50
+    assert any("No sales were recorded" in r for r in ex["risks"])
+    data_part = next(p for p in ex["confidence"]["parts"] if p["key"] == "data")
+    assert "real sales" in data_part["note"]

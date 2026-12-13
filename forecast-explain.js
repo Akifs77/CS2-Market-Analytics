@@ -35,7 +35,22 @@
             widen: "Olaylar yüzünden aralık %{n} genişletildi.",
             quick: "Hızlı tahmin (Skinport satış özetlerinden)",
             approx: "tarih yaklaşık",
-            category: "Skin türü"
+            category: "Skin türü",
+            scen: "Senaryolar (%90 aralık)", scenDays: "Süre", scenLow: "Kötü", scenExp: "Olası", scenHigh: "İyi",
+            scenNote: "Kötü ve iyi senaryo aralığın uçlarıdır: fiyatın 10 seferden 9'unda bu ikisinin arasında kalması beklenir.",
+            days: "{n} gün",
+            why: "Model neden bunu söylüyor?",
+            record: "Geçmiş karnesi",
+            accMape: "Ortalama sapma", accNaive: "Sabit fiyat sapması", accDir: "Yön doğruluğu", accWin: "Sabit fiyatı geçtiği gün", accBand: "Aralık isabeti",
+            accTest: "{n} test günü, her biri sadece o güne kadarki veriyle", accBandNote: "eski test günlerinden kurulan aralık yeni günlerde denendi",
+            recMade: "Tahmin günü", recThen: "O gün fiyat", recPred: "Tahmin", recAct: "Gerçekleşen", recErr: "Sapma", recDir: "Yön",
+            recNote: "Bu model geçmişte aynı süre için bu tahminleri verdi; sonra gerçek fiyatla karşılaştırıldı.",
+            board: "Denenen tüm modeller", bModel: "Model", bMape: "Ort. sapma", bDir: "Yön", bWin: "Sabit fiyatı geçme",
+            chosen: "seçildi",
+            data: "Kullanılan veri", dSource: "Kaynak", dRange: "Tarih aralığı", dDays: "Kayıtlı gün", dUsed: "Modelde kullanılan",
+            dFilled: "Son 1 yılda doldurulan gün", dLiq: "Likidite (30 gün)", dAge: "Son veri", dAgeVal: "{n} gün önce", dToday: "bugün",
+            dSales: "günde ~{n} satış", dUsedVal: "son {n} gün",
+            risks: "Dikkat edilmesi gerekenler"
         },
         en: {
             title: "What is this forecast based on?",
@@ -58,7 +73,22 @@
             widen: "The range was widened by {n}% because of events.",
             quick: "Quick forecast (from Skinport sales summaries)",
             approx: "approximate date",
-            category: "Item type"
+            category: "Item type",
+            scen: "Scenarios (90% range)", scenDays: "Horizon", scenLow: "Bad", scenExp: "Likely", scenHigh: "Good",
+            scenNote: "Bad and good cases are the ends of the range: the price should stay between them 9 times out of 10.",
+            days: "{n} days",
+            why: "Why does the model say this?",
+            record: "Track record",
+            accMape: "Average miss", accNaive: "Constant-price miss", accDir: "Direction accuracy", accWin: "Beat constant price", accBand: "Range hit rate",
+            accTest: "{n} test days, each using only data up to that day", accBandNote: "range built on older test days, checked on newer ones",
+            recMade: "Made on", recThen: "Price then", recPred: "Forecast", recAct: "Actual", recErr: "Miss", recDir: "Direction",
+            recNote: "Forecasts this model made in the past for the same horizon, compared with the real price afterwards.",
+            board: "All models tried", bModel: "Model", bMape: "Avg. miss", bDir: "Direction", bWin: "Beat constant price",
+            chosen: "chosen",
+            data: "Data used", dSource: "Source", dRange: "Date range", dDays: "Recorded days", dUsed: "Used by the models",
+            dFilled: "Filled days (last year)", dLiq: "Liquidity (30 days)", dAge: "Latest data", dAgeVal: "{n} days ago", dToday: "today",
+            dSales: "~{n} sales/day", dUsedVal: "last {n} days",
+            risks: "Things to watch"
         }
     };
 
@@ -100,6 +130,100 @@
 
     function dateRange(e) {
         return e.end && e.end !== e.date ? `${e.date} – ${e.end}` : e.date;
+    }
+
+    function pctPlain(v, en, digits) {
+        if (v === null || v === undefined || !Number.isFinite(Number(v))) return "—";
+        const n = Number(v).toFixed(digits || 0);
+        return en ? n + "%" : "%" + n;
+    }
+
+    function detailSections(ex, L) {
+        const en = ex.lang === "en";
+        let html = "";
+
+        const sc = ex.scenarios || [];
+        if (sc.length) {
+            html += `<h4>${esc(L.scen)}</h4>
+                <table class="fx-table fx-scen">
+                    <thead><tr><th>${esc(L.scenDays)}</th><th>${esc(L.scenLow)}</th><th>${esc(L.scenExp)}</th><th>${esc(L.scenHigh)}</th></tr></thead>
+                    <tbody>${sc.map(r => `<tr>
+                        <td><b>${esc(fill(L.days, r.days))}</b><small>${esc(r.date)}</small></td>
+                        <td class="fx-num">${money(r.low)}<small class="${cls(r.low_percent)}">${pct(r.low_percent)}</small></td>
+                        <td class="fx-num">${money(r.expected)}<small class="${cls(r.expected_percent)}">${pct(r.expected_percent)}</small></td>
+                        <td class="fx-num">${money(r.high)}<small class="${cls(r.high_percent)}">${pct(r.high_percent)}</small></td>
+                    </tr>`).join("")}</tbody>
+                </table>
+                <small class="fx-muted">${esc(L.scenNote)}</small>`;
+        }
+
+        const why = ex.model_why || [];
+        if (why.length) {
+            html += `<h4>${esc(L.why)}</h4><ul class="fx-why">${why.map(w => `<li>${esc(w)}</li>`).join("")}</ul>`;
+        }
+
+        const acc = ex.accuracy;
+        const rec = ex.track_record || [];
+        if (acc) {
+            const band = acc.band || null;
+            const chips = [
+                [L.accMape, acc.mape_percent !== null && acc.mape_percent !== undefined ? pctPlain(acc.mape_percent, en, 1) : "—", ""],
+                [L.accNaive, acc.naive_mape_percent !== null && acc.naive_mape_percent !== undefined ? pctPlain(acc.naive_mape_percent, en, 1) : "—", ""],
+                [L.accDir, pctPlain(acc.direction_percent, en), ""],
+                [L.accWin, pctPlain(acc.win_rate_percent, en), ""],
+                [L.accBand, band ? pctPlain(band.coverage_percent, en) + (en ? " (target 90%)" : " (hedef %90)") : "—", band ? L.accBandNote : ""]
+            ];
+            html += `<h4>${esc(L.record)}</h4>
+                <div class="fx-acc">${chips.map(c => `<div><span>${esc(c[0])}</span><b>${esc(c[1])}</b>${c[2] ? `<small>${esc(c[2])}</small>` : ""}</div>`).join("")}</div>
+                <small class="fx-muted">${esc(fill(L.accTest, acc.test_points))} · ${esc(acc.test_start || "")} – ${esc(acc.test_end || "")}</small>`;
+        }
+        if (rec.length) {
+            html += `<div class="fx-scroll"><table class="fx-table fx-rec">
+                <thead><tr><th>${esc(L.recMade)}</th><th>${esc(L.recThen)}</th><th>${esc(L.recPred)}</th><th>${esc(L.recAct)}</th><th>${esc(L.recErr)}</th><th>${esc(L.recDir)}</th></tr></thead>
+                <tbody>${rec.map(r => `<tr>
+                    <td>${esc(r.made_on)}<small>→ ${esc(r.target_date)}</small></td>
+                    <td class="fx-num">${money(r.price_then)}</td>
+                    <td class="fx-num">${money(r.predicted)}</td>
+                    <td class="fx-num">${money(r.actual)}</td>
+                    <td class="fx-num ${Math.abs(Number(r.error_percent)) <= 5 ? "fx-up" : (Math.abs(Number(r.error_percent)) >= 15 ? "fx-down" : "")}">${pct(r.error_percent)}</td>
+                    <td class="fx-num">${r.direction_hit === null || r.direction_hit === undefined ? "—" : (r.direction_hit ? '<span class="fx-up">✓</span>' : '<span class="fx-down">✗</span>')}</td>
+                </tr>`).join("")}</tbody></table></div>
+                <small class="fx-muted">${esc(L.recNote)}</small>`;
+        }
+
+        const board = ex.model_board || [];
+        if (board.length) {
+            html += `<details class="fx-basis fx-board"><summary>${esc(L.board)} (${board.length})</summary>
+                <div class="fx-scroll"><table class="fx-table">
+                <thead><tr><th>${esc(L.bModel)}</th><th>${esc(L.bMape)}</th><th>${esc(L.bDir)}</th><th>${esc(L.bWin)}</th></tr></thead>
+                <tbody>${board.map(b => `<tr class="${b.chosen ? "fx-chosen" : ""}">
+                    <td>${esc(b.name)}${b.chosen ? ` <span class="fx-tag fx-tag-live">${esc(L.chosen)}</span>` : ""}</td>
+                    <td class="fx-num">${pctPlain(b.mape_percent, en, 1)}</td>
+                    <td class="fx-num">${pctPlain(b.direction_percent, en)}</td>
+                    <td class="fx-num">${pctPlain(b.win_rate_percent, en)}</td>
+                </tr>`).join("")}</tbody></table></div></details>`;
+        }
+
+        const d = ex.data_info;
+        if (d) {
+            const src = (d.sources || []).map(x => `${x.label} (${fill(L.days, x.days)})`).join(" + ");
+            const rows = [
+                [L.dSource, src || "—"],
+                [L.dRange, `${d.first_date} – ${d.last_date}`],
+                [L.dDays, `${d.recorded_days} / ${d.calendar_days}`],
+                [L.dUsed, d.used_days ? fill(L.dUsedVal, d.used_days) : "—"],
+                [L.dFilled, d.filled_percent_last_year === null || d.filled_percent_last_year === undefined ? "—" : pctPlain(d.filled_percent_last_year, en)],
+                [L.dLiq, (d.liquidity ? d.liquidity.label : "—") + (d.avg_daily_sales_30d !== null && d.avg_daily_sales_30d !== undefined ? " · " + fill(L.dSales, d.avg_daily_sales_30d) : "")],
+                [L.dAge, d.age_days > 0 ? fill(L.dAgeVal, d.age_days) : L.dToday]
+            ];
+            html += `<h4>${esc(L.data)}</h4><dl class="fx-data">${rows.map(r => `<dt>${esc(r[0])}</dt><dd>${esc(r[1])}</dd>`).join("")}</dl>`;
+        }
+
+        const risks = ex.risks || [];
+        if (risks.length) {
+            html += `<h4>${esc(L.risks)}</h4><ul class="fx-risks">${risks.map(r => `<li>${esc(r)}</li>`).join("")}</ul>`;
+        }
+        return html;
     }
 
     function render(target, ex) {
@@ -175,6 +299,8 @@
                     <div><span>${esc(L.events)}</span><b class="${cls(ex.event_change_percent)}">${pct(ex.event_change_percent)}</b></div>
                     ${ex.category ? `<div><span>${esc(L.category)}</span><b class="fx-cat">${esc(ex.category.label)}</b></div>` : ""}
                 </div>
+
+                ${detailSections(ex, L)}
 
                 <h4>${esc(L.drivers)}</h4>
                 <table class="fx-table">

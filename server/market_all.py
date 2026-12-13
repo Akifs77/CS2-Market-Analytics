@@ -1279,7 +1279,8 @@ def deep_history(market_hash_name: str, snaps, refresh: bool = False, lang: str 
         except Exception as error:
             history["metrics_error"] = str(error)
         try:
-            fc = analysis.forecast(series, 30, item_name=market_hash_name, lang=lang)
+            fc = analysis.forecast(series, 30, item_name=market_hash_name, lang=lang,
+                                   data_source=source)
             fc.pop("_errors", None)
             history["forecast"] = fc
         except Exception as error:

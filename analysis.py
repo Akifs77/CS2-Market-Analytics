@@ -21,7 +21,11 @@ from datetime import date, datetime, timedelta, timezone
 BAND_Z_90 = 1.6449
 MIN_TRAIN_POINTS = 60
 MAX_TRAIN_DAYS = 730
-DEFAULT_TEST_ORIGINS = 120
+DEFAULT_TEST_ORIGINS = 240
+SELECT_MARGIN = 0.03
+BAND_INFLATION_30 = 0.15
+MEAN_REVERSION_TAU = 45.0
+ENSEMBLE_MEMBERS = ("naive", "holt", "moving_average", "mean_reversion")
 MIN_TEST_ORIGINS = 20
 
 MODEL_NAMES_EN = {
@@ -30,6 +34,8 @@ MODEL_NAMES_EN = {
     "moving_average": "30-day average",
     "holt": "Holt exponential smoothing",
     "linear_regression": "Linear regression (60 days)",
+    "mean_reversion": "Return to the 90-day median",
+    "ensemble": "Model blend (ensemble)",
 }
 
 MODEL_NAMES = {
@@ -38,6 +44,8 @@ MODEL_NAMES = {
     "moving_average": "30 günlük ortalama",
     "holt": "Holt üstel düzeltme",
     "linear_regression": "Doğrusal regresyon (60 gün)",
+    "mean_reversion": "90 günlük medyana dönüş",
+    "ensemble": "Model karışımı (ensemble)",
 }
 
 
@@ -145,6 +153,15 @@ def _std(values):
         return None
     mean = _mean(values)
     return math.sqrt(sum((v - mean) ** 2 for v in values) / (len(values) - 1))
+
+
+def _median(values):
+    ordered = sorted(values)
+    n = len(ordered)
+    if not n:
+        return None
+    mid = n // 2
+    return ordered[mid] if n % 2 else (ordered[mid - 1] + ordered[mid]) / 2
 
 
 def _quantile(values, q):
@@ -515,6 +532,16 @@ class _Forecasters:
             intercept = mean_y - slope * mean_x
             return [intercept + slope * (t + h) for h in range(1, horizon + 1)]
 
+        if model == "mean_reversion":
+            window = y[max(0, t - 89):t + 1]
+            target = _median(window)
+            gap = target - y[t]
+            return [y[t] + gap * (1 - math.exp(-h / MEAN_REVERSION_TAU)) for h in range(1, horizon + 1)]
+
+        if model == "ensemble":
+            parts = [self.predict(m, t, horizon) for m in ENSEMBLE_MEMBERS]
+            return [sum(vals) / len(vals) for vals in zip(*parts)]
+
         raise ValueError(model)
 
 
@@ -565,18 +592,18 @@ def backtest(series: list[dict], horizon: int,
                 errors[model][h].append(y[t + h] - pred)
             pred_price = math.exp(preds[-1])
             actual_price = math.exp(y[t + horizon])
-            details[model].append((pred_price, actual_price, origin_price))
+            details[model].append((pred_price, actual_price, origin_price, t))
 
     results = {}
     for model, rows in details.items():
-        abs_errors = [abs(p - a) for p, a, _ in rows]
-        pct_errors = [abs(p - a) / a * 100 for p, a, _ in rows if a > 0]
-        sq_errors = [(p - a) ** 2 for p, a, _ in rows]
+        abs_errors = [abs(p - a) for p, a, _, _ in rows]
+        pct_errors = [abs(p - a) / a * 100 for p, a, _, _ in rows if a > 0]
+        sq_errors = [(p - a) ** 2 for p, a, _, _ in rows]
 
         directional = None
         if model != "naive":
             hits = total = 0
-            for pred, actual, origin in rows:
+            for pred, actual, origin, _ in rows:
                 actual_move = actual - origin
                 pred_move = pred - origin
                 if abs(actual_move) < 1e-9 or abs(pred_move) < 1e-9:
@@ -593,8 +620,24 @@ def backtest(series: list[dict], horizon: int,
             "directional_accuracy_percent": _round(directional),
         }
 
+    naive_rows = details["naive"]
+    for model, rows in details.items():
+        wins = total = 0
+        if model != "naive":
+            for (p, a, _, _), (pn, _, _, _) in zip(rows, naive_rows):
+                diff = abs(pn - a) - abs(p - a)
+                if abs(diff) < 1e-9:
+                    continue
+                total += 1
+                wins += diff > 0
+        results[model]["win_rate_vs_naive_percent"] = _round(wins / total * 100) if total else None
+
     order = list(MODEL_NAMES)
     best = min(order, key=lambda m: (results[m]["mae"], order.index(m)))
+    # Seçim gürültüsüne karşı: sabit fiyatı ancak belirgin farkla geçen model seçilir.
+    naive_mae = results["naive"]["mae"]
+    if best != "naive" and naive_mae and results[best]["mae"] > naive_mae * (1 - SELECT_MARGIN):
+        best = "naive"
 
     return {
         "success": True,
@@ -608,6 +651,8 @@ def backtest(series: list[dict], horizon: int,
         "best_model": best,
         "beats_naive": results[best]["mae"] < results["naive"]["mae"],
         "_errors": errors,
+        "_details": details,
+        "_origins": origins,
         "_forecasters": forecasters,
         "_dates": dates,
         "_y": y,
@@ -615,7 +660,7 @@ def backtest(series: list[dict], horizon: int,
 
 
 def forecast(series: list[dict], horizon: int, item_name: str | None = None,
-             lang: str = "tr", use_events: bool = True) -> dict:
+             lang: str = "tr", use_events: bool = True, data_source: str | None = None) -> dict:
     """Geri testte en iyi çıkan modelle tahmin + ampirik %90 aralık üretir.
 
     use_events=True: takvimdeki Major / kasa / güncelleme / Steam indirimi
@@ -626,7 +671,7 @@ def forecast(series: list[dict], horizon: int, item_name: str | None = None,
     result = _base_forecast(series, horizon)
     if result.get("success") and use_events:
         try:
-            _apply_events_and_explain(result, series, horizon, item_name, lang)
+            _apply_events_and_explain(result, series, horizon, item_name, lang, data_source)
         except Exception as error:  # açıklama hatası tahmini bozmasın
             result["explanation_error"] = str(error)
     result.pop("_bt", None)
@@ -698,7 +743,6 @@ def _base_forecast(series: list[dict], horizon: int) -> dict:
     t = len(y) - 1
     preds = forecasters.predict(model, t, horizon)
     errors = bt["_errors"][model]
-
     one_step_sigma = _std(errors[1]) or 0.0
     predictions = []
     prev_low = prev_high = 0.0
@@ -712,6 +756,11 @@ def _base_forecast(series: list[dict], horizon: int) -> dict:
             low_q = -BAND_Z_90 * one_step_sigma * math.sqrt(h)
             high_q = -low_q
             method = "1 günlük geri test hatası × √gün"
+        # Geri test penceresi sakin dönemlere denk gelince aralık dar kalıyor;
+        # 9 skinin 2014-2026 Steam geçmişindeki ölçümle uzun ufuklarda hafif genişletilir.
+        k = 1 + BAND_INFLATION_30 * min(h, 30) / 30
+        low_q *= k
+        high_q *= k
         # Aralık zamanla daralmasın (örnek gürültüsünü düzelt).
         if predictions:
             low_q = min(low_q, prev_low)
@@ -724,6 +773,8 @@ def _base_forecast(series: list[dict], horizon: int) -> dict:
             "lower_bound": _round(price * math.exp(low_q)),
             "upper_bound": _round(price * math.exp(high_q)),
         })
+
+    extras = _forecast_extras(bt, model, horizon)
 
     metrics = bt["models"]
     best_mae = metrics[model]["mae"]
@@ -768,7 +819,69 @@ def _base_forecast(series: list[dict], horizon: int) -> dict:
         "trend_per_day": _round(trend_per_day, 4),
         "backtest": public_bt,
         "warning": warning,
+        **extras,
     }
+
+
+def _forecast_extras(bt, model, horizon):
+    """Geçmiş karnesi, aralık isabeti ve modelin dayandığı sayılar."""
+
+    dates = bt["_dates"]
+    y = bt["_y"]
+    rows = bt["_details"][model]
+    t_last = len(y) - 1
+
+    # 1) Karne: modelin geçmişte verdiği, üst üste binmeyen son tahminler
+    track = []
+    i = len(rows) - 1
+    while i >= 0 and len(track) < 6:
+        pred, actual, origin, t = rows[i]
+        track.append({
+            "made_on": dates[t].isoformat(),
+            "target_date": dates[t + horizon].isoformat(),
+            "price_then": _round(origin),
+            "predicted": _round(pred),
+            "actual": _round(actual),
+            "error_percent": _round((pred / actual - 1) * 100) if actual else None,
+            "direction_hit": (None if abs(pred - origin) < 1e-9 or abs(actual - origin) < 1e-9
+                              else (pred > origin) == (actual > origin)),
+        })
+        i -= horizon
+    track.reverse()
+
+    # 2) Aralık isabeti: eski test günlerinden aralık kur, yenilerde dene
+    band_check = None
+    errs = bt["_errors"][model][horizon]
+    if len(errs) >= 50:
+        cut = int(len(errs) * 0.6)
+        k = 1 + BAND_INFLATION_30 * min(horizon, 30) / 30
+        lo = _quantile(errs[:cut], 0.05) * k
+        hi = _quantile(errs[:cut], 0.95) * k
+        test = errs[cut:]
+        inside = sum(1 for e in test if lo <= e <= hi)
+        band_check = {
+            "tested": len(test),
+            "inside": inside,
+            "coverage_percent": _round(inside / len(test) * 100, 0),
+            "target_percent": 90,
+        }
+
+    # 3) Modelin kullandığı sayılar (açıklama için)
+    detail = {"key": model}
+    window90 = y[max(0, t_last - 89):]
+    detail["median_90d"] = _round(math.exp(_median(window90)))
+    window30 = y[max(0, t_last - 29):]
+    detail["average_30d"] = _round(math.exp(sum(window30) / len(window30)))
+    span = min(90, t_last)
+    if span > 0:
+        detail["drift_percent_per_month"] = _round((math.exp((y[t_last] - y[t_last - span]) / span * 30) - 1) * 100)
+    if model == "holt":
+        alpha, beta, phi = bt["_forecasters"].holt_params
+        detail["holt"] = {"alpha": alpha, "beta": beta, "phi": phi}
+    if model == "ensemble":
+        detail["members"] = list(ENSEMBLE_MEMBERS)
+
+    return {"track_record": track, "band_check": band_check, "model_detail": detail}
 
 
 # --------------------------------------------------
@@ -788,6 +901,12 @@ _MODEL_DRIVER = {
     "holt": ("Sönümlenen trend (Holt)", "Damped trend (Holt)",
              "Güncel fiyat seviyesi ve trend birlikte izlenir; trendin zamanla yavaşladığı varsayılır.",
              "Tracks the current level and trend together, assuming the trend slows over time."),
+    "mean_reversion": ("90 günlük medyana dönüş", "Return to the 90-day median",
+                       "Fiyatın son 90 günün medyanına doğru yavaşça döneceği varsayılır (yarı yol ~1 ay).",
+                       "Assumes the price slowly drifts back towards its 90-day median (halfway in ~1 month)."),
+    "ensemble": ("Model karışımı", "Model blend",
+                 "Sabit fiyat, Holt, 30 günlük ortalama ve medyana dönüş modellerinin ortalaması alınır; tek modelin hatası yumuşar.",
+                 "Averages the constant-price, Holt, 30-day average and median-reversion models so no single model's mistake dominates."),
     "linear_regression": ("Son 60 günün doğrusal trendi", "Linear trend of the last 60 days",
                           "Son 60 günün fiyatlarına düz bir çizgi oturtulur ve uzatılır.",
                           "Fits a straight line to the last 60 days and extends it."),
@@ -806,7 +925,7 @@ def _fmt_pct(value, digits=1):
     return f"{value:+.{digits}f}%"
 
 
-def _apply_events_and_explain(result, series, horizon, item_name, lang):
+def _apply_events_and_explain(result, series, horizon, item_name, lang, data_source=None):
     import market_events as me
 
     en = lang == "en"
@@ -885,9 +1004,17 @@ def _apply_events_and_explain(result, series, horizon, item_name, lang):
     n_points = result.get("historical_points") or len(series)
     parts = []
 
-    data_pts = min(n_points / 365, 1.0) * 25
+    # Satış olmayan (doldurulan) günler gerçek veri sayılmaz.
+    window_start = last_date - timedelta(days=max(n_points - 1, 0))
+    real_points = sum(1 for p in series if p["date"] >= window_start)
+    data_pts = min(real_points / 365, 1.0) * 25
+    if real_points < n_points:
+        data_note = L(f"{n_points} günlük dönemde {real_points} gün gerçek satış verisi (tam puan için 365 gün)",
+                      f"{real_points} days with real sales in a {n_points}-day period (365 for full marks)")
+    else:
+        data_note = L(f"{n_points} günlük geçmiş (tam puan için 365 gün)", f"{n_points} days of history (365 for full marks)")
     parts.append({"key": "data", "name": L("Veri uzunluğu", "History length"), "points": round(data_pts, 1), "max": 25,
-                  "note": L(f"{n_points} günlük geçmiş (tam puan için 365 gün)", f"{n_points} days of history (365 for full marks)")})
+                  "note": data_note})
 
     gain = None
     if bt.get("success"):
@@ -963,11 +1090,11 @@ def _apply_events_and_explain(result, series, horizon, item_name, lang):
         best = models.get(model_key) or {}
         naive = models.get("naive") or {}
         basis.append(L(
-            f"Model seçimi: 5 farklı model son {bt.get('test_points')} günde geri test edildi ({bt.get('test_start')} – {bt.get('test_end')}). "
+            f"Model seçimi: {len(bt.get('models') or {})} farklı model son {bt.get('test_points')} günde geri test edildi ({bt.get('test_start')} – {bt.get('test_end')}). "
             f"Her test gününde modeller sadece o güne kadarki fiyatları görüp {horizon} gün sonrasını tahmin etti. "
             f"En az hatayı “{mname}” yaptı: ortalama hata ${best.get('mae')} (%{best.get('mape_percent')}); "
             f"“fiyat aynı kalır” varsayımının hatası ${naive.get('mae')}.",
-            f"Model choice: 5 models were backtested over the last {bt.get('test_points')} days ({bt.get('test_start')} – {bt.get('test_end')}). "
+            f"Model choice: {len(bt.get('models') or {})} models were backtested over the last {bt.get('test_points')} days ({bt.get('test_start')} – {bt.get('test_end')}). "
             f"On each test day the models only saw prices up to that day and predicted {horizon} days ahead. "
             f"“{mname}” made the least error: average ${best.get('mae')} ({best.get('mape_percent')}%); "
             f"the “price stays the same” assumption erred by ${naive.get('mae')}."))
@@ -1049,6 +1176,203 @@ def _apply_events_and_explain(result, series, horizon, item_name, lang):
         "event_history": me.history_summary(history, lang),
         "band_widening_percent": _round((sigma_mult - 1) * 100, 0),
         "caveats": caveats,
+    }
+    try:
+        result["explanation"].update(_detail_sections(result, series, regular, horizon, lang, data_source))
+    except Exception as error:  # ek bölümler ana açıklamayı bozmasın
+        result["explanation"]["detail_error"] = str(error)
+
+
+_SOURCE_LABELS = {
+    "steam": ("Steam Topluluk Pazarı satış geçmişi (günlük medyan satış fiyatı)",
+              "Steam Community Market sales history (daily median sale price)"),
+    "snapshots": ("Sitenin her gün kaydettiği Skinport fiyatları",
+                  "Skinport prices the site records every day"),
+    "live": ("Sitenin kendi topladığı canlı fiyatlar", "Live prices collected by the site"),
+}
+
+_LIQUIDITY = {
+    "high": ("Yüksek", "High"), "medium": ("Orta", "Medium"), "low": ("Düşük", "Low"),
+    "very_low": ("Çok düşük", "Very low"), "unknown": ("Bilinmiyor", "Unknown"),
+}
+
+
+def _liquidity_key(avg_volume):
+    if avg_volume is None:
+        return "unknown"
+    if avg_volume >= 50:
+        return "high"
+    if avg_volume >= 10:
+        return "medium"
+    if avg_volume >= 1:
+        return "low"
+    return "very_low"
+
+
+def _detail_sections(result, series, regular, horizon, lang, data_source=None):
+    """Açıklamaya veri, senaryo, doğruluk karnesi, model tablosu ve risk bölümlerini ekler."""
+
+    en = lang == "en"
+    L = (lambda tr, eng: eng if en else tr)
+    money = (lambda v: f"${v:,.2f}" if v is not None else "—")
+    today = datetime.now(timezone.utc).date()
+    last_date = series[-1]["date"]
+    current = result.get("current_price") or series[-1]["price"]
+
+    # ---- veri ----
+    n_main = sum(1 for p in series if p.get("source") != "live")
+    n_live = sum(1 for p in series if p.get("source") == "live")
+    sources = []
+    if n_main:
+        key = "snapshots" if data_source == "snapshots" else "steam"
+        sources.append({"key": key, "label": L(*_SOURCE_LABELS[key]), "days": n_main})
+    if n_live:
+        sources.append({"key": "live", "label": L(*_SOURCE_LABELS["live"]), "days": n_live})
+    real_days = {p["date"] for p in series}
+    recent = regular[-365:]
+    filled = sum(1 for d, _ in recent if d not in real_days)
+    cutoff = last_date - timedelta(days=30)
+    vols = [p["volume"] for p in series if p.get("volume") is not None and p["date"] > cutoff]
+    avg_vol = _mean(vols) if vols else None
+    liq = _liquidity_key(avg_vol)
+    age = (today - last_date).days
+    data_info = {
+        "sources": sources,
+        "first_date": series[0]["date"].isoformat(),
+        "last_date": last_date.isoformat(),
+        "age_days": age,
+        "recorded_days": len(series),
+        "calendar_days": len(regular),
+        "used_days": result.get("historical_points"),
+        "filled_days_last_year": filled,
+        "filled_percent_last_year": _round(filled / len(recent) * 100, 0) if recent else None,
+        "avg_daily_sales_30d": _round(avg_vol, 1),
+        "liquidity": {"key": liq, "label": L(*_LIQUIDITY[liq])},
+    }
+
+    # ---- senaryolar ----
+    preds = result.get("predictions") or []
+    marks = sorted({d for d in (7, 14, 30) if d <= horizon} | {horizon})
+    scenarios = []
+    for d in marks:
+        p = preds[d - 1]
+        row = {"days": d, "date": p["date"]}
+        for name, field in (("low", "lower_bound"), ("expected", "predicted_price"), ("high", "upper_bound")):
+            value = p.get(field)
+            row[name] = value
+            row[name + "_percent"] = _round((value / current - 1) * 100) if value and current else None
+        scenarios.append(row)
+
+    # ---- doğruluk + model tablosu ----
+    bt = result.get("backtest") or {}
+    mk = result.get("model_key", "naive")
+    names = MODEL_NAMES_EN if en else MODEL_NAMES
+    accuracy = None
+    board = []
+    if bt.get("success"):
+        models = bt.get("models") or {}
+        m = models.get(mk) or {}
+        accuracy = {
+            "test_points": bt.get("test_points"),
+            "test_start": bt.get("test_start"),
+            "test_end": bt.get("test_end"),
+            "mape_percent": m.get("mape_percent"),
+            "mae": m.get("mae"),
+            "naive_mape_percent": (models.get("naive") or {}).get("mape_percent"),
+            "direction_percent": m.get("directional_accuracy_percent"),
+            "win_rate_percent": m.get("win_rate_vs_naive_percent"),
+            "band": result.get("band_check"),
+        }
+        for key, val in sorted(models.items(), key=lambda kv: (kv[1].get("mae") or 0)):
+            board.append({
+                "key": key, "name": names.get(key, key), "chosen": key == mk,
+                "mae": val.get("mae"), "mape_percent": val.get("mape_percent"),
+                "direction_percent": val.get("directional_accuracy_percent"),
+                "win_rate_percent": val.get("win_rate_vs_naive_percent"),
+            })
+
+    # ---- model neden bunu söylüyor ----
+    det = result.get("model_detail") or {}
+    why = []
+    med90, avg30, drift = det.get("median_90d"), det.get("average_30d"), det.get("drift_percent_per_month")
+    if mk == "naive":
+        why.append(L(
+            f"Geri testte hiçbir model “fiyat aynı kalır” varsayımını en az %{SELECT_MARGIN * 100:.0f} farkla geçemedi. "
+            "Bu durumda en dürüst tahmin bugünkü fiyattır; yön iddia edilmez, sadece aralık verilir.",
+            f"In the backtest no model beat “price stays the same” by at least {SELECT_MARGIN * 100:.0f}%. "
+            "So the most honest forecast is today's price: no direction is claimed, only a range."))
+    elif mk == "mean_reversion" and med90:
+        gap = (current / med90 - 1) * 100
+        why.append(L(
+            f"Fiyat ({money(current)}) son 90 günün medyanının ({money(med90)}) {abs(gap):.1f}% {'üstünde' if gap > 0 else 'altında'}. "
+            "Bu skinde geçmişte böyle farklar zamanla kapanmış; model farkın bir kısmının kapanmasını bekliyor.",
+            f"The price ({money(current)}) is {abs(gap):.1f}% {'above' if gap > 0 else 'below'} its 90-day median ({money(med90)}). "
+            "For this skin such gaps used to close over time, so the model expects part of it to close."))
+    elif mk == "moving_average" and avg30:
+        gap = (current / avg30 - 1) * 100
+        why.append(L(
+            f"Fiyat ({money(current)}) 30 günlük ortalamanın ({money(avg30)}) {abs(gap):.1f}% {'üstünde' if gap > 0 else 'altında'}; model ortalamaya dönüş bekliyor.",
+            f"The price ({money(current)}) is {abs(gap):.1f}% {'above' if gap > 0 else 'below'} its 30-day average ({money(avg30)}); the model expects a return to the average."))
+    elif mk in ("drift", "linear_regression", "holt") and drift is not None:
+        why.append(L(
+            f"Son 90 günde fiyat ayda ortalama {_fmt_pct(drift)} değişti. "
+            + ("Model bu trendin sürdüğünü varsayıyor." if mk != "holt" else "Holt modeli bu trendin giderek yavaşlayacağını varsayıyor."),
+            f"Over the last 90 days the price changed {_fmt_pct(drift)} per month on average. "
+            + ("The model assumes this trend continues." if mk != "holt" else "The Holt model assumes this trend gradually slows down.")))
+    elif mk == "ensemble":
+        why.append(L(
+            f"Dört modelin ortalaması alındı: sabit fiyat ({money(current)}), Holt trendi, 30 günlük ortalama ({money(avg30)}) ve 90 günlük medyana dönüş ({money(med90)}).",
+            f"Four models were averaged: constant price ({money(current)}), Holt trend, 30-day average ({money(avg30)}) and return to the 90-day median ({money(med90)})."))
+    if accuracy and mk != "naive" and accuracy.get("naive_mape_percent") is not None:
+        txt = L(
+            f"Neden bu model: geri testte ortalama %{accuracy['mape_percent']} saptı, “fiyat aynı kalır” varsayımı %{accuracy['naive_mape_percent']} saptı.",
+            f"Why this model: it missed by {accuracy['mape_percent']}% on average in the backtest, versus {accuracy['naive_mape_percent']}% for “price stays the same”.")
+        if accuracy.get("win_rate_percent") is not None:
+            txt += L(f" Sabit fiyattan daha yakın tahmin verdiği test günü oranı: %{accuracy['win_rate_percent']:.0f}.",
+                     f" It was closer than constant price on {accuracy['win_rate_percent']:.0f}% of test days.")
+        why.append(txt)
+
+    # ---- riskler ----
+    risks = []
+    rets = [math.log(b / a) for (_, a), (_, b) in zip(regular[-91:], regular[-90:]) if a > 0 and b > 0]
+    vol = _std(rets) or 0.0
+    if vol >= 0.04:
+        risks.append(L(f"Fiyat çok oynak: günlük ortalama %{vol * 100:.1f} oynuyor.",
+                       f"Very volatile: the price moves {vol * 100:.1f}% per day on average."))
+    if liq in ("low", "very_low"):
+        risks.append(L(f"Az satılıyor (günde ~{avg_vol:.1f} satış): tek bir satış fiyatı belirgin oynatabilir.",
+                       f"Thinly traded (~{avg_vol:.1f} sales/day): a single sale can move the price noticeably."))
+    if age > 3:
+        risks.append(L(f"Son fiyat verisi {age} gün önce; tahmin o günden başlıyor.",
+                       f"The last price data is {age} days old; the forecast starts from that day."))
+    fp = data_info.get("filled_percent_last_year")
+    if fp is not None and fp >= 50:
+        risks.append(L(f"Son bir yılda satış kaydı olan gün oranı yalnızca %{100 - fp:.0f}; boş günler önceki fiyatla dolduruldu. Model sonuçlarını temkinli okuyun.",
+                       f"No sales were recorded on {fp:.0f}% of days in the last year; empty days were filled with the previous price. Read model results with caution."))
+    if len(regular) < 180:
+        risks.append(L(f"Geçmiş kısa ({len(regular)} gün): modeller az dönem görerek seçildi.",
+                       f"Short history ({len(regular)} days): models were chosen from few periods."))
+    if scenarios:
+        last = scenarios[-1]
+        if last.get("low") and last.get("high") and last["low"] > 0 and last["high"] / last["low"] > 1.4:
+            risks.append(L("Aralık geniş: belirsizlik yüksek, beklenen fiyattan çok aralığa bakın.",
+                           "Wide range: uncertainty is high, look at the range more than the expected price."))
+    if accuracy and accuracy.get("direction_percent") is not None and accuracy["direction_percent"] < 55:
+        risks.append(L(f"Yön tahmini zayıf (geçmişte %{accuracy['direction_percent']:.0f}): yazı-turadan çok iyi değil.",
+                       f"Direction is weak ({accuracy['direction_percent']:.0f}% in the past): not much better than a coin flip."))
+    band = (accuracy or {}).get("band") or {}
+    if band.get("coverage_percent") is not None and band["coverage_percent"] < 80:
+        risks.append(L(f"Aralık geçmişte hedefin altında tuttu (%{band['coverage_percent']:.0f}, hedef %90).",
+                       f"The range held less often than targeted in the past ({band['coverage_percent']:.0f}%, target 90%)."))
+
+    return {
+        "data_info": data_info,
+        "scenarios": scenarios,
+        "accuracy": accuracy,
+        "model_board": board,
+        "model_why": why,
+        "track_record": result.get("track_record") or [],
+        "risks": risks,
     }
 
 
