@@ -122,9 +122,42 @@ body[data-bg-tab="pros"] {
     --bgp-wm-w: min(40vw, 480px);
 }
 
+/* Sekmesi olmayan sayfalar: tanıtım, skin listesi, skin sayfası, 404 */
+body[data-bg-page="intro"] {
+    --bgp-tile: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='90' viewBox='0 0 120 90'%3E%3Cg fill='none' stroke='%23000' stroke-width='1.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14 20v40M30 34v34M46 14v30M62 40v30M78 22v26M94 30v40M110 18v28' stroke-width='1'/%3E%3Crect x='11' y='28' width='6' height='22'/%3E%3Crect x='27' y='42' width='6' height='16'/%3E%3Crect x='43' y='20' width='6' height='14'/%3E%3Crect x='59' y='48' width='6' height='14'/%3E%3Crect x='75' y='28' width='6' height='12'/%3E%3Crect x='91' y='38' width='6' height='22'/%3E%3Crect x='107' y='24' width='6' height='12'/%3E%3C/g%3E%3C/svg%3E");
+    --bgp-size: 120px 90px;
+    --bgp-wm: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='420' height='300' viewBox='0 0 420 300'%3E%3Cg fill='none' stroke='%23000' stroke-width='1.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10 290H410M10 10V290' stroke-width='2'/%3E%3Cpath d='M10 230h400M10 170h400M10 110h400M10 50h400' stroke-dasharray='3 8'/%3E%3Cpath d='M20 250l50-30 40 16 50-60 40 20 60-80 40 24 60-90' stroke-width='3'/%3E%3Ccircle cx='360' cy='50' r='8' stroke-width='2.4'/%3E%3C/g%3E%3C/svg%3E");
+    --bgp-wm-w: min(46vw, 620px);
+}
+
+body[data-bg-page="skins"] {
+    --bgp-tile: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='48' viewBox='0 0 48 48'%3E%3Cg fill='none' stroke='%23000' stroke-width='1' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M24 4L44 24 24 44 4 24z'/%3E%3Ccircle cx='24' cy='24' r='1.4' fill='%23000' stroke='none'/%3E%3C/g%3E%3C/svg%3E");
+    --bgp-size: 48px 48px;
+    --bgp-wm: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='400' height='320' viewBox='0 0 400 320'%3E%3Cg fill='none' stroke='%23000' stroke-width='1.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='30' y='80' width='340' height='210' rx='10' stroke-width='2.4'/%3E%3Cpath d='M30 140h340M30 230h340' stroke-width='2'/%3E%3Cpath d='M60 80V50a10 10 0 0 1 10-10h260a10 10 0 0 1 10 10v30' stroke-width='2'/%3E%3Crect x='175' y='120' width='50' height='40' rx='6' stroke-width='2'/%3E%3Ccircle cx='200' cy='140' r='6'/%3E%3Cpath d='M50 100l20 20M330 100l20 20M50 270l20-20M330 270l20-20'/%3E%3C/g%3E%3C/svg%3E");
+    --bgp-wm-w: min(40vw, 500px);
+}
+
+body[data-bg-page="skin"] {
+    --bgp-tile: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='56' height='100' viewBox='0 0 56 100'%3E%3Cg fill='none' stroke='%23000' stroke-width='1' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M28 66L0 50V16L28 0l28 16v34L28 66v34'/%3E%3C/g%3E%3C/svg%3E");
+    --bgp-size: 56px 100px;
+    --bgp-wm: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='400' height='400' viewBox='0 0 400 400'%3E%3Cg fill='none' stroke='%23000' stroke-width='1.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='200' cy='200' r='180' stroke-width='2'/%3E%3Ccircle cx='200' cy='200' r='120'/%3E%3Ccircle cx='200' cy='200' r='6'/%3E%3Cpath d='M200 10v150M200 240v150M10 200h150M240 200h150' stroke-width='2'/%3E%3Cpath d='M190 60h20M190 100h20M190 300h20M190 340h20M60 190v20M100 190v20M300 190v20M340 190v20'/%3E%3C/g%3E%3C/svg%3E");
+    --bgp-wm-w: min(42vw, 520px);
+}
+
+body[data-bg-page="404"] {
+    --bgp-tile: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='28' viewBox='0 0 28 28'%3E%3Cg fill='none' stroke='%23000' stroke-width='1.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M-7 7L7-7M0 28L28 0M21 35L35 21' stroke-width='2.2'/%3E%3C/g%3E%3C/svg%3E");
+    --bgp-size: 28px 28px;
+    --bgp-wm: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='380' height='380' viewBox='0 0 380 380'%3E%3Cg fill='none' stroke='%23000' stroke-width='1.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='190' cy='190' r='170' stroke-width='2'/%3E%3Ccircle cx='190' cy='190' r='150' stroke-dasharray='2 9'/%3E%3Cpath d='M190 60l26 130-26 130-26-130z' stroke-width='2'/%3E%3Cpath d='M190 60l26 130h-52z' fill='%23000' fill-opacity='.35' stroke='none'/%3E%3Cpath d='M60 190l130-22 130 22-130 22z'/%3E%3Cpath d='M190 4v24M190 352v24M4 190h24M352 190h24' stroke-width='2'/%3E%3C/g%3E%3C/svg%3E");
+    --bgp-wm-w: min(50vw, 560px);
+}
+
 /* Uyarı şeridi çok yoğun olmasın */
 body[data-bg-tab="alerts"] { --bgp-color: rgba(245, 197, 24, 0.06); }
 html[data-theme="light"] body[data-bg-tab="alerts"] { --bgp-color: rgba(20, 26, 34, 0.05); }
+body[data-bg-page="404"] { --bgp-color: rgba(245, 197, 24, 0.05); }
+html[data-theme="light"] body[data-bg-page="404"] { --bgp-color: rgba(20, 26, 34, 0.045); }
+/* Tanıtım sayfasının eski düz ızgarası yerine bu desen kullanılır */
+body[data-bg-page] .i-grid { display: none; }
 
 /* Mobil: filigran küçük ve daha soluk, desen biraz daha seyrek */
 @media (max-width: 720px) {

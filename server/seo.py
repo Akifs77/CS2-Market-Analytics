@@ -379,10 +379,11 @@ main{max-width:1120px;margin:0 auto;padding:20px 16px 48px}
 .crumbs{font-size:13px;color:var(--muted);margin:0 0 14px;padding:0;list-style:none;display:flex;flex-wrap:wrap;gap:6px}
 .crumbs li+li:before{content:"/";margin-right:6px;opacity:.6}.crumbs a{text-decoration:none}.crumbs a:hover{text-decoration:underline}
 h1{font:700 clamp(26px,4vw,38px)/1.15 var(--disp);margin:0 0 8px}
-h2{font:600 21px/1.2 var(--disp);margin:34px 0 12px;padding-bottom:6px;border-bottom:1px solid var(--line)}
+h2{position:relative;font:600 21px/1.2 var(--disp);margin:34px 0 12px;padding-bottom:6px;border-bottom:1px solid var(--line)}
+h2:after{content:"";position:absolute;left:0;bottom:-1px;width:36px;height:2px;background:#f4c20d}
 h3{font:600 16px var(--disp);margin:18px 0 6px;color:var(--muted)}
-.hero{display:grid;grid-template-columns:minmax(0,300px) 1fr;gap:28px;align-items:center}
-.hero img{width:100%;height:auto;aspect-ratio:4/3;object-fit:contain;background:var(--panel);border:1px solid var(--line);border-radius:4px}
+.hero{display:grid;grid-template-columns:minmax(0,320px) 1fr;gap:28px;align-items:center;padding:20px;background:var(--panel);border:1px solid var(--line);border-top:3px solid var(--rc,#f4c20d);border-radius:4px}
+.hero img{width:100%;height:auto;aspect-ratio:4/3;object-fit:contain;background:var(--panel2);border:1px solid var(--line);border-radius:4px}
 .rar{display:inline-block;font-size:13px;padding:1px 8px;border-left:3px solid var(--rc,#888);background:var(--panel2);margin-bottom:10px}
 .big{font:700 34px var(--disp);margin:6px 0 2px}.big small{font:500 15px var(--body);color:var(--muted);margin-left:6px}
 dl.facts{display:grid;grid-template-columns:auto 1fr;gap:4px 16px;margin:14px 0 0;font-size:14px}
@@ -396,19 +397,26 @@ dl.facts dt{color:var(--muted)}dl.facts dd{margin:0}
 .tbl tr:hover td{background:rgba(255,255,255,.03)}
 .wrap{overflow-x:auto}.up{color:var(--up)}.down{color:var(--down)}.muted{color:var(--muted)}
 .summary p{margin:0 0 8px;max-width:75ch}
-.faq dt{font-weight:600;margin-top:12px}.faq dd{margin:4px 0 0;color:var(--muted);max-width:75ch}
-.grid{columns:3 260px;column-gap:28px}.grid section{break-inside:avoid;margin-bottom:6px}
+.summary .box{background:var(--panel);border:1px solid var(--line);border-left:3px solid #f4c20d;border-radius:4px;padding:14px 18px 6px}
+.faq{background:var(--panel);border:1px solid var(--line);border-radius:4px;margin:0;padding:2px 18px}
+.faq dt{font-weight:600;padding-top:12px}.faq dt:not(:first-child){border-top:1px solid var(--line);margin-top:12px}
+.faq dd{margin:4px 0 0;padding-bottom:2px;color:var(--muted);max-width:75ch}
+.grid{columns:3 260px;column-gap:28px;background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:6px 18px 12px}
+.rel{background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:8px 18px!important}
+.jump a{background:var(--panel)}.jump a:hover{border-color:var(--muted)}.grid section{break-inside:avoid;margin-bottom:6px}
 .grid ul,.rel{list-style:none;margin:0;padding:0}
+.grid h3{margin:0;padding-top:12px}
 .grid li,.rel li{display:flex;justify-content:space-between;gap:10px;padding:3px 0;border-bottom:1px dashed var(--line);font-size:14px}
 .grid li a,.rel li a{text-decoration:none}.grid li a:hover,.rel li a:hover{text-decoration:underline;color:var(--y)}
 .grid li span,.rel li span{color:var(--muted);font-variant-numeric:tabular-nums}
 .rel{columns:2 240px;column-gap:28px}
+.lead{max-width:75ch}main>h1+form.s,main>p+form.s{margin-top:12px}
 .jump{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0}.jump a{padding:3px 10px;border:1px solid var(--line);border-radius:4px;text-decoration:none;font-size:14px}
 form.s{display:flex;gap:8px;margin:16px 0;max-width:520px}
 form.s input{flex:1;padding:9px 12px;background:var(--panel);border:1px solid var(--line);border-radius:4px;color:var(--text);font:inherit}
 form.s button{padding:9px 16px;border:0;border-radius:4px;background:#f4c20d;color:#17140a;font:600 15px var(--disp);cursor:pointer}
 footer{max-width:1120px;margin:0 auto;padding:18px 16px 40px;border-top:1px solid var(--line);color:var(--muted);font-size:13px}
-@media (max-width:720px){.hero{grid-template-columns:1fr}.hero img{max-width:320px}.top{gap:10px}.top nav{gap:12px;font-size:14px}.top nav .hide-sm{display:none}.brand{font-size:17px}}
+@media (max-width:720px){.hero{grid-template-columns:1fr;padding:14px}.grid,.rel,.faq{padding-left:12px!important;padding-right:12px!important}.hero img{max-width:320px}.top{gap:10px}.top nav{gap:12px;font-size:14px}.top nav .hide-sm{display:none}.brand{font-size:17px}}
 """
 
 FONTS = ('<link rel="preconnect" href="https://fonts.googleapis.com">\n'
@@ -424,8 +432,10 @@ def _ld(obj) -> str:
 
 def _shell(lang: str, title: str, desc: str, canonical: str, alternates: dict | None,
            body: str, ld: list, image: str | None = None, robots: str | None = None,
-           active: str = "") -> str:
+           active: str = "", page: str = "") -> str:
     t = T[lang]
+    bgv = site.asset_version("bg-pattern.css")
+    bg_link = f'<link rel="stylesheet" href="/bg-pattern.css{f"?v={bgv}" if bgv else ""}">' if bgv else ""
     alt = ""
     if alternates:
         alt = "".join(f'\n<link rel="alternate" hreflang="{k}" href="{esc(v)}">'
@@ -460,10 +470,11 @@ def _shell(lang: str, title: str, desc: str, canonical: str, alternates: dict | 
 {verification_meta()}
 {FONTS}
 <style>{CSS}</style>
+{bg_link}
 <script>try{{if(localStorage.getItem("cs2Theme")==="light")document.documentElement.dataset.theme="light"}}catch(e){{}}</script>
 {"".join(_ld(x) for x in ld)}
 </head>
-<body>
+<body{f' data-bg-page="{page}"' if page else ''}>
 <header class="top">
 <a class="brand" href="/" aria-label="SkinPulse"><img src="/images/skinpulse-mark.svg" alt="" width="32" height="32"><b>SKIN<span>PULSE</span></b></a>
 <nav aria-label="{esc(t['all'])}">
@@ -670,7 +681,7 @@ def render_skin(slug: str, lang: str = "tr") -> str | None:
 
     body = f"""{crumbs_html}
 <article>
-<div class="hero">
+<div class="hero" style="--rc:{esc(info.get('rarity_color') or '#f4c20d')}">
 {f'<img src="{esc(image)}" alt="{esc(name)}" width="300" height="225" loading="eager" decoding="async">' if image else '<div></div>'}
 <div>
 <span class="rar" style="--rc:{esc(info.get('rarity_color') or '#888')}">{esc(info.get('rarity') or t['cat'].get(category, ''))}</span>
@@ -681,7 +692,7 @@ def render_skin(slug: str, lang: str = "tr") -> str | None:
 <p class="muted" style="margin:6px 0 0;font-size:13px">{t['cta']}</p>
 </div>
 </div>
-<section class="summary"><h2>{t['summary_h']}</h2>{''.join(f'<p>{esc(s)}</p>' for s in summary)}</section>
+<section class="summary"><h2>{t['summary_h']}</h2><div class="box">{''.join(f'<p>{esc(s)}</p>' for s in summary)}</div></section>
 {table}
 {faq_html}
 </article>
@@ -706,7 +717,7 @@ def render_skin(slug: str, lang: str = "tr") -> str | None:
             for q, a in faq]})
 
     page = _shell(lang, title, desc, url, alternates, body, ld, image=image,
-                  robots=None if rows else "noindex, follow")
+                  robots=None if rows else "noindex, follow", page="skin")
     if len(_pages) > 400:
         _pages.clear()
     _pages[key] = page
@@ -748,7 +759,7 @@ def render_hub(lang: str = "tr", query: str = "") -> str:
         body = (f'{crumbs_html}<h1>{esc(t["results"].format(q=query))}</h1>{form}'
                 + (f'<ul class="rel">{"".join(lis)}</ul>' if lis else f'<p>{t["no_results"]}</p>'))
         return _shell(lang, f'{t["results"].format(q=query)} | SkinPulse', t["hub_desc"].format(n=n),
-                      hub_url(lang), None, body, [], robots="noindex, follow", active="hub")
+                      hub_url(lang), None, body, [], robots="noindex, follow", active="hub", page="skins")
 
     jump = "".join(f'<a href="#c-{slugify(cat or "other")}">{esc(t["cat"].get(cat, t["cat"][None]))}</a>'
                    for cat, _ in idx["groups"])
@@ -776,7 +787,7 @@ def render_hub(lang: str = "tr", query: str = "") -> str:
                "isPartOf": {"@type": "WebSite", "name": "SkinPulse", "url": site.site_url() + "/"}}
     page = _shell(lang, t["hub_title"].format(n=n), t["hub_desc"].format(n=n), hub_url(lang),
                   {"tr": hub_url("tr"), "en": hub_url("en"), "x-default": hub_url("en")},
-                  body, [crumbs_ld, site_ld], active="hub")
+                  body, [crumbs_ld, site_ld], active="hub", page="skins")
     _pages[key] = page
     return page
 
@@ -790,7 +801,7 @@ def render_not_found(lang: str) -> str:
             f'<button type="submit">{t["search_go"]}</button></form>'
             f'<p><a href="{pre}/skins">{t["all"]}</a></p>')
     return _shell(lang, t["nf_title"], t["nf_text"], hub_url(lang), None, body, [],
-                  robots="noindex, follow")
+                  robots="noindex, follow", page="404")
 
 
 # --------------------------------------------------

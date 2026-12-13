@@ -186,9 +186,25 @@ for tab, (t, sz, w, ww) in TABS.items():
     out.append(f'body[data-bg-tab="{tab}"] {{\n    --bgp-tile: {TILES[t]};\n    --bgp-size: {sz};\n'
                f'    --bgp-wm: {WM[w]};\n    --bgp-wm-w: {ww};\n}}\n\n')
 
+# sekmesi olmayan sayfalar: <body data-bg-page="...">
+PAGES = {
+ "intro": ("candles", "120px 90px", "chart", "min(46vw, 620px)"),
+ "skins": ("diamond", "48px 48px", "crate", "min(40vw, 500px)"),
+ "skin":  ("hex", "56px 100px", "scope", "min(42vw, 520px)"),
+ "404":   ("hazard", "28px 28px", "compass", "min(50vw, 560px)"),
+}
+out.append("/* Sekmesi olmayan sayfalar: tanıtım, skin listesi, skin sayfası, 404 */\n")
+for page, (t, sz, w, ww) in PAGES.items():
+    out.append(f'body[data-bg-page="{page}"] {{\n    --bgp-tile: {TILES[t]};\n    --bgp-size: {sz};\n'
+               f'    --bgp-wm: {WM[w]};\n    --bgp-wm-w: {ww};\n}}\n\n')
+
 out.append("""/* Uyarı şeridi çok yoğun olmasın */
 body[data-bg-tab="alerts"] { --bgp-color: rgba(245, 197, 24, 0.06); }
 html[data-theme="light"] body[data-bg-tab="alerts"] { --bgp-color: rgba(20, 26, 34, 0.05); }
+body[data-bg-page="404"] { --bgp-color: rgba(245, 197, 24, 0.05); }
+html[data-theme="light"] body[data-bg-page="404"] { --bgp-color: rgba(20, 26, 34, 0.045); }
+/* Tanıtım sayfasının eski düz ızgarası yerine bu desen kullanılır */
+body[data-bg-page] .i-grid { display: none; }
 
 /* Mobil: filigran küçük ve daha soluk, desen biraz daha seyrek */
 @media (max-width: 720px) {
