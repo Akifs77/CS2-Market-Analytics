@@ -261,6 +261,11 @@ def _share_list(priced, key, total, limit=None, label=None):
     return out
 
 
+def _sane(ch):
+    """Bozuk veriden gelen uç değişimler (ör. +%23.000) toplamı ve listeleri bozmasın."""
+    return ch if ch is not None and -80 <= ch <= 300 else None
+
+
 def _slot(i):
     return i.get("group") if i.get("group") in ("knife", "gloves") else "weapon" if i.get("weapon") else i.get("group")
 
@@ -272,7 +277,8 @@ def portfolio(items: list) -> dict:
         return {"empty": True}
 
     def past(i, ch):
-        return i["total"] / (1 + ch / 100) if ch is not None and ch > -99 else i["total"]
+        ch = _sane(ch)
+        return i["total"] / (1 + ch / 100) if ch is not None else i["total"]
 
     v24 = sum(past(i, i.get("change_24h")) for i in priced)
     v7 = sum(past(i, i.get("change_7d")) for i in priced)
@@ -315,7 +321,7 @@ def portfolio(items: list) -> dict:
                 "change": ch, "impact": round(impact, 2), "in_market": i.get("in_market")}
 
     def top_moves(key, reverse):
-        pool = [i for i in movers if i.get(key) is not None]
+        pool = [i for i in movers if _sane(i.get(key)) is not None]
         pool.sort(key=lambda i: (i["total"] - past(i, i.get(key))), reverse=reverse)
         out = [mover(i, key) for i in pool[:5]]
         return [m for m in out if (m["impact"] > 0) == reverse and m["impact"] != 0]

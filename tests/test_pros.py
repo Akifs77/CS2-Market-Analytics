@@ -267,3 +267,12 @@ def test_float_rank_and_props():
     assert ii.float_rank(0.0, "Factory New") == 0
     assert ii.asset_props({"asset_properties": [{"assetid": "1", "asset_properties": [
         {"name": "Wear Rating", "float_value": "2"}]}]}) == {}
+
+
+def test_outlier_change_ignored_in_portfolio():
+    from server import inventory_insights as ii
+    items = [{"market_hash_name": "A", "total": 30.0, "price": 30.0, "count": 1, "change_7d": 23627.0},
+             {"market_hash_name": "B", "total": 70.0, "price": 70.0, "count": 1, "change_7d": 10.0}]
+    pf = ii.portfolio(items)
+    assert pf["gainers_7d"][0]["market_hash_name"] == "B"
+    assert 90 < pf["value"]["d7"] < 100
