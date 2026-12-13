@@ -474,8 +474,15 @@
                 </div>
 
                 <p class="section-description">
-                    Takip listesinden bağımsız olarak bütün skinler: güncel fiyat, değişim, hacim, 30 günlük tahmin ve sinyal. Yukarıdaki arama çubuğu bu tabloyu da filtreler; bir satıra tıklayınca detaylı analiz açılır.
+                    Takip listesinden bağımsız olarak bütün skinler: güncel fiyat, değişim, hacim, 30 günlük tahmin ve sinyal. Tablonun üstündeki arama kutusuyla bütün skinler içinde arayabilirsin; bir satıra tıklayınca detaylı analiz açılır.
                 </p>
+
+                <div class="ma-search-row" role="search">
+                    <span class="ma-search-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></span>
+                    <input type="search" id="maSearch" placeholder="Tüm skinlerde ara: ak redline, kelebek fade, awp asiimov ft..." aria-label="Tüm skinlerde ara" autocomplete="off" spellcheck="false" maxlength="100">
+                    <button type="button" class="ma-search-clear" id="maSearchClear" title="Temizle" hidden>✕</button>
+                    <span class="ma-search-hint" id="maSearchHint"></span>
+                </div>
 
                 <div class="ma-filters">
                     <div class="ma-wear-chips" id="maWearChips" title="Aşınma">

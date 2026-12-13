@@ -450,13 +450,60 @@
     const tableQueryFromSearch = debounce(query => {
         table.state.q = query;
         table.state.page = 1;
+        syncPanelSearch();
         loadTable();
     }, 350);
+
+    // Tüm Skinler panelinin kendi arama kutusu (#maSearch): sadece bu tabloyu filtreler.
+    function syncPanelSearch() {
+        const box = $("maSearch");
+        if (box && document.activeElement !== box && box.value.trim() !== table.state.q) box.value = table.state.q;
+        const clear = $("maSearchClear");
+        if (clear) clear.hidden = !(box && box.value);
+    }
+
+    function setupPanelSearch() {
+        const box = $("maSearch");
+        if (!box) return;
+        const clear = $("maSearchClear");
+        const run = debounce(() => {
+            const query = box.value.trim();
+            if (query === table.state.q) return;
+            table.state.q = query;
+            table.state.page = 1;
+            loadTable();
+        }, 300);
+        box.addEventListener("input", () => {
+            if (clear) clear.hidden = !box.value;
+            const hint = $("maSearchHint");
+            if (hint && box.value.trim()) hint.textContent = T("Aranıyor...");
+            run();
+        });
+        box.addEventListener("keydown", event => {
+            if (event.key === "Enter") {
+                event.preventDefault();
+                table.state.q = box.value.trim();
+                table.state.page = 1;
+                loadTable();
+            } else if (event.key === "Escape" && box.value) {
+                event.preventDefault();
+                box.value = "";
+                box.dispatchEvent(new Event("input", { bubbles: true }));
+            }
+        });
+        clear?.addEventListener("click", () => {
+            box.value = "";
+            box.dispatchEvent(new Event("input", { bubbles: true }));
+            box.focus();
+        });
+        syncPanelSearch();
+    }
 
     function applyTableQuery(query, scroll) {
         table.state.q = query || "";
         table.state.page = 1;
         if (search.input && search.input.value.trim() !== table.state.q) search.input.value = table.state.q;
+        syncPanelSearch();
         loadTable();
         if (scroll) $("allSkinsPanel")?.scrollIntoView({ behavior: "smooth", block: "start" });
     }
@@ -483,6 +530,7 @@
         if (!panel) return;
         loadSavedFilters();
         syncControls();
+        setupPanelSearch();
 
         const bind = (id, key, isNumber) => {
             const el = $(id);
@@ -623,6 +671,8 @@
         const body = $("maTableBody");
         const rows = data.rows || [];
         $("maCount").textContent = `${num(data.total)} ${T("sonuç")}`;
+        const hint = $("maSearchHint");
+        if (hint) hint.textContent = table.state.q ? `${num(data.total)} ${T("sonuç")}` : "";
 
         document.querySelectorAll("#maTableHead th[data-sort]").forEach(th => {
             th.classList.toggle("sorted", th.dataset.sort === table.state.sort);

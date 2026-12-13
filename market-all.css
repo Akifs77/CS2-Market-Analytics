@@ -471,3 +471,63 @@ html[data-theme="light"] .ma-modal { background: rgba(20, 24, 32, 0.45); }
 #mpRange .mp-range-clear { background: transparent !important; color: var(--t-yellow) !important; border: 0 !important; box-shadow: none !important; width: auto; min-height: 0; text-transform: none; }
 /* uzun skin adları üçüncü listeyi sağ kenara taşırmasın */
 .mp-lists > .mp-list { min-width: 0; }
+
+/* Tüm Skinler: panelin kendi arama kutusu (#id ile: sonra yüklenen genel input/button stilleri ezmesin) */
+#allSkinsPanel .ma-search-row {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 14px 0 0;
+    background: var(--t-panel-2);
+    border: 1px solid var(--t-border-2, var(--t-border));
+    border-radius: 10px;
+    padding: 0 8px 0 14px;
+    transition: border-color .15s, box-shadow .15s;
+}
+#allSkinsPanel .ma-search-row:focus-within { border-color: var(--t-yellow); box-shadow: 0 0 0 3px rgba(255, 204, 0, .12); }
+#allSkinsPanel .ma-search-icon { display: inline-flex; color: var(--t-muted); flex: none; }
+#allSkinsPanel .ma-search-icon svg { width: 18px; height: 18px; }
+#allSkinsPanel .ma-search-row input#maSearch {
+    flex: 1;
+    min-width: 0;
+    width: auto;
+    height: auto;
+    margin: 0;
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+    outline: none;
+    color: var(--t-text);
+    font-size: 15px;
+    padding: 13px 0;
+    box-shadow: none;
+}
+#allSkinsPanel .ma-search-row input#maSearch::-webkit-search-cancel-button { display: none; }
+#allSkinsPanel .ma-search-row .ma-search-clear {
+    flex: none;
+    width: auto;
+    min-width: 0;
+    height: auto;
+    margin: 0;
+    background: transparent;
+    border: 0;
+    box-shadow: none;
+    color: var(--t-muted);
+    font-size: 14px;
+    font-weight: 400;
+    cursor: pointer;
+    padding: 4px 8px;
+    border-radius: 6px;
+}
+#allSkinsPanel .ma-search-row .ma-search-clear:hover { color: var(--t-yellow); background: transparent; }
+#allSkinsPanel .ma-search-row .ma-search-clear[hidden] { display: none; }
+#allSkinsPanel .ma-search-hint { font-size: 12px; color: var(--t-muted); white-space: nowrap; padding-right: 6px; }
+#allSkinsPanel .ma-search-hint:empty { display: none; }
+@media (max-width: 640px) {
+    #allSkinsPanel .ma-search-row input#maSearch { font-size: 16px; } /* iOS yakınlaştırmasın */
+    #allSkinsPanel .ma-search-hint { display: none; }
+}
+/* Çerçeve odağı zaten gösteriyor: genel :focus-visible halkası içte ikinci kutu çizmesin. */
+#allSkinsPanel .ma-search-row input#maSearch:focus,
+#allSkinsPanel .ma-search-row input#maSearch:focus-visible { outline: none !important; box-shadow: none; }
