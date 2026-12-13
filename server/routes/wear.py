@@ -1,6 +1,6 @@
 """Aynı skinin farklı aşınma seviyelerini karşılaştırma."""
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from datetime import datetime, timezone, timedelta
 import re
 import math
@@ -14,6 +14,11 @@ from ..pricing import _hours_since, get_steam_price, parse_price
 
 router = APIRouter()
 
+# Steam'e ulaşılamadığında (canlı sunucuda sık olur) her ziyarette 5 isteği
+# yeniden denemek sayfayı ~10 sn bekletiyor ve sunucuyu yoruyordu: hata
+# sonucu da bir süre önbellekte tutulur.
+WEAR_ERROR_RETRY_MINUTES = 30
+
 
 # ---------- 2) Wear karşılaştırması ----------
 
@@ -22,6 +27,22 @@ def _wear_base_name(item_row):
     name = item_row["name"] or ""
     # "AK-47 | Redline (Field-Tested)" gibi isimlerden wear'i at.
     return re.sub(r"\s*\((Factory New|Minimal Wear|Field-Tested|Well-Worn|Battle-Scarred)\)\s*$", "", name).strip()
+
+
+def _mark_error(base_name: str, wear: str) -> None:
+    """Hata durumunu yaz; varsa eski fiyat ve geçmiş bilgisi korunur."""
+    now_text = datetime.now(timezone.utc).isoformat()
+    with get_connection() as conn:
+        updated = conn.execute(
+            "UPDATE wear_meta SET fetched_at = ?, status = 'error' WHERE base_name = ? AND wear = ?",
+            (now_text, base_name, wear),
+        ).rowcount
+        if not updated:
+            conn.execute("""
+                INSERT INTO wear_meta
+                (base_name, wear, fetched_at, status, current_price, volume, has_history)
+                VALUES (?, ?, ?, 'error', NULL, NULL, 0)
+            """, (base_name, wear, now_text))
 
 
 def _refresh_wear(base_name: str, wear: str, cookie: str | None):
@@ -73,6 +94,13 @@ def _refresh_wear(base_name: str, wear: str, cookie: str | None):
     except HTTPException as error:
         price, volume = None, None
         status = "no_market" if "alınamadı" in str(error.detail) else "error"
+    except Exception:
+        price, volume = None, None
+        status = "error"
+
+    if status == "error":
+        _mark_error(base_name, wear)
+        return
 
     with get_connection() as conn:
         conn.execute("""
@@ -83,8 +111,13 @@ def _refresh_wear(base_name: str, wear: str, cookie: str | None):
 
 
 @router.get("/items/{item_id}/wear-compare")
-def wear_compare(item_id: int, days: int = 365, refresh: bool = False):
+def wear_compare(request: Request, item_id: int, days: int = 365, refresh: bool = False):
     """Aynı skinin tüm wear seviyelerinin fiyatlarını karşılaştırır."""
+
+    # Herkese açık sitede zorla yenileme sadece yöneticiye açık
+    # (yoksa ?refresh=1 ile her istekte Steam'e 5 sorgu attırılabiliyordu).
+    if deploy.PUBLIC_MODE and not deploy.is_admin(request):
+        refresh = False
 
     with get_connection() as conn:
         item = conn.execute(
@@ -98,6 +131,7 @@ def wear_compare(item_id: int, days: int = 365, refresh: bool = False):
     cookie = steam_history.load_cookie()
     requested = 0
     errors = []
+    steam_down = False
 
     for wear in WEAR_ORDER:
         with get_connection() as conn:
@@ -109,9 +143,18 @@ def wear_compare(item_id: int, days: int = 365, refresh: bool = False):
         age = _hours_since(meta["fetched_at"]) if meta else None
         needs_upgrade = bool(cookie) and meta is not None and not meta["has_history"] \
             and meta["status"] != "no_market"
-        fresh = age is not None and age < WEAR_CACHE_HOURS and meta["status"] != "error"
+        if meta is not None and meta["status"] == "error":
+            fresh = age is not None and age * 60 < WEAR_ERROR_RETRY_MINUTES
+        else:
+            fresh = age is not None and age < WEAR_CACHE_HOURS
 
         if fresh and not refresh and not needs_upgrade:
+            continue
+
+        if steam_down:
+            # Bu istekte Steam zaten hata verdi: diğer aşınmalar için tekrar deneme,
+            # onları da hata olarak işaretle (bir sonraki ziyaret de beklemesin).
+            _mark_error(base_name, wear)
             continue
 
         if requested > 0:
@@ -126,6 +169,13 @@ def wear_compare(item_id: int, days: int = 365, refresh: bool = False):
             errors.append(str(error))
             cookie = None   # Çerez geçersiz: kalanlar için güncel fiyata düş.
             _refresh_wear(base_name, wear, None)
+
+        with get_connection() as conn:
+            row = conn.execute(
+                "SELECT status FROM wear_meta WHERE base_name = ? AND wear = ?", (base_name, wear)
+            ).fetchone()
+        if row is not None and row["status"] == "error":
+            steam_down = True
 
     cutoff = (datetime.now(timezone.utc).date() - timedelta(days=max(days, 1))).isoformat()
 

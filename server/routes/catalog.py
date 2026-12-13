@@ -20,7 +20,10 @@ router = APIRouter()
 
 CATALOG_TTL_SECONDS = 24 * 60 * 60
 _lock = threading.Lock()
-_state = {"at": 0.0, "skins": None}
+_state = {"at": 0.0, "skins": None, "failed_at": 0.0}
+# İndirme başarısız olursa her istekte 60 sn'lik indirmeyi yeniden denemeyelim
+# (ziyaretçiler sunucuyu kilitleyebilirdi).
+FAIL_BACKOFF_SECONDS = 5 * 60
 
 
 def _slim(skin: dict) -> dict:
@@ -47,8 +50,18 @@ def load_catalog(force: bool = False) -> dict:
         fresh = _state["skins"] is not None and time.time() - _state["at"] < CATALOG_TTL_SECONDS
         if fresh and not force:
             return _state["skins"]
-        response = requests.get(CATALOG_URL, timeout=60, headers={"User-Agent": HEADERS["User-Agent"]})
-        response.raise_for_status()
+        if not force and time.time() - _state["failed_at"] < FAIL_BACKOFF_SECONDS:
+            if _state["skins"] is not None:
+                return _state["skins"]
+            raise RuntimeError("katalog kısa süre önce alınamadı")
+        try:
+            response = requests.get(CATALOG_URL, timeout=60, headers={"User-Agent": HEADERS["User-Agent"]})
+            response.raise_for_status()
+        except Exception:
+            _state["failed_at"] = time.time()
+            if _state["skins"] is not None:
+                return _state["skins"]          # eski katalog hâlâ işe yarar
+            raise
         skins: dict = {}
         for skin in response.json():
             key = (skin.get("name") or "").strip().lower()
@@ -63,7 +76,8 @@ def catalog_skin(name: str = Query(..., min_length=2, max_length=200)):
     try:
         skins = load_catalog()
     except Exception as error:
-        raise HTTPException(status_code=503, detail=f"Katalog alınamadı: {error}")
+        print("Katalog alınamadı:", error)
+        raise HTTPException(status_code=503, detail="Katalog şu an alınamadı, biraz sonra tekrar dene. / Catalog is unavailable right now, try again later.")
     skin = skins.get(name.strip().lower())
     if skin is None:
         raise HTTPException(status_code=404, detail="Skin katalogda yok.")

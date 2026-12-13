@@ -30,7 +30,8 @@ async def market_refresh():
     except asyncio.TimeoutError:
         return {"refreshed": False, "loading": True, **market_all.status()}
     except Exception as error:
-        raise HTTPException(status_code=502, detail=f"Piyasa verisi alınamadı: {error}")
+        print("Piyasa verisi alınamadı:", error)
+        raise HTTPException(status_code=502, detail="Piyasa verisi şu an alınamadı, biraz sonra tekrar dene. / Market data is unavailable right now, try again later.")
     await run_in_threadpool(market_all._load_index, True)
     return {**result, **market_all.status()}
 
