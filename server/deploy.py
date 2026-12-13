@@ -122,8 +122,13 @@ def warm_caches() -> None:
         from .routes import fx
         fx.get_usdtry()          # TL kuru ilk ziyaretçiyi bekletmesin
 
+    def _seo():
+        from . import seo
+        seo.render_hub("tr")     # Google/AI tarayıcısı ilk gelişte beklemesin
+        seo.render_hub("en")
+
     # Her adım ayrı: biri hata verirse (ör. dış servis) diğerleri yine ısınır.
-    for step in (_market_index, _overview, _fx, _assistant, _catalog):
+    for step in (_market_index, _overview, _fx, _assistant, _catalog, _seo):
         try:
             step()
         except Exception as error:  # pragma: no cover - sadece günlük

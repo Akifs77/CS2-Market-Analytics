@@ -766,6 +766,7 @@ window.I18N_PAIRS = [
     /* ---------- Market: üst başlıklar (İngilizce kaynak metinler) ---------- */
     ["SkinPulse · CS2 Skin Market Analytics", "SkinPulse · CS2 Skin Market Analytics"],
     ["SkinPulse | Piyasa Analitiği", "SkinPulse | Market Analytics"],
+    ["CS2 Skin Fiyatları ve Piyasa Analizi | SkinPulse", "CS2 Skin Prices & Market Analytics | SkinPulse"],
     ["SkinPulse | Skin Detayı", "SkinPulse | Skin Detail"],
     /* ---------- Sunucudan gelen analiz metinleri (analysis.py) ---------- */
     ["Dengeli", "Balanced"],
@@ -1333,7 +1334,22 @@ window.I18N_PAIRS = [
     ["Kesinti", "Fee"],
     ["Eline geçer", "You receive"],
     ["Steam: %5 Steam + %10 CS2 payı. Skinport oranı hesabına göre değişebilir, kendin düzenleyebilirsin. Steam bakiyesi nakde çevrilemez.", "Steam: 5% Steam + 10% CS2 fee. The Skinport rate can differ by account, you can edit it. Steam wallet funds can't be cashed out."],
-    ["Steam'de eline tam {x} geçsin istersen ilanı {y} olarak aç.", "To receive exactly {x} on Steam, list it at {y}."]
+    ["Steam'de eline tam {x} geçsin istersen ilanı {y} olarak aç.", "To receive exactly {x} on Steam, list it at {y}."],
+    ["Sık sorulan sorular", "Frequently asked questions"],
+    ["Skin fiyatları", "Skin prices"],
+    ["Tüm skin fiyatları", "All skin prices"],
+    ["Her skinin ayrı fiyat sayfası var:", "Every skin has its own price page:"],
+    ["tüm CS2 skin fiyatları", "all CS2 skin prices"],
+    ["SkinPulse nedir?", "What is SkinPulse?"],
+    ["Fiyatlar nereden geliyor?", "Where do the prices come from?"],
+    ["Fiyat tahmini nasıl yapılıyor?", "How is the price forecast made?"],
+    ["Ücretli mi, üye olmak gerekiyor mu?", "Is it paid, do I need an account?"],
+    ["Fiyatları TL olarak görebilir miyim?", "Can I see prices in Turkish lira?"],
+    ["SkinPulse, Counter-Strike 2 skin fiyatlarını analiz eden ücretsiz bir sitedir. 16.000'den fazla skinin güncel fiyatını, 7 ve 30 günlük değişimini, satış hacmini ve 30 günlük fiyat tahminini gösterir.", "SkinPulse is a free site that analyzes Counter-Strike 2 skin prices. It shows the current price, 7 and 30 day change, sales volume and a 30 day price forecast for more than 16,000 skins."],
+    ["Tüm skinlerin fiyatı Skinport'un herkese açık satış verisinden yaklaşık 30 dakikada bir alınır. Takip edilen skinler için Steam Topluluk Pazarı'nın günlük satış geçmişi de kullanılır.", "Prices for every skin come from Skinport's public sales data, refreshed about every 30 minutes. For tracked skins the daily sales history of the Steam Community Market is used too."],
+    ["Son 24 saat, 7, 30 ve 90 günlük satış ortalamalarından hacme göre ağırlıklı bir trend çıkarılır. Major, yeni kasa, güncelleme ve Steam indirimi gibi etkinliklerin geçmişteki etkisi de eklenir. Modeller geçmiş veride test edilir. Tahminler kesin değildir ve yatırım tavsiyesi değildir.", "A volume-weighted trend is fitted to the 24 hour, 7, 30 and 90 day sale averages. The past effect of events such as Majors, new cases, game updates and Steam sales is added. The models are backtested on past data. Forecasts are not certain and are not investment advice."],
+    ["Hayır. Site ücretsizdir ve üyelik istemez. Favorilerin, alarmların ve envanterin yalnızca kendi tarayıcında saklanır.", "No. The site is free and needs no account. Your favorites, alerts and inventory are stored only in your own browser."],
+    ["Evet. Piyasa ekranında para birimini USD ve TL arasında değiştirebilirsin. Skin sayfalarında TL karşılığı da yazar.", "Yes. In the market terminal you can switch the currency between USD and TRY. Turkish skin pages also show the TRY amount."]
 ];
 
 /* Çevrilmeyen, olduğu gibi kalan adlar (yalnızca eksik çeviri taraması için). */

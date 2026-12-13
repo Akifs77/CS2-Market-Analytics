@@ -175,7 +175,10 @@ def render_page(page: str, name: str, query: dict | None = None) -> str:
                 page = _replace_meta(page, "name", "twitter:image", image)
                 page = re.sub(r'\s*<meta property="og:image:(width|height)"[^>]*>', "", page)
 
-    return page.replace("</head>", analytics_snippet() + "\n</head>", 1)
+    from .seo import verification_meta   # Search Console / Bing doğrulama etiketleri
+
+    head_extra = "\n".join(x for x in (verification_meta(), analytics_snippet()) if x)
+    return page.replace("</head>", head_extra + "\n</head>", 1)
 
 
 # --------------------------------------------------
@@ -184,9 +187,13 @@ def render_page(page: str, name: str, query: dict | None = None) -> str:
 
 
 def sitemap_xml() -> str:
+    from . import seo
+
     base = site_url()
-    today = datetime.now(timezone.utc).date().isoformat()
+    today = seo.lastmod()   # gerçek veri güncelleme günü (her gün "bugün" demek yerine)
     urls = [(f"{base}/", "daily", "1.0"), (f"{base}/market.html", "hourly", "0.9")]
+    # Her skin için JavaScript'siz sayfa (TR + EN) — server/seo.py
+    urls += seo.sitemap_entries()
     try:
         from .db import get_connection
 
@@ -205,12 +212,24 @@ def sitemap_xml() -> str:
             f"{body}\n</urlset>\n")
 
 
+# Yapay zeka arama/alıntı tarayıcıları: açıkça izinli (ChatGPT, Claude,
+# Perplexity, Gemini, Apple, Bing Copilot cevaplarında site kaynak gösterilsin).
+AI_BOTS = ["GPTBot", "OAI-SearchBot", "ChatGPT-User", "ClaudeBot", "Claude-SearchBot",
+           "Claude-User", "anthropic-ai", "PerplexityBot", "Perplexity-User", "Google-Extended",
+           "Applebot", "Applebot-Extended", "Bingbot", "DuckAssistBot", "Meta-ExternalAgent",
+           "MistralAI-User", "CCBot"]
+
+_ROBOT_RULES = ("Allow: /\n"
+                "Disallow: /assistant/\n"
+                "Disallow: /public/\n"
+                "Disallow: /pros/inventory\n"
+                "Disallow: /*?q=\n")
+
+
 def robots_txt() -> str:
-    return ("User-agent: *\n"
-            "Allow: /\n"
-            "Disallow: /assistant/\n"
-            "Disallow: /public/\n"
-            "Disallow: /pros/inventory\n"
+    ai = "".join(f"User-agent: {bot}\n" for bot in AI_BOTS)
+    return ("User-agent: *\n" + _ROBOT_RULES + "\n"
+            "# Yapay zeka tarayıcıları (AI search) - izinli\n" + ai + _ROBOT_RULES +
             f"\nSitemap: {site_url()}/sitemap.xml\n")
 
 

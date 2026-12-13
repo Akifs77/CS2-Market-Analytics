@@ -174,3 +174,11 @@ html[data-theme="light"] {
     .i-features { grid-template-columns: 1fr !important; }
     .i-hero-visual { margin-top: 28px; }
 }
+
+/* Sık sorulan sorular (index.html #sss) */
+.i-faq { margin: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 32px; }
+.i-faq-item { border-top: 1px solid var(--i-border-2); padding: 16px 0 18px; }
+.i-faq dt { font: 600 18px var(--i-display); color: var(--i-text); margin-bottom: 6px; }
+.i-faq dd { margin: 0; color: var(--i-muted); line-height: 1.6; }
+.i-section-head p a { color: var(--i-text); }
+@media (max-width: 760px) { .i-faq { grid-template-columns: 1fr; } }

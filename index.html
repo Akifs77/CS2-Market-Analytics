@@ -21,6 +21,11 @@
     <meta name="twitter:card" content="summary_large_image">
     <meta name="twitter:image" content="https://cs2-market-analytics.onrender.com/images/og-image.png">
     <meta name="description" content="CS2 skin fiyatlarını Steam verisiyle analiz eden, geriye dönük test edilmiş tahminler sunan piyasa terminali.">
+    <link rel="alternate" type="text/plain" href="/llms.txt" title="llms.txt">
+    <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebSite", "name": "SkinPulse", "alternateName": "SkinPulse CS2 Skin Market Analytics", "url": "https://cs2-market-analytics.onrender.com/", "inLanguage": ["tr", "en"], "potentialAction": {"@type": "SearchAction", "target": {"@type": "EntryPoint", "urlTemplate": "https://cs2-market-analytics.onrender.com/skins?q={search_term_string}"}, "query-input": "required name=search_term_string"}}</script>
+    <script type="application/ld+json">{"@context": "https://schema.org", "@type": "Organization", "name": "SkinPulse", "url": "https://cs2-market-analytics.onrender.com/", "logo": "https://cs2-market-analytics.onrender.com/images/skinpulse-180.png", "sameAs": ["https://github.com/Akifs77/CS2-Market-Analytics"]}</script>
+    <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "SkinPulse", "url": "https://cs2-market-analytics.onrender.com/market.html", "applicationCategory": "FinanceApplication", "operatingSystem": "Web", "isAccessibleForFree": true, "description": "CS2 skin fiyat analizi: 16.000+ skinin fiyatı, fiyat geçmişi, 30 günlük tahmin, kasa değeri ve yapay zeka asistanı.", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}}</script>
+    <script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "inLanguage": "tr", "mainEntity": [{"@type": "Question", "name": "SkinPulse nedir?", "acceptedAnswer": {"@type": "Answer", "text": "SkinPulse, Counter-Strike 2 skin fiyatlarını analiz eden ücretsiz bir sitedir. 16.000'den fazla skinin güncel fiyatını, 7 ve 30 günlük değişimini, satış hacmini ve 30 günlük fiyat tahminini gösterir."}}, {"@type": "Question", "name": "Fiyatlar nereden geliyor?", "acceptedAnswer": {"@type": "Answer", "text": "Tüm skinlerin fiyatı Skinport'un herkese açık satış verisinden yaklaşık 30 dakikada bir alınır. Takip edilen skinler için Steam Topluluk Pazarı'nın günlük satış geçmişi de kullanılır."}}, {"@type": "Question", "name": "Fiyat tahmini nasıl yapılıyor?", "acceptedAnswer": {"@type": "Answer", "text": "Son 24 saat, 7, 30 ve 90 günlük satış ortalamalarından hacme göre ağırlıklı bir trend çıkarılır. Major, yeni kasa, güncelleme ve Steam indirimi gibi etkinliklerin geçmişteki etkisi de eklenir. Modeller geçmiş veride test edilir. Tahminler kesin değildir ve yatırım tavsiyesi değildir."}}, {"@type": "Question", "name": "Ücretli mi, üye olmak gerekiyor mu?", "acceptedAnswer": {"@type": "Answer", "text": "Hayır. Site ücretsizdir ve üyelik istemez. Favorilerin, alarmların ve envanterin yalnızca kendi tarayıcında saklanır."}}, {"@type": "Question", "name": "Fiyatları TL olarak görebilir miyim?", "acceptedAnswer": {"@type": "Answer", "text": "Evet. Piyasa ekranında para birimini USD ve TL arasında değiştirebilirsin. Skin sayfalarında TL karşılığı da yazar."}}]}</script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=Saira+Semi+Condensed:wght@500;600;700&display=swap">
@@ -55,6 +60,7 @@
         <nav class="i-links" aria-label="Sayfa bölümleri">
             <a href="#ozellikler">Özellikler</a>
             <a href="#nasil">Nasıl çalışır</a>
+            <a href="/skins" data-sp-skins="/skins">Skin fiyatları</a>
             <a href="#canli">Canlı piyasa</a>
         </nav>
 
@@ -257,6 +263,36 @@
             </div>
         </section>
 
+        <!-- SIK SORULANLAR (arama motorları ve yapay zekalar da bu metni okur) -->
+        <section class="i-section" id="sss">
+            <div class="i-section-head">
+                <h2>Sık sorulan sorular</h2>
+                <p>Her skinin ayrı fiyat sayfası var: <a href="/skins" data-sp-skins="/skins">tüm CS2 skin fiyatları</a></p>
+            </div>
+            <dl class="i-faq">
+                <div class="i-faq-item">
+                    <dt>SkinPulse nedir?</dt>
+                    <dd>SkinPulse, Counter-Strike 2 skin fiyatlarını analiz eden ücretsiz bir sitedir. 16.000'den fazla skinin güncel fiyatını, 7 ve 30 günlük değişimini, satış hacmini ve 30 günlük fiyat tahminini gösterir.</dd>
+                </div>
+                <div class="i-faq-item">
+                    <dt>Fiyatlar nereden geliyor?</dt>
+                    <dd>Tüm skinlerin fiyatı Skinport'un herkese açık satış verisinden yaklaşık 30 dakikada bir alınır. Takip edilen skinler için Steam Topluluk Pazarı'nın günlük satış geçmişi de kullanılır.</dd>
+                </div>
+                <div class="i-faq-item">
+                    <dt>Fiyat tahmini nasıl yapılıyor?</dt>
+                    <dd>Son 24 saat, 7, 30 ve 90 günlük satış ortalamalarından hacme göre ağırlıklı bir trend çıkarılır. Major, yeni kasa, güncelleme ve Steam indirimi gibi etkinliklerin geçmişteki etkisi de eklenir. Modeller geçmiş veride test edilir. Tahminler kesin değildir ve yatırım tavsiyesi değildir.</dd>
+                </div>
+                <div class="i-faq-item">
+                    <dt>Ücretli mi, üye olmak gerekiyor mu?</dt>
+                    <dd>Hayır. Site ücretsizdir ve üyelik istemez. Favorilerin, alarmların ve envanterin yalnızca kendi tarayıcında saklanır.</dd>
+                </div>
+                <div class="i-faq-item">
+                    <dt>Fiyatları TL olarak görebilir miyim?</dt>
+                    <dd>Evet. Piyasa ekranında para birimini USD ve TL arasında değiştirebilirsin. Skin sayfalarında TL karşılığı da yazar.</dd>
+                </div>
+            </dl>
+        </section>
+
         <!-- SON ÇAĞRI -->
         <section class="i-final">
             <h2>Terminal hazır.</h2>
@@ -272,12 +308,14 @@
     <footer class="i-footer">
         <span>SkinPulse · CS2 Skin Market Analytics</span>
         <span>Veriler Skinport ve Steam Topluluk Pazarı'ndan alınır. Yatırım tavsiyesi değildir. Valve ile bağlantısı yoktur.</span>
+        <a href="/skins" data-sp-skins="/skins">Tüm skin fiyatları</a>
         <a href="https://github.com/Akifs77/CS2-Market-Analytics" target="_blank" rel="noopener">GitHub</a>
     </footer>
 
     <script src="config.js"></script>
     <script src="public-store.js"></script>
     <script src="intro.js"></script>
+    <script src="seo-links.js"></script>
 </body>
 
 </html>

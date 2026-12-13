@@ -53,7 +53,9 @@
         const importBtn = el("button", { type: "button", class: "yy-btn" }, T("Yedeği yükle"));
         const file = el("input", { type: "file", accept: "application/json,.json", hidden: "" });
         const link = el("a", { href: REPO, target: "_blank", rel: "noopener", class: "yy-link" }, "GitHub");
-        right.append(exportBtn, importBtn, file, link);
+        // Sunucuda hazırlanan, Google'da görünen skin fiyat sayfaları (server/seo.py)
+        const skinsLink = el("a", { href: "/skins", "data-sp-skins": "/skins", class: "yy-link" }, T("Tüm skin fiyatları"));
+        right.append(exportBtn, importBtn, file, skinsLink, link);
 
         const note = el("p", { class: "yy-note", id: "yyNote" });
         if (store && store.browserMode) {
