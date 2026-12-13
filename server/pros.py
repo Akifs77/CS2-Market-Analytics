@@ -18,6 +18,7 @@ import requests
 
 from . import market_all as ma
 from . import cases
+from . import inventory_insights as insights
 from .db import get_connection
 from .pro_data import PROS, TEAMS, CHECKED_AT, RANKING_DATE, SOURCES
 
@@ -95,6 +96,7 @@ def init_pro_tables():
                 fetched_at TEXT NOT NULL
             )
         """)
+    insights.init_tables()
 
 
 def _now_text():
@@ -384,8 +386,9 @@ GROUP_OF_TYPE = {
 
 
 def _fetch_inventory(sid: str):
-    """Steam'den envanteri çeker (en fazla 2 sayfa x 2000). (assets, descs) döner."""
-    assets, descs = [], {}
+    """Steam'den envanteri çeker (en fazla 2 sayfa x 2000). (assets, descs, props) döner.
+    props: Steam verirse assetid -> float/desen (asset_properties)."""
+    assets, descs, props = [], {}, {}
     params = {"l": "english", "count": 2000}
     for _ in range(2):
         response = _steam_get(STEAM_INVENTORY_URL.format(sid=sid), params=params)
@@ -406,15 +409,18 @@ def _fetch_inventory(sid: str):
         assets.extend(data.get("assets") or [])
         for d in data.get("descriptions") or []:
             descs[(d.get("classid"), d.get("instanceid"))] = d
+        props.update(insights.asset_props(data))
         if data.get("more_items") and data.get("last_assetid"):
             params = {**params, "start_assetid": data["last_assetid"]}
         else:
             break
-    return assets, descs
+    return assets, descs, props
 
 
-def _value_inventory(assets, descs):
+def _value_inventory(assets, descs, props=None):
+    props = props or {}
     grouped = {}
+    extra = {}   # ad -> (açıklama bilgisi, floatlar, desenler)
     for a in assets:
         d = descs.get((a.get("classid"), a.get("instanceid")))
         if not d:
@@ -436,7 +442,21 @@ def _value_inventory(assets, descs):
                 "marketable": bool(d.get("marketable")),
                 "tradable": bool(d.get("tradable")),
             }
+            extra[name] = (insights.describe(d), [], [])
         g["count"] += amount
+        info, floats, patterns = extra[name]
+        p = props.get(str(a.get("assetid") or ""))
+        if p:
+            floats.append(p.get("float"))
+            patterns.append(p.get("pattern"))
+        # Aynı ada sahip ama farklı çıkartmalı/kilitli kopyalar: bilgileri birleştir
+        if info is not None and g["count"] > amount:
+            more = insights.describe(d)
+            for sticker in more["stickers"]:
+                if sticker not in info["stickers"]:
+                    info["stickers"].append(sticker)
+            if more["trade_lock"] and (not info["trade_lock"] or more["trade_lock"] > info["trade_lock"]):
+                info["trade_lock"] = more["trade_lock"]
 
     items = []
     for g in grouped.values():
@@ -454,6 +474,8 @@ def _value_inventory(assets, descs):
             "in_market": row is not None and g["group"] != "case" and not approx,
             "is_case": row is not None and g["group"] == "case",
         })
+        info, floats, patterns = extra[g["market_hash_name"]]
+        insights.enrich_item(g, row, info, floats, patterns)
         items.append(g)
     items.sort(key=lambda i: (-(i["total"] or 0), i["market_hash_name"]))
 
@@ -478,6 +500,8 @@ def _value_inventory(assets, descs):
         "priced_count": sum(i["count"] for i in priced),
         "unpriced_count": sum(i["count"] for i in items if not i["total"]),
         "breakdown": breakdown,
+        "portfolio": insights.portfolio(items),
+        "has_floats": bool(props),
     }
 
 
@@ -513,7 +537,7 @@ def analyze_inventory(profile: str, refresh: bool = False) -> dict:
 
     try:
         profile_info = _profile_info(sid)
-        assets, descs = _fetch_inventory(sid)
+        assets, descs, props = _fetch_inventory(sid)
     except InventoryError as error:
         if error.code == "rate_limited" and cached and cached["status"] == "ok":
             result = _finish(sid, cached)
@@ -525,7 +549,7 @@ def analyze_inventory(profile: str, refresh: bool = False) -> dict:
         raise
 
     payload = {"profile": profile_info, "assets": assets,
-               "descriptions": list(descs.values())}
+               "descriptions": list(descs.values()), "props": props}
     _cache_put(sid, "ok", payload)
     return _finish(sid, {"status": "ok", "fetched_at": _now_text(), "payload": json.dumps(payload)})
 
@@ -538,7 +562,8 @@ def _finish(sid: str, cached: dict) -> dict:
                              403 if cached["status"] == "private" else 404)
     _ensure_prices()
     descs = {(d.get("classid"), d.get("instanceid")): d for d in payload.get("descriptions") or []}
-    valued = _value_inventory(payload.get("assets") or [], descs)
+    valued = _value_inventory(payload.get("assets") or [], descs, payload.get("props") or {})
+    insights.record_value(sid, valued["total_value"], valued["item_count"])
     return {
         "steam_id": sid,
         "profile": payload.get("profile") or {},
@@ -547,4 +572,5 @@ def _finish(sid: str, cached: dict) -> dict:
         "fetched_at": cached["fetched_at"],
         "stale": False,
         **valued,
+        "value_history": insights.value_history(sid),
     }

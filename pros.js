@@ -329,7 +329,7 @@
             if (window.spTrack) window.spTrack("steam-envanter");
             invData = await getJSON(`/pros/inventory?profile=${encodeURIComponent(profile)}${refresh ? "&refresh=1" : ""}`);
             try { localStorage.setItem(LAST_KEY, profile); } catch (e) { /* özel mod */ }
-            renderInventory();
+            renderInventory({ fresh: !refresh });
         } catch (error) {
             invData = null;
             const icon = error.code === "private" ? "🔒" : error.code === "rate_limited" ? "⏳" : "⚠️";
@@ -340,10 +340,12 @@
         }
     }
 
-    function renderInventory() {
+    function renderInventory(opts) {
         const d = invData;
         const box = $("prInvResult");
         if (!d) return;
+        // Derin analiz (pros-inv.js): sekmeli özet, eşya tablosu, dağılım, öneriler
+        if (window.ProsInventory && d.portfolio) { window.ProsInventory.render(d, box, opts); return; }
         const prof = d.profile || {};
         const top = d.items.find(i => i.total);
         const items = invShowAll ? d.items : d.items.slice(0, 24);

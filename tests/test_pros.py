@@ -178,3 +178,92 @@ def test_doppler_phase_prices(client, prices):
     assert skin["price"] and skin["price"] < 2000 and not skin["price_approx"]
     with pros.get_connection() as conn:
         conn.execute("DELETE FROM skin_versions")
+
+
+DEEP_INVENTORY = {
+    "success": 1,
+    "assets": [
+        {"assetid": "11", "classid": "1", "instanceid": "0", "amount": "1"},
+        {"assetid": "12", "classid": "4", "instanceid": "0", "amount": "1"},
+        {"assetid": "13", "classid": "5", "instanceid": "0", "amount": "1"},
+    ],
+    "descriptions": [
+        {"classid": "1", "instanceid": "0", "market_hash_name": "AK-47 | Redline (Field-Tested)",
+         "name": "AK-47 | Redline", "marketable": 1, "tradable": 1, "icon_url": "abc",
+         "descriptions": [{"type": "html", "value": "<br><div id=\"sticker_info\"><img src=\"x\"><br>Sticker: Crown (Foil), Titan | Katowice 2014</div>"}],
+         "fraudwarnings": ["Name Tag: ''Kırmızı''"],
+         "tags": [{"category": "Type", "localized_tag_name": "Rifle"},
+                  {"category": "Weapon", "localized_tag_name": "AK-47"},
+                  {"category": "Exterior", "localized_tag_name": "Field-Tested"},
+                  {"category": "ItemSet", "localized_tag_name": "The Phoenix Collection"},
+                  {"category": "Rarity", "localized_tag_name": "Classified", "color": "d32ce6"}]},
+        {"classid": "4", "instanceid": "0", "market_hash_name": "StatTrak™ M4A4 | Howl (Minimal Wear)",
+         "name": "StatTrak™ M4A4 | Howl", "marketable": 1, "tradable": 0, "icon_url": "ghi",
+         "owner_descriptions": [{"type": "html", "value": "Tradable/Marketable After Dec 20, 2026 (7:00:00) GMT"}],
+         "tags": [{"category": "Type", "localized_tag_name": "Rifle"},
+                  {"category": "Weapon", "localized_tag_name": "M4A4"},
+                  {"category": "Quality", "localized_tag_name": "StatTrak™"},
+                  {"category": "Exterior", "localized_tag_name": "Minimal Wear"},
+                  {"category": "Rarity", "localized_tag_name": "Contraband", "color": "e4ae39"}]},
+        {"classid": "5", "instanceid": "0", "market_hash_name": "Sticker | Cheap",
+         "name": "Sticker | Cheap", "marketable": 1, "tradable": 1,
+         "tags": [{"category": "Type", "localized_tag_name": "Sticker"}]},
+    ],
+    "asset_properties": [
+        {"appid": 730, "contextid": "2", "assetid": "11", "asset_properties": [
+            {"propertyid": 1, "int_value": "661", "name": "Pattern Template"},
+            {"propertyid": 2, "float_value": "0.1512", "name": "Wear Rating"}]},
+    ],
+}
+
+
+def _row(name, price, ch7, ch30, signal, liq="high", vol=8.0, f30=0.0):
+    return {"market_hash_name": name, "price": price, "change_24h": 0.5, "change_7d": ch7, "change_30d": ch30,
+            "signal": {"key": signal}, "liquidity": liq, "volatility": vol, "volume_30d": 300,
+            "avg_90d": price * 0.9, "forecast": {"d7": {"change": f30 / 4}, "d30": {"change": f30, "price": price},
+                                                "confidence": "medium"}}
+
+
+def test_deep_inventory_analysis(client, prices, monkeypatch):
+    monkeypatch.setitem(m._state, "by_name", {
+        "AK-47 | Redline (Field-Tested)": _row("AK-47 | Redline (Field-Tested)", 40.0, 10.0, 25.0, "expensive", f30=-4),
+        "StatTrak™ M4A4 | Howl (Minimal Wear)": _row("StatTrak™ M4A4 | Howl (Minimal Wear)", 5000.0, -2.0, -25.0,
+                                                    "cheap", liq="low", vol=30.0, f30=5),
+        "Sticker | Cheap": _row("Sticker | Cheap", 0.1, 1.0, 1.0, "neutral"),
+    })
+    sid = "76561198000000009"
+    monkeypatch.setattr(pros, "_steam_get",
+                        lambda url, params=None, timeout=20: FakeResponse(text="<p></p>") if "xml" in url
+                        else FakeResponse(data=DEEP_INVENTORY))
+    d = client.get("/pros/inventory", params={"profile": sid}).json()
+    by = {i["market_hash_name"]: i for i in d["items"]}
+    ak = by["AK-47 | Redline (Field-Tested)"]
+    assert ak["float"] == 0.1512 and ak["patterns"] == [661]
+    assert 0 <= ak["float_rank"] < 5          # FT aralığının en iyi ucu
+    assert ak["stickers"] == ["Crown (Foil)", "Titan | Katowice 2014"]
+    assert ak["name_tag"] == "Kırmızı" and ak["collection"] == "The Phoenix Collection"
+    assert ak["advice"]["action"] == "sell"
+    howl = by["StatTrak™ M4A4 | Howl (Minimal Wear)"]
+    assert howl["variant"] == "stattrak" and howl["rarity"] == "Contraband"
+    assert howl["trade_lock"] == "2026-12-20"
+    assert howl["advice"]["action"] == "hold"
+    pf = d["portfolio"]
+    assert pf["value"]["now"] == d["total_value"]
+    assert pf["value"]["net_steam"] < pf["value"]["now"]
+    assert pf["concentration"]["top1"] > 95 and pf["risk"]["level"] in ("medium", "high")
+    assert pf["extras"]["locked_count"] == 1 and pf["extras"]["stickers"] == 2
+    assert pf["extras"]["stattrak_count"] == 1
+    assert pf["sell_ideas"][0]["market_hash_name"].startswith("AK-47")
+    assert pf["gainers_7d"][0]["market_hash_name"].startswith("AK-47")
+    assert pf["losers_7d"][0]["market_hash_name"].startswith("StatTrak")
+    assert any(w["key"] == "M4A4" for w in pf["by_weapon"])
+    assert d["has_floats"] is True
+    assert len(d["value_history"]) == 1 and d["value_history"][0]["value"] == d["total_value"]
+
+
+def test_float_rank_and_props():
+    from server import inventory_insights as ii
+    assert ii.float_rank(0.07, "Minimal Wear") == 0
+    assert ii.float_rank(0.0, "Factory New") == 0
+    assert ii.asset_props({"asset_properties": [{"assetid": "1", "asset_properties": [
+        {"name": "Wear Rating", "float_value": "2"}]}]}) == {}

@@ -1,0 +1,223 @@
+/* =========================================================
+   SKINPULSE - DERİN STEAM ENVANTER ANALİZİ (pros-inv.js)
+   pros.css ve market-all.css'teki ma-* / pr-* sınıflarının üstüne.
+   Kaldırmak için <link>'i ve pros-inv.js'i silin (eski görünüm döner).
+========================================================= */
+
+/* --- KPI kartları --- */
+.pi-kpis {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 10px;
+    margin: 14px 0 12px;
+}
+.pi-kpi {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    padding: 12px 14px;
+    border: 1px solid var(--t-border);
+    border-radius: 10px;
+    background: var(--t-panel-2, var(--t-panel));
+    min-width: 0;
+}
+.pi-kpi > span { font-size: 11px; color: var(--t-muted); letter-spacing: .04em; font-weight: 600; }
+.pi-kpi > b { font-size: 21px; font-weight: 700; color: var(--t-text); font-variant-numeric: tabular-nums; }
+.pi-kpi > small { font-size: 12px; color: var(--t-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pi-kpi-main { border-color: var(--t-yellow); background: linear-gradient(160deg, var(--t-yellow-soft, rgba(245,197,24,.1)), transparent 70%); }
+.pi-kpi-main > b { color: var(--t-yellow); font-size: 24px; }
+.pi-risk-low { color: var(--t-green) !important; }
+.pi-risk-medium { color: var(--t-yellow) !important; }
+.pi-risk-high { color: var(--t-red) !important; }
+
+/* --- Sekmeler --- */
+.pi-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--t-border); margin: 4px 0 14px; overflow-x: auto; }
+.terminal-main .pi-tab {
+    background: transparent !important;
+    color: var(--t-muted) !important;
+    border: 0 !important;
+    border-bottom: 2px solid transparent !important;
+    border-radius: 0 !important;
+    padding: 8px 14px !important;
+    min-height: 0 !important;
+    white-space: nowrap;
+}
+.terminal-main .pi-tab:hover { color: var(--t-text) !important; }
+.terminal-main .pi-tab.active { color: var(--t-yellow) !important; border-bottom-color: var(--t-yellow) !important; }
+.pi-tab small { color: var(--t-muted); font-weight: 400; margin-left: 2px; }
+
+/* --- Kartlar --- */
+.pi-card {
+    padding: 14px;
+    border: 1px solid var(--t-border);
+    border-radius: 10px;
+    background: var(--t-panel-2, var(--t-panel));
+    margin-bottom: 12px;
+    min-width: 0;
+}
+.pi-card h4 { margin: 0 0 10px; font-size: 14px; display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.pi-card h4 small { font-weight: 400; color: var(--t-muted); font-size: 12px; }
+.pi-h-gap { margin-top: 16px !important; }
+.pi-grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; }
+.pi-grid2 > .pi-card { margin-bottom: 0; }
+.pi-grid2 { margin-bottom: 12px; align-items: start; }
+.pi-empty-sm { font-size: 13px; margin: 4px 0; }
+
+/* --- Zaman çizelgesi (geçmiş/tahmin değerleri) --- */
+.pi-tl { display: grid; grid-template-columns: repeat(auto-fit, minmax(84px, 1fr)); gap: 8px; align-items: end; }
+.pi-tl-col { display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; min-width: 0; }
+.pi-tl-val { font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.pi-tl-bar { width: 100%; max-width: 54px; height: 110px; display: flex; align-items: flex-end; }
+.pi-tl-bar i { display: block; width: 100%; border-radius: 6px 6px 2px 2px; background: color-mix(in srgb, var(--t-yellow) 35%, var(--t-border)); }
+.pi-tl-col.now .pi-tl-bar i { background: var(--t-yellow); }
+.pi-tl-col.fc .pi-tl-bar i { background: repeating-linear-gradient(45deg, color-mix(in srgb, var(--t-yellow) 45%, transparent) 0 5px, transparent 5px 9px); border: 1px dashed var(--t-yellow); }
+.pi-tl-col > span { font-size: 11px; color: var(--t-muted); line-height: 1.2; }
+.pi-tl-col.now > span { color: var(--t-yellow); font-weight: 700; }
+.pi-tl-col em { font-style: normal; font-size: 11px; line-height: 1.2; }
+
+.pi-hist { margin-top: 14px; border-top: 1px dashed var(--t-border); padding-top: 12px; }
+.pi-hist h4 { font-size: 13px; }
+.pi-hist-svg { width: 100%; height: 90px; display: block; }
+.pi-hist-line { fill: none; stroke: var(--t-yellow); stroke-width: 2; vector-effect: non-scaling-stroke; }
+.pi-hist-fill { fill: var(--t-yellow-soft, rgba(245,197,24,.1)); stroke: none; }
+
+/* --- Kazanan / kaybeden & öneri listeleri --- */
+.pi-movers, .pi-ideas { display: flex; flex-direction: column; gap: 6px; }
+.terminal-main .pi-mover,
+.terminal-main .pi-idea {
+    display: grid !important;
+    grid-template-columns: 44px 1fr auto;
+    align-items: center;
+    gap: 10px;
+    padding: 6px 8px !important;
+    min-height: 0 !important;
+    text-align: left;
+    background: transparent !important;
+    color: var(--t-text) !important;
+    border: 1px solid var(--t-border) !important;
+    border-radius: 8px !important;
+    font-weight: 400 !important;
+    width: 100%;
+}
+.terminal-main .pi-mover:hover, .terminal-main .pi-idea:hover { border-color: var(--t-yellow) !important; }
+.pi-mover-name, .pi-idea-text b { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.pi-idea-text { display: flex; flex-direction: column; min-width: 0; }
+.pi-idea-text small { font-size: 12px; color: var(--t-muted); line-height: 1.3; }
+.pi-mover-num, .pi-idea-num { display: flex; flex-direction: column; align-items: flex-end; font-variant-numeric: tabular-nums; }
+.pi-mover-num b, .pi-idea-num b { font-size: 13px; }
+.pi-mover-num small, .pi-idea-num small { font-size: 11px; }
+.pi-card-sell { border-left: 3px solid var(--t-red); }
+.pi-card-hold { border-left: 3px solid var(--t-green); }
+
+.pi-img {
+    width: 56px; height: 40px;
+    display: grid; place-items: center;
+    border-radius: 6px;
+    border-bottom: 2px solid var(--rarity, #555);
+    background: radial-gradient(circle at 50% 60%, color-mix(in srgb, var(--rarity, #555) 28%, transparent), transparent 72%);
+    flex: none;
+}
+.pi-img img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.pi-img-sm { width: 44px; height: 32px; }
+
+.pi-toggle { margin-left: auto; display: inline-flex; border: 1px solid var(--t-border-2); border-radius: 6px; overflow: hidden; }
+.terminal-main .pi-toggle button {
+    background: transparent !important; color: var(--t-muted) !important; border: 0 !important;
+    border-radius: 0 !important; min-height: 0 !important; padding: 3px 9px !important; font-size: 12px !important;
+}
+.terminal-main .pi-toggle button.active { background: var(--t-yellow-soft, rgba(245,197,24,.12)) !important; color: var(--t-yellow) !important; }
+
+/* --- Sinyal şeridi --- */
+.pi-split { display: flex; height: 14px; border-radius: 7px; overflow: hidden; background: var(--t-border); }
+.pi-split i { display: block; height: 100%; }
+.pi-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 10px; font-size: 12px; color: var(--t-muted); }
+.pi-legend span { display: inline-flex; align-items: center; gap: 5px; }
+.pi-legend i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+.pi-legend b { color: var(--t-text); font-weight: 600; }
+.pi-c-cheap { background: var(--t-green); }
+.pi-c-neutral { background: color-mix(in srgb, var(--t-muted) 70%, transparent); }
+.pi-c-exp { background: var(--t-red); }
+.pi-c-unk { background: var(--t-border-2); }
+
+.pi-facts { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 7px; font-size: 13px; }
+.pi-facts b { color: var(--t-yellow); }
+
+/* --- Dağılım çubukları --- */
+.pi-bars { display: flex; flex-direction: column; gap: 6px; }
+.pi-bar-row { display: grid; grid-template-columns: minmax(90px, 150px) 1fr auto 44px; gap: 8px; align-items: center; font-size: 12px; }
+.pi-bar-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pi-bar-row b { font-variant-numeric: tabular-nums; font-weight: 600; }
+.pi-bar-row small { color: var(--t-muted); text-align: right; }
+.pi-bar { height: 8px; border-radius: 4px; background: var(--t-border); overflow: hidden; }
+.pi-bar i { display: block; height: 100%; background: var(--t-yellow); border-radius: 4px; }
+
+.pi-conc { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; }
+.pi-conc div { display: flex; flex-direction: column; gap: 2px; }
+.pi-conc span { font-size: 12px; color: var(--t-muted); }
+.pi-conc span::first-letter { text-transform: uppercase; }
+.pi-conc b { font-size: 18px; }
+
+/* --- Eşya tablosu --- */
+.pi-filters { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+.pi-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.terminal-main .pi-chips .ma-chip {
+    min-height: 0 !important; padding: 4px 10px !important;
+    background: transparent !important; color: var(--t-muted) !important;
+    border: 1px solid var(--t-border-2) !important; border-radius: 999px !important; font-weight: 500 !important;
+}
+.terminal-main .pi-chips .ma-chip:hover { color: var(--t-text) !important; border-color: var(--t-yellow) !important; }
+.terminal-main .pi-chips .ma-chip.active { color: var(--t-yellow) !important; border-color: var(--t-yellow) !important; background: var(--t-yellow-soft, rgba(245,197,24,.12)) !important; }
+.pi-chips small { opacity: .7; margin-left: 3px; }
+.pi-search {
+    min-width: 220px; padding: 8px 10px; border-radius: 8px;
+    border: 1px solid var(--t-border-2); background: var(--t-panel-2, #111); color: var(--t-text);
+}
+.pi-search:focus { border-color: var(--t-yellow); outline: none; }
+.pi-table-wrap { max-height: 640px; overflow: auto; }
+.pi-table { min-width: 1120px; }
+.pi-table td:last-child, .pi-table td:nth-last-child(2) { white-space: nowrap; }
+.pi-table thead th { position: sticky; top: 0; z-index: 1; background: var(--t-panel-2, var(--t-panel)); }
+.pi-table td { font-variant-numeric: tabular-nums; }
+.pi-table tbody tr:not([data-skin]):not([data-case]) { cursor: default; }
+.pi-row-off { opacity: .6; }
+.pi-item { display: flex; align-items: center; gap: 10px; min-width: 260px; }
+.pi-item-text { display: flex; flex-direction: column; min-width: 0; gap: 1px; }
+.pi-item-text b { font-weight: 600; max-width: 330px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pi-item-text small { color: var(--t-muted); font-size: 11px; max-width: 330px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pi-badges { display: flex; gap: 4px; flex-wrap: wrap; }
+.pi-badges:empty { display: none; }
+.pi-b { font-size: 10px; padding: 1px 6px; border-radius: 999px; border: 1px solid var(--t-border-2); color: var(--t-muted); white-space: nowrap; }
+.pi-b-st { color: #cf6a32; border-color: #cf6a32; }
+.pi-b-sv { color: #ffd700; border-color: #ffd700; }
+.pi-b-lock { color: var(--t-yellow); border-color: var(--t-yellow); }
+.pi-days { display: block; font-size: 11px; color: var(--t-muted); }
+
+.pi-float { display: inline-flex; flex-direction: column; gap: 3px; font-size: 12px; min-width: 64px; }
+.pi-float i {
+    position: relative; display: block; height: 4px; border-radius: 2px;
+    background: linear-gradient(90deg, var(--t-green), var(--t-yellow), var(--t-red));
+}
+.pi-float i::after {
+    content: ""; position: absolute; top: -3px; left: calc(var(--p, 50%) - 1px);
+    width: 2px; height: 10px; background: var(--t-text); border-radius: 1px;
+}
+
+.pi-act { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
+.pi-act-sell { color: var(--t-red); background: color-mix(in srgb, var(--t-red) 14%, transparent); }
+.pi-act-hold { color: var(--t-green); background: color-mix(in srgb, var(--t-green) 14%, transparent); }
+.pi-act-watch { color: var(--t-yellow); background: var(--t-yellow-soft, rgba(245,197,24,.12)); }
+.pi-act-none { color: var(--t-muted); }
+
+.pi-advice-sum { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 12px; }
+
+@media (max-width: 640px) {
+    .pi-kpis { grid-template-columns: repeat(2, 1fr); }
+    .pi-kpi > b { font-size: 17px; }
+    .pi-kpi-main { grid-column: 1 / -1; }
+    .pi-grid2 { grid-template-columns: 1fr; }
+    .pi-tl { grid-template-columns: repeat(4, 1fr); }
+    .pi-tl-bar { height: 70px; }
+    .pi-bar-row { grid-template-columns: 84px 1fr auto 38px; }
+    .pi-search { min-width: 0; width: 100%; }
+    .pi-table-wrap { max-height: 520px; }
+}
