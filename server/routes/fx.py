@@ -3,6 +3,7 @@
 from fastapi import APIRouter, HTTPException
 from datetime import datetime, timezone
 import requests
+import time as _time
 
 
 from ..config import FX_CACHE_MINUTES
@@ -38,6 +39,10 @@ def _fetch_usdtry():
     raise RuntimeError(f"Kur alınamadı: {last_error}")
 
 
+FX_RETRY_SECONDS = 300
+_fx_failed_at = [-1e9]
+
+
 @router.get("/fx/usdtry")
 def get_usdtry():
     cached = _fx_memory.get("USDTRY")
@@ -46,7 +51,15 @@ def get_usdtry():
         return {**cached, "cached": True, "stale": False}
 
     try:
-        rate, source = _fetch_usdtry()
+        # Hız: kur servisi az önce cevap vermediyse her ziyarette tekrar
+        # 10+10 sn beklemek yerine 5 dk boyunca son kayıtlı kur kullanılır.
+        if _time.monotonic() - _fx_failed_at[0] < FX_RETRY_SECONDS:
+            raise RuntimeError("Kur servisi az önce cevap vermedi.")
+        try:
+            rate, source = _fetch_usdtry()
+        except Exception:
+            _fx_failed_at[0] = _time.monotonic()
+            raise
         now_text = datetime.now(timezone.utc).isoformat()
         result = {"pair": "USDTRY", "rate": round(rate, 4), "source": source, "fetched_at": now_text}
         _fx_memory["USDTRY"] = result

@@ -418,12 +418,9 @@ async function loadItemDetails() {
 
         // Güncel Steam fiyatını ayrıca kontrol et
         try {
-            const steamResponse = await fetch(
-                `${API_URL}/items/${encodeURIComponent(itemId)}/steam-price`
-            );
+            const steamData = await fetchSteamPriceOnce();
 
-            if (steamResponse.ok) {
-                const steamData = await steamResponse.json();
+            if (steamData) {
                 item = { ...item, ...steamData };
             }
         } catch (error) {
@@ -495,20 +492,36 @@ async function loadSkinSpecifications(item) {
     }
 
     try {
-        // Katalog verisini yükle
-        const response = await fetch(
-            "https://raw.githubusercontent.com/ByMykel/CSGO-API/main/public/api/en/skins.json"
-        );
+        // Hız: önce sunucudan sadece bu skinin bilgisi (~1 KB). Sunucu
+        // cevap veremezse eski yol: tüm katalog (~650 KB) GitHub'dan.
+        let skin = null;
+        let catalogResponse = null;
 
-        if (!response.ok) {
-            throw new Error("Skin catalog could not be loaded.");
+        try {
+            catalogResponse = await fetch(
+                `${API_URL}/catalog/skin?name=${encodeURIComponent(item.name || "")}`
+            );
+        } catch (error) {
+            catalogResponse = null;
         }
 
-        const catalog = await response.json();
+        if (catalogResponse && catalogResponse.ok) {
+            skin = await catalogResponse.json();
+        } else if (!catalogResponse || catalogResponse.status !== 404) {
+            const response = await fetch(
+                "https://raw.githubusercontent.com/ByMykel/CSGO-API/main/public/api/en/skins.json"
+            );
 
-        const skin = catalog.find(entry =>
-            entry.name?.toLowerCase() === item.name?.toLowerCase()
-        );
+            if (!response.ok) {
+                throw new Error("Skin catalog could not be loaded.");
+            }
+
+            const catalog = await response.json();
+
+            skin = catalog.find(entry =>
+                entry.name?.toLowerCase() === item.name?.toLowerCase()
+            );
+        }
 
         if (!skin) {
             setText("detailFloatRange", unavailable);
@@ -580,17 +593,33 @@ async function loadSkinSpecifications(item) {
    MARKET SNAPSHOT
 ========================================== */
 
+// Hız: sayfa açılırken Steam fiyatı iki yerde lazım (başlık + piyasa
+// özeti). Aynı istek iki kez gitmesin; ilk cevabı ikisi de kullanır.
+let steamPricePromise = null;
+
+function fetchSteamPriceOnce() {
+    if (!steamPricePromise) {
+        steamPricePromise = fetch(
+            `${API_URL}/items/${encodeURIComponent(itemId)}/steam-price`
+        )
+            .then(response => (response.ok ? response.json() : null))
+            .catch(() => null)
+            .finally(() => {
+                // Sonraki yenilemeler (ör. 15 dk sonra) yeni istek atsın.
+                setTimeout(() => { steamPricePromise = null; }, 5000);
+            });
+    }
+
+    return steamPricePromise;
+}
+
 async function loadMarketSnapshot() {
     try {
-        const response = await fetch(
-            `${API_URL}/items/${encodeURIComponent(itemId)}/steam-price`
-        );
+        const data = await fetchSteamPriceOnce();
 
-        if (!response.ok) {
+        if (!data) {
             throw new Error("Market data could not be loaded.");
         }
-
-        const data = await response.json();
 
         const lowest = data.lowest_price;
         const median = data.median_price;

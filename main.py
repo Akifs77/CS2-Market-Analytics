@@ -21,10 +21,11 @@ import asyncio
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 
 from server import deploy, site, skinport_fallback
 from server.db import init_db, ensure_history_table, init_feature_tables
-from server.routes import items, analytics, forecast, alerts, wear, inventory, fx, assistant, market, public, cases, pros
+from server.routes import items, analytics, forecast, alerts, wear, inventory, fx, assistant, market, public, cases, pros, catalog
 from server.market_all import init_market_tables, automatic_market_refresher
 from server.cases import init_case_tables
 from server.pros import init_pro_tables
@@ -62,6 +63,10 @@ app.add_middleware(
     ]
 )
 
+# Hız: metin cevapları (sayfa, .js, .css, JSON) sıkıştırılarak gönderilir.
+# 1 KB'den küçükler sıkıştırılmaz. Sayfanın indirilen boyutu ~%70-80 küçülür.
+app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=6)
+
 # Uygulama başladığında veritabanını hazırla.
 # Sunucuda veritabanı yoksa önce tohum kopyadan (seed/seed.db.gz) kurulur.
 deploy.restore_seed_db()
@@ -74,7 +79,7 @@ init_pro_tables()
 skinport_fallback.init_tables()
 
 # Uç noktaları ekle
-for module in (items, analytics, forecast, alerts, wear, inventory, fx, assistant, market, public, cases, pros):
+for module in (items, analytics, forecast, alerts, wear, inventory, fx, assistant, market, public, cases, pros, catalog):
     app.include_router(module.router)
 
 # Ön yüz dosyaları (index.html, market.html ...) aynı sunucudan. En sona

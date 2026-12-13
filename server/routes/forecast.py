@@ -7,6 +7,7 @@ import market_events
 import steam_history
 
 from .. import config
+from .. import speed
 from ..db import get_connection, load_item_series
 
 router = APIRouter()
@@ -157,6 +158,7 @@ def get_item_signal(item_id: int):
 
 
 @router.get("/signals")
+@speed.cached()
 def get_all_signals():
     """Tüm takip edilen skinlerin sinyal etiketleri (Market Watch rozetleri için)."""
     with get_connection() as conn:

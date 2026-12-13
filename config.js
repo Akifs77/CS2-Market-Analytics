@@ -37,9 +37,9 @@ function offlineHint(localText) {
 const SKIN_IMAGES = {
     // Yerel PNG yok: ByMykel CSGO-API kataloğundaki Steam CDN görseli
     "AK-47 | Redline": "https://community.akamai.steamstatic.com/economy/image/i0CoZ81Ui0m-9KwlBY1L_18myuGuq1wfhWSaZgMttyVfPaERSR0Wqmu7LAocGIGz3UqlXOLrxM-vMGmW8VNxu5Dx60noTyLwlcK3wiFO0POlPPNSI_-RHGavzedxuPUnFniykEtzsWWBzoyuIiifaAchDZUjTOZe4RC_w4buM-6z7wzbgokUyzK-0H08hRGDMA",
-    "AWP | Asiimov": "images/awp-asiimov.png",
-    "M4A4 | Howl": "images/m4a4-howl.png",
-    "USP-S | Kill Confirmed": "images/usp-kill.png"
+    "AWP | Asiimov": "images/awp-asiimov.webp",
+    "M4A4 | Howl": "images/m4a4-howl.webp",
+    "USP-S | Kill Confirmed": "images/usp-kill.webp"
 };
 
 // Önce API'den gelen image_url, sonra yerel görsel; yoksa boş metin.

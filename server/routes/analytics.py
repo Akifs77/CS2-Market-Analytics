@@ -8,6 +8,7 @@ import math
 import analysis
 
 from ..config import OVERVIEW_SPARK_POINTS, OVERVIEW_STALE_DAYS
+from .. import speed
 from ..db import get_connection, load_item_series
 from ..pricing import parse_price
 
@@ -204,6 +205,7 @@ def _downsample(points, limit):
 
 
 @router.get("/analytics/overview")
+@speed.cached()
 def get_market_overview(days: int = 30):
 
     if days < 2 or days > 3650:

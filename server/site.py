@@ -243,11 +243,53 @@ def install(app: FastAPI) -> None:
         return PlainTextResponse(robots_txt())
 
 
+# --------------------------------------------------
+# HIZ: SÜRÜMLÜ DOSYA ADRESLERİ
+# --------------------------------------------------
+# Sayfadaki yerel .js/.css/görsel adreslerine içerik özeti eklenir
+# (script.js -> script.js?v=1a2b3c4d). Dosya değişince adres de değişir, bu
+# yüzden tarayıcı bu dosyaları 1 yıl önbellekte tutabilir (deploy.py) ve
+# tekrar gelen ziyaretçi onları hiç indirmez. Yeni sürüm yayınlanınca
+# değişen dosyalar kendiliğinden yeniden indirilir.
+
+_ASSET_ATTR = re.compile(
+    r'(\s(?:src|href)=")((?:images/)?[A-Za-z0-9_.-]+\.(?:js|css|png|svg|webp|jpg|jpeg|ico))(")')
+_asset_hashes: dict = {}
+
+
+def asset_version(rel: str) -> str | None:
+    import hashlib
+    from . import config
+
+    path = config.BASE_DIR / rel
+    try:
+        st = path.stat()
+    except OSError:
+        return None
+    key = (rel, st.st_mtime_ns, st.st_size)
+    if key not in _asset_hashes:
+        _asset_hashes[key] = hashlib.sha1(path.read_bytes()).hexdigest()[:10]
+    return _asset_hashes[key]
+
+
+def version_assets(page: str) -> str:
+    def repl(match):
+        version = asset_version(match.group(2))
+        if not version:
+            return match.group(0)
+        return f"{match.group(1)}{match.group(2)}?v={version}{match.group(3)}"
+
+    return _ASSET_ATTR.sub(repl, page)
+
+
 def page_response(path, name: str, request: Request, status_code: int = 200) -> HTMLResponse:
     text = path.read_text(encoding="utf-8")
     query = dict(request.query_params) if request is not None else {}
-    return HTMLResponse(render_page(text, name, query), status_code=status_code,
-                        headers={"Cache-Control": "public, max-age=300"})
+    page = version_assets(render_page(text, name, query))
+    # Sayfa kısa tutulur (yeni sürüm hemen görünsün); asıl ağırlık olan
+    # .js/.css dosyaları sürümlü adresle uzun süre önbellekte kalır.
+    return HTMLResponse(page, status_code=status_code,
+                        headers={"Cache-Control": "public, max-age=60"})
 
 
 __all__ = ["install", "page_response", "render_page", "site_url", "sitemap_xml",

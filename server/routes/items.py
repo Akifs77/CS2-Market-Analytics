@@ -9,6 +9,7 @@ import steam_history
 
 from .. import config
 from ..config import CACHE_MINUTES, NO_MARKET_RECHECK_HOURS
+from .. import speed
 from ..db import get_connection, load_item_series
 from .. import skinport_fallback
 from ..pricing import check_price_alerts, get_cached_steam_price, get_steam_price, parse_price, save_daily_price
@@ -364,6 +365,7 @@ def delete_item(item_id: int):
 
 
 @router.get("/items/{item_id}/history")
+@speed.cached()
 def get_price_history(item_id: int):
     """Grafik için birleşik günlük seri (Steam geçmişi + canlı kayıtlar)."""
 

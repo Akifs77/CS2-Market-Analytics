@@ -99,13 +99,36 @@ def warm_caches() -> None:
     Ücretsiz sunucu uyandıktan sonra ilk AI sorusu ve Tüm Skinler tablosu
     bu hesapları beklemesin diye. Hata olursa sessizce geçer."""
     started = time.monotonic()
-    try:
-        from . import market_all, assistant
+
+    def _market_index():
+        from . import market_all
         market_all._load_index()
+
+    def _assistant():
+        from . import assistant
         assistant.market_context()
-        print(f"Önbellekler hazır ({time.monotonic() - started:.1f} sn).")
-    except Exception as error:  # pragma: no cover - sadece günlük
-        print(f"Önbellek ısıtma atlandı: {error}")
+
+    def _overview():
+        # Pazar sayfası açılışındaki iki ağır istek (server/speed.py önbelleği).
+        from .routes import analytics, forecast
+        analytics.get_market_overview(days=30)
+        forecast.get_all_signals()
+
+    def _catalog():
+        from .routes import catalog
+        catalog.load_catalog()   # skin sayfası özellik kutusu beklemesin
+
+    def _fx():
+        from .routes import fx
+        fx.get_usdtry()          # TL kuru ilk ziyaretçiyi bekletmesin
+
+    # Her adım ayrı: biri hata verirse (ör. dış servis) diğerleri yine ısınır.
+    for step in (_market_index, _overview, _fx, _assistant, _catalog):
+        try:
+            step()
+        except Exception as error:  # pragma: no cover - sadece günlük
+            print(f"Önbellek ısıtma adımı atlandı ({step.__name__}): {error}")
+    print(f"Önbellekler hazır ({time.monotonic() - started:.1f} sn).")
 
 
 # --------------------------------------------------
@@ -296,6 +319,7 @@ STATIC_TYPES = {
     ".svg", ".ico", ".webmanifest",
 }
 STATIC_NAMES = {"robots.txt"}
+IMAGE_TYPES = {".png", ".jpg", ".jpeg", ".webp", ".svg", ".ico"}
 STATIC_DIRS = {"", "images"}
 
 
@@ -340,5 +364,12 @@ def install_static(app: FastAPI) -> None:
         if target.suffix.lower() == ".html":
             # Alan adı, sayaç kodu ve skin başlığı sayfaya burada eklenir.
             return site.page_response(target, target.name, request)
-        headers = {"Cache-Control": "public, max-age=300"}
-        return FileResponse(target, headers=headers)
+        version = request.query_params.get("v")
+        if version and version == site.asset_version(target.relative_to(root.resolve()).as_posix()):
+            # Sürümlü adres (sayfa ekledi): içerik hiç değişmez, 1 yıl önbellek.
+            cache = "public, max-age=31536000, immutable"
+        elif target.suffix.lower() in IMAGE_TYPES:
+            cache = "public, max-age=86400"
+        else:
+            cache = "public, max-age=300"
+        return FileResponse(target, headers={"Cache-Control": cache})
