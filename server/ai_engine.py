@@ -23,6 +23,7 @@ from dataclasses import dataclass, field
 from datetime import date
 
 from .i18n import tx
+from . import nlu
 
 STEAM_FEE = 1.15
 
@@ -31,12 +32,7 @@ STEAM_FEE = 1.15
 # YARDIMCILAR
 # --------------------------------------------------
 
-def fold(text: str) -> str:
-    """Küçük harf + Türkçe karakterleri sadeleştir (ş->s, ı->i...)."""
-    text = str(text or "").replace("İ", "i").replace("I", "ı").lower()
-    text = text.replace("ı", "i")
-    text = unicodedata.normalize("NFKD", text)
-    return "".join(ch for ch in text if not unicodedata.combining(ch))
+fold = nlu.fold   # küçük harf + Türkçe karakter sadeleştirme (ş->s, ı->i...)
 
 
 def usd(v):
@@ -128,31 +124,43 @@ class Builder:
 # --------------------------------------------------
 
 INTENT_PATTERNS = {
-    "greet": r"^\s*(selam|merhaba|sa|slm|hey|hi|hello|naber|selamun|iyi aksamlar|gunaydin)\b",
-    "thanks": r"\b(tesekkur|sagol|sag ol|eyvallah|eyv|thanks|thank you|thx|ty)\b",
-    "help": r"(ne yapabilirsin|neler sorabilirim|ne sorabilirim|yardim|help|what can you|nasil kullan|neler biliyorsun)",
-    "price": r"(kac para|kaca|kac dolar|fiyat|ne kadar|price|how much|cost|deger|worth|kac \$)",
+    "greet": r"^\s*(selamlar|selam|merhabalar|merhaba|mrb|sa|slm|selamun|hey|hi|hello|naber|nbr|napiyon|napiyorsun|"
+             r"nasilsin|iyi aksamlar|iyi gunler|iyi geceler|gunaydin)\b",
+    "thanks": r"\b(tesekkur\w*|tsk\w*|sagol\w*|sag ol|eyvallah|eyv|eyw|thanks|thank you|thx|ty)\b",
+    "help": r"(ne yapabilirsin|neler yapabilirsin|neler sorabilirim|ne sorabilirim|yardim|help|what can you|nasil kullan|"
+            r"neler biliyorsun|ne biliyorsun|sen kimsin|kimsin sen|what are you|who are you|ne ise yarar)",
+    "price": r"(kac para|kaca|kac dolar|kac papel|kac lira|kac tl|kac usd|kac paralik|ne eder|\bederi\b|"
+             r"fiyat|ne kadar|price|how much|cost|deger|worth|kac \$|\bkac\s*\??\s*$|piyasasi ne|kactan)",
     "forecast": r"(tahmin|forecast|gelecek|ileride|olacak|ne olur|yukselir|yukselecek|duser|dusecek|artar|artacak|azalir|"
-                r"hedef|predict|future|will it|go up|go down|target|outlook|beklenti|projeksiyon|model)",
+                r"hedef|predict|future|will it|go up|go down|target|outlook|beklenti|projeksiyon|model|"
+                r"patlar|patlayacak|ucar mi|ucacak|ucus|firlar|firlayacak|coker|cokecek|cakilir|cakilacak|dibe vur|"
+                r"zam gel|iner mi|inecek|cikar mi|cikacak|yukari|asagi|artis|dusus|ralli|rally|\bmoon\b|crash|"
+                r"gider mi|nereye gider|ne yapar|ne yapacak|\byonu\b)",
     "reliability": r"(guven|dogru mu|dogruluk|isabet|hata|backtest|geri test|\bmae\b|mape|tutar mi|reliab|"
+                   r"ne kadar dogru|dogru cik|tutuyor mu|tuttu mu|yanil|sapma|"
                    r"accura|trust|error|confiden)",
     "signal": r"(\b(al|alayim|alinir|almali|alsam|alir miyim|sat|satayim|satmali|satsam|tut|tutayim|buy|sell|hold)\b|"
               r"ucuz|pahali|sinyal|yatirim|mantikli|firsat|cheap|expensive|signal|invest|deal|undervalued|"
-              r"overvalued|degerli mi|kazandirir|should i)",
-    "risk": r"(risk|volatil|oynak|dalgalan|drawdown|kayip|tehlike|danger|swing|guvenli mi|safe)",
+              r"overvalued|degerli mi|kazandirir|should i|almak|alinmaz|almaya deger|kelepir|kazik|sisik|sisirilmis|"
+              r"kacirma|bozdur|elden cikar|nakite cevir|satmak|elimdekini|iyi mi|kotu mu|deger mi|mal mi|cop mu|"
+              r"alim firsati|good buy|worth it|worth buying|alim yeri|almaya uygun)",
+    "risk": r"(risk|volatil|oynak|dalgalan|drawdown|kayip|tehlike|danger|swing|guvenli mi|safe|batar|batirir|"
+            r"zarar ettir|scam|sallanti)",
     "wear": r"(wear|asinma|factory|minimal|field|battle|well.worn|\b(fn|mw|ft|ww|bs)\b|condition|kondisyon|float)",
     "stattrak": r"(stattrak|\bst\b|souvenir|hatira)",
     "info": r"(kasa|koleksiyon|collection|\bcase\b|nadir|rarity|nereden cik|hangi kasa|float|cikis|covert|"
             r"classified|restricted|bilgi|\binfo\b|kimlik)",
     "events": r"(neden|niye|nicin|olay|major|guncelleme|turnuva|sebep|why|event|update|tournament|reason|cause|haber)",
     "liquidity": r"(likidite|hacim|satis adedi|kac tane satil|volume|liquid|how many sold|satilir mi|satmak kolay|"
-                 r"ilan|arz|supply|listing)",
+                 r"ilan|arz|supply|listing|elde kalir|elimde kalir|kolay satilir|cabuk satilir|alici var|alicisi|"
+                 r"satmasi zor|kac tane|kac adet|hacmi)",
     "history": r"(zirve|rekor|en yuksek|en dusuk|\bdip\b|dibi|tum zaman|all.time|\bath\b|gecen yil|last year|"
                r"tarihi|history|gecmis|eskiden|ilk cikt)",
     "profit": r"(aldim|almistim|bought|paid|maliyet|\bkar\b|kari|zarar|profit|loss|kazan|envanter|inventory|elimde)",
     "fee": r"(komisyon|kesinti|\bfee\b|nereden al|nereden sat|where to buy|platform|skinport|steam mi)",
     "similar": r"(benzer|alternatif|yerine|similar|alternative|instead|ona benzeyen)",
-    "timing": r"(ne zaman|when|zamanlama|beklemeli|bekleyeyim|wait|simdi mi|now or)",
+    "timing": r"(ne zaman|when|zamanlama|beklemeli|bekleyeyim|bekle|wait|simdi mi|simdi al|simdi sat|now or|"
+              r"erken mi|gec mi|zamani mi|zamani geldi|dogru zaman|right time|vakit)",
     "more": r"(baska|daha fazla|detay|devam|ayrinti|\bmore\b|\belse\b|another|ek olarak|baska bir sey|anlat)",
     "gainers": r"(yukselen|kazandiran|gainer|en cok art|en cok cikan|rising|top gain|pump)",
     "losers": r"(dusen|kaybettiren|loser|en cok dus|falling|dump|cakilan)",
@@ -172,12 +180,18 @@ INTENT_PATTERNS = {
               r"good investment|deger kazan|para kazandir|kazandiracak|getiri|biriktir|hold for)",
     "cheapest": r"(en ucuz|cheapest|en uygun|ucuza|en dusuk fiyat|lowest price|budget friendly|ekonomik)",
     "priciest": r"(en pahali|most expensive|priciest|en degerli|most valuable|en yuksek fiyat|en luks)",
+    "cases": r"(kasa\w* ac|ac\w* kasa|kasa acmak|kasa acil|kasa acsam|kasalar|kasalari|kasa al|kasa fiyat|kasa yatirim|"
+             r"beklenen deger|expected value|case opening|open(ing)? cases|cases|which case to open|kasa mi|"
+             r"hangi kasayi|en iyi kasa|kasa onerir|kasa tavsiye|kasa kazandirir)",
     "summary": r"(ozet|ozetle|durum|genel|summary|summarize|overview|nasil gidiyor|ne durumda|hakkinda|about|"
                r"ne dusun|what do you think|yorumla|yorumun|thoughts)",
 }
 
 BUDGET_RE = re.compile(
-    r"(?:\$\s*(\d+(?:[.,]\d+)?)|(\d+(?:[.,]\d+)?)\s*(?:\$|dolar|usd|dollars?|bucks))", re.I)
+    r"(?:\$\s*(\d+(?:[.,]\d+)*)\s*(k|bin)?\b|(\d+(?:[.,]\d+)*)\s*(k|bin)?\s*(?:\$|dolar|usd|dollars?|bucks))", re.I)
+TL_BUDGET_RE = re.compile(r"(\d+(?:[.,]\d+)*)\s*(k|bin)?\s*(?:tl|lira|₺)\b", re.I)
+# USD/TRY kuru veren fonksiyon (assistant ayarlar; ağa çıkmaz). TL bütçeyi dolara çevirmek için.
+fx_rate_fn = None
 BOUGHT_RE = re.compile(
     r"(\d+(?:[.,]\d+)?)\s*(?:\$|dolar|usd|dollars?)?\s*(?:'?(?:a|e|ya|ye|dan|den|tan|ten)\b)?\s*"
     r"(?:aldim|almistim|aldik|bought|paid|odedim)|"
@@ -201,12 +215,12 @@ FORCE_KEYWORDS = [
 
 
 def forced_facts(message: str) -> set:
-    text = fold(message)
+    text = nlu.prep(message)
     return {key for pattern, key in FORCE_KEYWORDS if re.search(pattern, text)}
 
 
 def detect(message: str) -> set:
-    text = fold(message)
+    text = nlu.prep(message)
     found = {name for name, pattern in INTENT_PATTERNS.items() if re.search(pattern, text)}
     if "how" in text and "reliable" in text:
         found.add("reliability")
@@ -214,10 +228,20 @@ def detect(message: str) -> set:
 
 
 def parse_number(text):
+    text = str(text or "").strip()
+    # Türkçe binlik ayırıcı: "1.500" / "12.000" -> 1500 / 12000
+    if re.fullmatch(r"\d{1,3}(?:[.]\d{3})+", text):
+        text = text.replace(".", "")
+    elif re.fullmatch(r"\d{1,3}(?:,\d{3})+", text):
+        text = text.replace(",", "")
     try:
-        return float(str(text).replace(",", "."))
+        return float(text.replace(",", "."))
     except (TypeError, ValueError):
         return None
+
+
+def _mult(word):
+    return 1000.0 if word and word.lower() in ("k", "bin") else 1.0
 
 
 def parse_bought_price(message: str):
@@ -229,10 +253,29 @@ def parse_bought_price(message: str):
 
 
 def parse_budget(message: str):
-    m = BUDGET_RE.search(fold(message))
+    text = fold(message)
+    m = BUDGET_RE.search(text)
+    if m:
+        value = parse_number(m.group(1) or m.group(3))
+        return value * _mult(m.group(2) or m.group(4)) if value is not None else None
+    tl = parse_tl_budget(message)
+    if tl:
+        rate = fx_rate_fn() if fx_rate_fn else None
+        if rate:
+            return round(tl / rate, 2)
+    return None
+
+
+def parse_tl_budget(message: str):
+    """"5 bin tl", "2000 lira", "1.500₺" -> TL tutarı. Kâr sorusu ("... tl'ye aldım") değilse."""
+    text = fold(message)
+    if re.search(r"(aldim|almistim|odedim|bought|paid)", text):
+        return None
+    m = TL_BUDGET_RE.search(text)
     if not m:
         return None
-    return parse_number(m.group(1) or m.group(2))
+    value = parse_number(m.group(1))
+    return value * _mult(m.group(2)) if value else None
 
 
 # --------------------------------------------------
@@ -446,6 +489,27 @@ def item_facts(ctx: dict, message: str, lang: str, rng: random.Random) -> list:
             opts = [(t + f" Bir yıl öncesine göre {yr}.", e + f" Versus a year ago: {yr}.") for t, e in opts]
         prio = 5 + min(4, abs(c7v) / 4 + abs(c30v) / 8)
         b.add("momentum", {"price", "trend", "summary", "history", "events"}, prio, opts)
+
+        # "Neden düştü/çıktı?": hareket piyasa geneliyle mi aynı, skine mi özgü?
+        mkt = ctx.get("_market_median_7d")
+        if c7 is not None and mkt is not None and "events" in detect(message):
+            diff = c7v - mkt
+            if abs(c7v) < 1.5:
+                why_tr = f"Aslında bu hafta belirgin bir hareket yok ({a}); piyasa geneli {pc(mkt, lang)}."
+                why_en = f"There's no real move this week ({a}); the overall market is {pc(mkt, lang)}."
+            elif abs(diff) <= max(2.0, abs(c7v) * 0.4):
+                why_tr = (f"Bu haftaki {a} hareketin büyük kısmı **piyasa genelinden** geliyor: tüm likit skinlerin medyanı "
+                          f"{pc(mkt, lang)}. Yani skine özgü bir haber yerine genel alım/satım havası etkili görünüyor.")
+                why_en = (f"Most of this week's {a} move is **market-wide**: the median liquid skin did {pc(mkt, lang)}. "
+                          f"So the general mood, not skin-specific news, looks like the driver.")
+            else:
+                side_tr = "daha sert düştü" if diff < 0 else "daha iyi gitti"
+                side_en = "fell harder" if diff < 0 else "did better"
+                why_tr = (f"Bu skin bu hafta piyasadan {side_tr} ({a}, piyasa medyanı {pc(mkt, lang)}); fark skine özgü. "
+                          f"Olası sebepler: arzın artması (ilan sayısı), ilgi kayması, yakındaki olaylar ya da az satışla oluşan sert fiyatlar.")
+                why_en = (f"This skin {side_en} than the market this week ({a} vs a market median of {pc(mkt, lang)}); the gap is skin-specific. "
+                          f"Likely causes: more supply (listings), shifting interest, nearby events, or thin sales moving the price.")
+            b.add("why_move", {"events"}, 10, [(why_tr, why_en)])
 
     # 3) Yıllık aralıktaki yeri --------------------------------------
     lo, hi = y.get("lowest_price"), y.get("highest_price")

@@ -13,7 +13,7 @@ hakkında cevap verebilir.
 import math
 import re
 
-from . import market_all
+from . import market_all, nlu
 from .config import WEAR_ORDER, WEAR_SHORT
 
 # CS2'de aşınma sınıflarının float aralıkları
@@ -234,6 +234,7 @@ uygun ekonomik pahalisi pahalısı ucuzu ucuzlar ucuzlari ucuzları en iyisi iyi
 lazim lazım istiyorum isterim bul bulur goster göster listele cikar çıkar oneririn kanka abi hocam
 trending popular recommend suggest suggestion pick picks cheapest priciest invest investment term long
 day daily hottest demand get could
+ver verir versene verin site sitede siteye sitenin para param paran dusuk düşük forecasts accurate
 """.split())
 
 
@@ -259,6 +260,36 @@ def _word_known(word: str, tokens: set) -> bool:
     return any(t.startswith(word) for t in tokens) or (len(word) >= 6 and any(word in t for t in tokens))
 
 
+def _weapon_tokens():
+    st = _state()
+    cache = st.get("_ai_weapons")
+    if cache is not None and cache[0] == st.get("loaded_at"):
+        return cache[1]
+    weapons = set()
+    for base in (st.get("bases") or {}).values():
+        name = base["base_name"]
+        if "|" in name:
+            weapons.update(market_all.normalize(name.split("|", 1)[0]).split())
+    weapons.update(k for k in market_all.ALIASES if len(k) >= 2)
+    st["_ai_weapons"] = (st.get("loaded_at"), weapons)
+    return weapons
+
+
+def _fixed_word(word: str, weapon_hint: bool):
+    """Bilinmeyen kelimeyi düzeltir (önbellekli). Bulamazsa []."""
+    st = _state()
+    cache = st.get("_ai_fix")
+    if cache is None or cache[0] != st.get("loaded_at"):
+        cache = st["_ai_fix"] = (st.get("loaded_at"), {})
+    key = (word, weapon_hint)
+    if key not in cache[1]:
+        if len(cache[1]) > 5000:
+            cache[1].clear()
+        fixed = nlu.fix_skin_word(word, _token_universe(), None, weapon_hint)
+        cache[1][key] = [w for w in fixed if w not in STOPWORDS and w not in nlu.COMMON]
+    return cache[1][key]
+
+
 def _skin_part_tokens(base_name: str):
     part = base_name.split("|", 1)[1] if "|" in base_name else ""
     return market_all.normalize(part).split()
@@ -272,15 +303,19 @@ def find_skin_in_text(text: str, default_wear: str | None = None):
     """
     if not text or not has_market_data():
         return None
-    words, wear, variant = market_all.parse_query(text)
+    words, wear, variant = market_all.parse_query(nlu.skin_phrases(text))
     tokens = _token_universe()
+    weapon_hint = any(w in _weapon_tokens() for w in words)
     kept = []
     for w in words:
-        if w in STOPWORDS or w.isdigit():
+        if w in STOPWORDS or w in nlu.COMMON or w.isdigit():
             continue
         # Türkçe ekleri at: "asiimov'un" -> normalize "asiimov un" zaten ayrılır
         if _word_known(w, tokens):
             kept.append(w)
+            continue
+        # Yazım hatası / Türkçe ek / bitişik yazım: "asimov", "asiimovun", "hiperbeast"
+        kept.extend(_fixed_word(w, weapon_hint))
     if not kept:
         return None
 

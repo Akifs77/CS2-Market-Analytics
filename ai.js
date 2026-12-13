@@ -84,6 +84,23 @@
         return out.slice(-300);
     }
 
+    // Aynı bilgi listesi skin skin ayrı: başka skinde söylenen bilgi bu skin için "tekrar" sayılmasın.
+    function seenMap() {
+        const map = {};
+        let keys = 0;
+        for (const m of state.messages) {
+            if (m.role !== "assistant" || !Array.isArray(m.facts) || !m.ctxKey) continue;
+            if (!map[m.ctxKey]) {
+                if (keys >= 30) continue;
+                map[m.ctxKey] = [];
+                keys += 1;
+            }
+            map[m.ctxKey].push(...m.facts);
+        }
+        for (const k of Object.keys(map)) map[k] = map[k].slice(-300);
+        return map;
+    }
+
     /* ---------------- yardımcılar ---------------- */
 
     function esc(value) {
@@ -289,7 +306,7 @@
             const data = await r.json();
             state.messages.push({
                 role: "assistant", content: data.reply, source: "rules", intro: true,
-                facts: data.facts || []
+                facts: data.facts || [], ctxKey: data.ctx_key || null
             });
             state.suggestions = data.suggestions || [];
             drawChips();
@@ -333,7 +350,8 @@
                     lang: LANG,
                     skin: currentSkin(),
                     focus: ITEM_ID === null ? state.focus : null,
-                    seen: seenFacts()
+                    seen: seenFacts(),
+                    seen_map: seenMap()
                 })
             });
             if (!r.ok) {
@@ -346,7 +364,8 @@
                 content: data.reply,
                 source: data.source,
                 notice: data.notice || null,
-                facts: data.facts || []
+                facts: data.facts || [],
+                ctxKey: data.ctx_key || null
             });
             if (ITEM_ID === null && !currentSkin()) {
                 // Piyasa sayfasında adı geçen skin hatırlanır: "peki riskleri?" gibi devam soruları için.

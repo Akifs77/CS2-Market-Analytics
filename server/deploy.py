@@ -127,8 +127,23 @@ def warm_caches() -> None:
         seo.render_hub("tr")     # Google/AI tarayıcısı ilk gelişte beklemesin
         seo.render_hub("en")
 
+    def _assistant_skins():
+        # Takip edilen skinlerin AI bağlamı (tahmin + geri test) ve skin kelime dizini:
+        # skin sayfasında ilk soru beklemesin.
+        from . import assistant, skin_profile
+        from .db import get_connection
+        skin_profile._token_universe()
+        skin_profile._weapon_tokens()
+        with get_connection() as conn:
+            ids = [r["id"] for r in conn.execute("SELECT id FROM items ORDER BY id LIMIT 40")]
+        for item_id in ids:
+            try:
+                assistant.item_context(item_id)
+            except Exception:
+                pass
+
     # Her adım ayrı: biri hata verirse (ör. dış servis) diğerleri yine ısınır.
-    for step in (_market_index, _overview, _fx, _assistant, _catalog, _seo):
+    for step in (_market_index, _overview, _fx, _assistant, _catalog, _seo, _assistant_skins):
         try:
             step()
         except Exception as error:  # pragma: no cover - sadece günlük

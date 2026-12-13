@@ -28,7 +28,7 @@ from datetime import date, datetime, timedelta, timezone
 import analysis
 import market_events
 
-from . import ai_engine, skin_profile
+from . import ai_engine, nlu, skin_profile
 
 from .config import BASE_DIR, WEAR_ORDER, WEAR_SHORT, STEAM_SELLER_FEE_DIVISOR
 from .db import get_connection, load_item_series
@@ -466,7 +466,7 @@ def _safe_profile(market_hash_name, steam_price=None):
         return None
 
 
-def item_context(item_id: int) -> dict:
+def _item_context(item_id: int) -> dict:
     item, series = load_item_series(item_id)
     with get_connection() as conn:
         row = conn.execute("SELECT name, wear, market_hash_name FROM items WHERE id = ?", (item_id,)).fetchone()
@@ -507,7 +507,7 @@ def item_context(item_id: int) -> dict:
     }
 
 
-def skin_context(market_hash_name: str, allow_fetch: bool = True) -> dict | None:
+def _skin_context(market_hash_name: str, allow_fetch: bool = True) -> dict | None:
     """Takip listesinde olmayan herhangi bir skin için bağlam (Skinport + varsa Steam geçmişi)."""
     prof = _safe_profile(market_hash_name)
     if prof is None:
@@ -568,6 +568,63 @@ def skin_context(market_hash_name: str, allow_fetch: bool = True) -> dict | None
     return ctx
 
 
+# Skin bağlamı (tahmin + geri test + profil) da pahalı: aynı skin hakkında art arda
+# sorulan sorularda (ör. "peki riski?", "st'si?") baştan hesaplanmasın. Veri değişince
+# (yeni fiyat, envanter, aşınma önbelleği, Skinport yenilemesi) ya da 10 dk sonra yenilenir.
+_CTX_CACHE_TTL = 600
+_CTX_CACHE_MAX = 48
+_ctx_cache_lock = threading.Lock()
+_ctx_cache: dict = {}
+
+
+def _ctx_stamp() -> tuple:
+    try:
+        loaded = skin_profile._state().get("loaded_at")
+    except Exception:
+        loaded = None
+    extra = []
+    try:
+        with get_connection() as conn:
+            for table in ("wear_meta", "inventory", "market_snap_daily"):
+                try:
+                    extra.append(tuple(conn.execute(f"SELECT COUNT(*), MAX(rowid) FROM {table}").fetchone()))
+                except Exception:
+                    extra.append(None)
+    except Exception:
+        pass
+    return (_tracked_stamp(), loaded, tuple(extra), datetime.now(timezone.utc).date().isoformat())
+
+
+def _cached_ctx(key, compute):
+    import copy
+    import time as _time
+
+    stamp = _ctx_stamp()
+    now = _time.monotonic()
+    with _ctx_cache_lock:
+        hit = _ctx_cache.get(key)
+        if hit and hit[0] == stamp and now - hit[1] < _CTX_CACHE_TTL:
+            return copy.deepcopy(hit[2])
+    value = compute()
+    if value is not None:
+        with _ctx_cache_lock:
+            if len(_ctx_cache) >= _CTX_CACHE_MAX:
+                oldest = min(_ctx_cache, key=lambda k: _ctx_cache[k][1])
+                _ctx_cache.pop(oldest, None)
+            _ctx_cache[key] = (stamp, now, value)
+        return copy.deepcopy(value)
+    return value
+
+
+def item_context(item_id: int) -> dict:
+    return _cached_ctx(("item", item_id), lambda: _item_context(item_id))
+
+
+def skin_context(market_hash_name: str, allow_fetch: bool = True) -> dict | None:
+    return _cached_ctx(("skin", market_hash_name, allow_fetch),
+                       lambda: _skin_context(market_hash_name, allow_fetch))
+
+
 # --------------------------------------------------
 # BAĞLAM: tüm piyasa (ana sayfa)
 # --------------------------------------------------
@@ -613,6 +670,8 @@ def _tracked_items() -> list:
 def clear_context_cache() -> None:
     with _tracked_cache_lock:
         _tracked_cache.update(stamp=None, at=0.0, items=None)
+    with _ctx_cache_lock:
+        _ctx_cache.clear()
 
 
 def _compute_tracked_items() -> list:
@@ -666,6 +725,44 @@ def market_context() -> dict:
 
     today = datetime.now(timezone.utc).date()
     events = load_events()
+    all_market, rows = _all_market_summary()
+    return {
+        "type": "market",
+        "today": today.isoformat(),
+        "currency": "USD (Steam Community Market; all_market = Skinport)",
+        "items": items,
+        "all_market": all_market,
+        "_rows": rows,
+        **_events_block(events, today),
+    }
+
+
+_all_market_cache = {"key": None, "at": 0.0, "value": None}
+
+
+def _all_market_summary():
+    """Tüm piyasa özeti (yükselen/düşen/günlük). Skinport verisi değişmedikçe önbellekten."""
+    import copy
+    import time as _time
+    from . import market_all
+
+    try:
+        market_all._load_index()
+    except Exception:
+        pass
+    key = (market_all._state.get("loaded_at"), datetime.now(timezone.utc).date().isoformat())
+    now = _time.monotonic()
+    with _ctx_cache_lock:
+        if _all_market_cache["key"] == key and now - _all_market_cache["at"] < _CTX_CACHE_TTL:
+            value = _all_market_cache["value"]
+            return copy.deepcopy(value), market_all._state.get("rows") or []
+    all_market, rows = _compute_all_market()
+    with _ctx_cache_lock:
+        _all_market_cache.update(key=key, at=now, value=all_market)
+    return copy.deepcopy(all_market), rows
+
+
+def _compute_all_market():
     all_market, rows = None, []
     try:
         from . import market_all
@@ -682,15 +779,8 @@ def market_context() -> dict:
             all_market["daily"] = daily_market(rows)
     except Exception as error:
         print(f"Tüm piyasa özeti alınamadı: {error}")
-    return {
-        "type": "market",
-        "today": today.isoformat(),
-        "currency": "USD (Steam Community Market; all_market = Skinport)",
-        "items": items,
-        "all_market": all_market,
-        "_rows": rows,
-        **_events_block(events, today),
-    }
+        all_market = None
+    return all_market, rows
 
 
 DAILY_KEYS = ("market_hash_name", "price", "change_24h", "volume_24h", "change_7d", "volume_7d")
@@ -765,7 +855,7 @@ def daily_market(rows: list) -> dict:
     }
     try:
         from . import cases
-        cases._load()
+        cases.ensure_data()   # veri yoksa arka planda çeker, beklemez
         crows = [r for r in cases._state.get("rows") or [] if r.get("price")]
         hot = sorted([r for r in crows if (r.get("volume_24h") or 0) >= 1], key=lambda r: -(r.get("volume_24h") or 0))
         mv = [r for r in crows if (r.get("volume_24h") or 0) >= 5 and r.get("change_24h") is not None
@@ -797,9 +887,11 @@ def rule_answer(ctx: dict, message: str = "", lang: str = "tr", seen=None, rng=N
     lang = norm_lang(lang)
     rng = rng or random.Random()
     seen_counts = Counter(seen or [])
-    message = message or ""
+    raw_message = message or ""
+    # Skin adındaki kelimeler ("Case Hardened", "Hot Rod", "(Field-Tested)") soru niyeti sanılmasın
+    message = intent_text(raw_message, ctx) if raw_message else ""
     intents = ai_engine.detect(message) if message else set()
-    words = ai_engine.fold(message).split()
+    words = ai_engine.fold(raw_message).split()
     subject = ctx.get("display_name")
 
     # Selam / teşekkür / yardım
@@ -824,6 +916,11 @@ def rule_answer(ctx: dict, message: str = "", lang: str = "tr", seen=None, rng=N
                                              page_kind="market")
         if text:
             return {"text": text, "facts": keys, "suggestions": sugg}
+
+    if ctx.get("type") == "market" and "cases" in intents and not ai_engine.parse_budget(message):
+        ans = case_answer(lang, seen_counts)
+        if ans:
+            return _with_disclaimer(ans["text"], ans["facts"], {"signal"}, seen_counts, lang, ans["suggestions"])
 
     if ctx.get("type") == "market":
         facts = ai_engine.market_facts(ctx, message, lang, rng, seen_counts)
@@ -860,6 +957,7 @@ def rule_answer(ctx: dict, message: str = "", lang: str = "tr", seen=None, rng=N
         if not eff:
             eff = {"fallback"} if len(words) >= 2 else {"summary"}
         daily_q = eff == {"daily"}
+        tl_budget = ai_engine.parse_tl_budget(message) if eff == {"budget"} else None
         text, keys, sugg = ai_engine.compose(facts, eff, seen_counts, lang, rng, max_n=7 if daily_q else 5,
                                              suggest_map=ai_engine.SUGGEST_MARKET, page_kind="market",
                                              max_lists=3 if daily_q else 2)
@@ -870,6 +968,10 @@ def rule_answer(ctx: dict, message: str = "", lang: str = "tr", seen=None, rng=N
             text = pick(lang, "Henüz piyasa verisi yok. Backend açıkken birkaç dakika içinde gelir.",
                         "There's no market data yet. It arrives within a few minutes while the backend runs.")
             keys = []
+        if tl_budget and text:
+            rate = _usdtry_cached()
+            text = (f"_{tl_budget:,.0f} TL ≈ {ai_engine.usd(tl_budget / rate)} (1 $ = {rate:.2f} ₺)_\n\n".replace(",", ".")
+                    + text) if rate else text
         return _with_disclaimer(text, keys, eff, seen_counts, lang, sugg)
 
     if ctx.get("no_data") and not ctx.get("profile"):
@@ -878,9 +980,17 @@ def rule_answer(ctx: dict, message: str = "", lang: str = "tr", seen=None, rng=N
                              f"There's no price data for **{ctx.get('display_name') or ctx.get('name')}** yet. Import the Steam history first."),
                 "facts": [], "suggestions": []}
 
+    if "events" in intents and ctx.get("_market_median_7d") is None:
+        try:
+            from . import market_all
+            ctx = {**ctx, "_market_median_7d": market_all.movers(limit=1).get("median_change_7d")}
+        except Exception:
+            pass
     facts = ai_engine.item_facts(ctx, message, lang, rng)
     eff = set(intents)
     forced = set(ai_engine.forced_facts(message))
+    if "price" in intents and ai_engine.TL_RE.search(ai_engine.fold(raw_message)):
+        forced.add("price_now")   # "kaç TL?": fiyatı yeniden söyle, altına TL karşılığı eklenir
     if "deep" in eff and not (eff & {"profit"} and ai_engine.parse_bought_price(message)):
         text, keys, sugg = ai_engine.deep_compose(facts, ai_engine.ITEM_SECTIONS, seen_counts, lang, rng, max_lists=2)
         if text:
@@ -913,7 +1023,119 @@ def rule_answer(ctx: dict, message: str = "", lang: str = "tr", seen=None, rng=N
     if not text:
         text = pick(lang, "Bu skin için yorum yapacak kadar veri yok.", "There isn't enough data on this skin to comment.")
         keys = []
+    tl = _tl_line(ctx, raw_message, intents, lang)
+    if tl:
+        text += "\n\n" + tl
     return _with_disclaimer(text, keys, eff, seen_counts, lang, sugg)
+
+
+def intent_text(message: str, ctx: dict) -> str:
+    """Niyet tespiti için mesajdan bağlamdaki skin adının kelimelerini çıkarır."""
+    words = set()
+
+    def add(c):
+        if not c or c.get("type") != "item":
+            return
+        prof = c.get("profile") or {}
+        base = prof.get("base_name") or c.get("name") or ""
+        words.update(skin_profile.market_all.normalize(base).split())
+        if c.get("wear"):
+            words.update(skin_profile.market_all.normalize(c["wear"]).split())
+
+    if ctx.get("type") == "compare":
+        add(ctx.get("a"))
+        add(ctx.get("b"))
+    else:
+        add(ctx)
+    return nlu.strip_words(message, words) if words else message
+
+
+def _usdtry_cached():
+    """Son bilinen USD/TRY kuru (ağa çıkmaz). Yoksa None."""
+    try:
+        from .routes import fx
+        cached = fx._fx_memory.get("USDTRY")
+        if cached and cached.get("rate"):
+            return float(cached["rate"])
+        with get_connection() as conn:
+            row = conn.execute("SELECT rate FROM fx_cache WHERE pair = 'USDTRY'").fetchone()
+        return float(row["rate"]) if row and row["rate"] else None
+    except Exception:
+        return None
+
+
+ai_engine.fx_rate_fn = _usdtry_cached
+
+
+def _tl_line(ctx, message, intents, lang):
+    if lang == "en" or not ai_engine.TL_RE.search(ai_engine.fold(message)) or "profit" in intents:
+        return None
+    price = ctx.get("last_price") or ((ctx.get("profile") or {}).get("skinport") or {}).get("price")
+    rate = _usdtry_cached()
+    if not price or not rate:
+        return None
+    return f"TL karşılığı: **{price * rate:,.0f} ₺** (1 $ = {rate:.2f} ₺)".replace(",", ".")
+
+
+def case_answer(lang: str, seen_counts=None) -> dict | None:
+    """Kasa açma / kasa piyasası sorusu: beklenen değer (EV) ve kasa endeksi."""
+    seen_counts = seen_counts or {}
+    try:
+        from . import cases
+        cases.ensure_data()   # veri yoksa arka planda çeker, beklemez
+        rows = [r for r in (cases._state.get("rows") or []) if r.get("kind") == "case" and r.get("price")]
+        key_price = cases.KEY_PRICE_USD
+        summ = cases.summary(rows) if rows else None
+    except Exception as error:
+        print(f"Kasa verisi okunamadı: {error}")
+        rows, summ, key_price = [], None, 2.49
+    T = lambda tr, en: en if lang == "en" else tr
+    usd = ai_engine.usd
+    pc = ai_engine.pc
+    if not rows:
+        return {"text": T("Kasa verisi henüz yüklenmedi. **Kasalar** sekmesini bir kez açınca kasa fiyatları ve "
+                          "kasa açma analizi (beklenen değer) gelir; sonra bana tekrar sor.",
+                          "Case data isn't loaded yet. Open the **Cases** tab once to load case prices and the "
+                          "opening analysis (expected value), then ask me again."),
+                "facts": ["cases_none"], "suggestions": []}
+    liquid = [r for r in rows if (r.get("volume_7d") or 0) >= 10 and r.get("ev_ratio") is not None]
+    parts, facts = [], []
+    if liquid:
+        best = sorted(liquid, key=lambda r: -r["ev_ratio"])
+        start = 5 if seen_counts.get("cases_ev") else 0
+        chunk = best[start:start + 5] or best[:5]
+        avg_ratio = sum(r["ev_ratio"] for r in liquid) / len(liquid)
+        lines = "\n".join(
+            f"- {r['market_hash_name']}: {usd(r['price'])} + {usd(key_price)} " + T("anahtar", "key")
+            + f" → EV {usd(r.get('ev'))} (%{r['ev_ratio'] * 100:.0f}"
+            + (T(f", maliyeti çıkarma ihtimali %{r['profit_chance'] * 100:.0f}",
+                 f", {r['profit_chance'] * 100:.0f}% chance to beat the cost") if r.get("profit_chance") is not None else "")
+            + ")" for r in chunk)
+        verdict = (T("Ortalamada kasa açmak **zarar ettirir**", "On average opening cases **loses money**")
+                   if avg_ratio < 1 else T("Bazı kasalarda beklenen değer maliyetin üstünde",
+                                           "Some cases have an expected value above cost"))
+        parts.append(T(f"{verdict}: likit {len(liquid)} kasada açılış maliyetinin ortalama %{avg_ratio * 100:.0f}'i geri dönüyor "
+                       f"(kasa + {usd(key_price)} anahtar). Beklenen değeri en iyi olanlar:\n{lines}",
+                       f"{verdict}: across {len(liquid)} liquid cases you get back {avg_ratio * 100:.0f}% of the opening cost "
+                       f"on average (case + {usd(key_price)} key). Best expected value:\n{lines}"))
+        facts.append("cases_ev")
+    if summ and summ.get("index_7d") is not None:
+        parts.append(T(f"Kasa piyasası (hacim ağırlıklı medyan) 7 günde {pc(summ['index_7d'], lang)}, "
+                       f"30 günde {pc(summ.get('index_30d'), lang)}.",
+                       f"The case market (volume-weighted median) moved {pc(summ['index_7d'], lang)} in 7 days "
+                       f"and {pc(summ.get('index_30d'), lang)} in 30 days."))
+        facts.append("cases_index")
+        g = summ.get("gainer")
+        if g and g.get("change_7d") is not None:
+            parts.append(T(f"Haftanın en çok yükselen kasası {g['market_hash_name']} ({pc(g['change_7d'], lang)}, {usd(g['price'])}).",
+                           f"Top weekly gainer among cases: {g['market_hash_name']} ({pc(g['change_7d'], lang)}, {usd(g['price'])})."))
+    parts.append(T("Kasa açmak kumar gibidir: kasayı tutmak (yatırım) ile açmak (şans) farklı şeyler. "
+                   "Ayrıntı için **Kasalar** sekmesi.",
+                   "Opening cases is gambling: holding a case (investment) and opening it (luck) are different things. "
+                   "See the **Cases** tab for details."))
+    sugg = [T("En çok yükselen kasalar?", "Top gaining cases?"), T("Bugün piyasa nasıl?", "How's the market today?"),
+            T("100 dolara ne alınır?", "What can I buy for $100?")]
+    return {"text": "\n\n".join(parts), "facts": facts, "suggestions": sugg}
 
 
 def _with_disclaimer(text, keys, intents, seen_counts, lang, sugg):
@@ -1119,6 +1341,49 @@ def _market_wide(message, intents, generic_category=False):
     return bool(MARKET_WORDS_RE.search(text))
 
 
+# Piyasa sayfasında son konuşulan skine dönük devam sorusu sayılan konular
+FOCUS_INTENTS = {"wear", "stattrak", "profit", "reliability", "history", "info", "similar", "fee", "signal",
+                 "forecast", "risk", "price", "timing", "events", "liquidity", "more", "deep", "daily", "summary"}
+# Bu kelimeler geçiyorsa soru tek skine değil piyasaya dair
+MARKET_SCOPE_RE = re.compile(
+    r"(piyasa|market|genel|skinler|skins|\bhangi|which|en cok|en iyi|\bmost\b|\btop\b|herkes|\btum|hepsi|butun|"
+    r"listele|neler|bicak|eldiven|knives|gloves|kasa|\bcases?\b|tavsiye|oner|recommend|"
+    # çoğul / genel ifadeler: "fiyatlar", "olanlar", "tahminlerin", "bir şey", "en güvenli"
+    r"\w{2,}(?<!do)(lar|ler|lari|leri|larin|lerin|lara|lere|lardan|lerden)\b|bir (sey|skin|tane)|"
+    r"\ben (guvenli|ucuz|pahali|karli|riskli|populer|degerli|yuksek|dusuk)\w*\s+(skin|yatirim|olan)|"
+    r"\ben (guvenli|karli|riskli|populer) yatirim|"
+    r"major|turnuva|guncelleme|operasyon|\bsite|envanter|inventory|\bkuru\b|\bkur\b|everyone|in general)")
+EXPLICIT_WEAR_RE = re.compile(r"\b(fn|mw|ft|ww|bs|factory new|minimal wear|field.tested|well.worn|battle.scarred)\b")
+EXPLICIT_VARIANT_RE = re.compile(r"\b(st|stattrak|souvenir|hatira)\b")
+
+
+def _variant_switch(message: str, ctx: dict):
+    """"fn'si ne kadar", "st fn kaç" -> aynı skinin istenen aşınma/varyantı. Yoksa None."""
+    if ctx.get("type") != "item":
+        return None
+    text = ai_engine.fold(message)
+    if not (EXPLICIT_WEAR_RE.search(text) or EXPLICIT_VARIANT_RE.search(text)):
+        return None
+    prof = ctx.get("profile") or {}
+    base_name = prof.get("base_name")
+    if not base_name:
+        return None
+    from . import market_all
+    _words, wear, variant = market_all.parse_query(message)
+    if not EXPLICIT_WEAR_RE.search(text):
+        wear = None
+    want_variant = variant or prof.get("variant") or "normal"
+    want_wear = wear or ctx.get("wear") or prof.get("wear")
+    pool = ((market_all._state.get("bases") or {}).get(base_name) or {}).get("variants") or []
+    hit = next((v for v in pool if v["variant"] == want_variant and v.get("wear") == want_wear), None)
+    if hit is None and not wear:
+        cands = [v for v in pool if v["variant"] == want_variant]
+        hit = max(cands, key=lambda v: (v["volume_30d"], v["price"] or 0)) if cands else None
+    if hit is None or hit["market_hash_name"] == ctx.get("market_hash_name"):
+        return None
+    return skin_context(hit["market_hash_name"])
+
+
 def resolve_context(message: str, item_id=None, skin=None, focus=None):
     """Sorunun hangi skin(ler) hakkında olduğunu bulur.
     Dönüş: (ctx, switched) — switched=True ise sayfadakinden farklı bir skine geçildi."""
@@ -1126,13 +1391,15 @@ def resolve_context(message: str, item_id=None, skin=None, focus=None):
     if not message or not skin_profile.has_market_data():
         return base, False
 
-    intents = ai_engine.detect(message)
+    folded = ai_engine.fold(message)
+    intents = ai_engine.detect(intent_text(message, base))
     cur_wear = base.get("wear") if base.get("type") == "item" else None
 
-    # Karşılaştırma: "AK Redline mı AWP Asiimov mu?"
+    # Karşılaştırma: "AK Redline mı AWP Asiimov mu?" (bitişik: "redlinemı vulkanmı")
+    split = nlu.split_particles(message)
     if re.search(r"(\bmi\b|\bmu\b|\bmı\b|\bmü\b|\bvs\b|karsilastir|kiyasla|compare|versus|\bor\b|yoksa|veya)",
-                 ai_engine.fold(message)):
-        parts = skin_profile.split_compare(message)
+                 split):
+        parts = skin_profile.split_compare(split)
         if parts:
             fa = skin_profile.find_skin_in_text(parts[0])
             fb = skin_profile.find_skin_in_text(parts[1])
@@ -1167,17 +1434,34 @@ def resolve_context(message: str, item_id=None, skin=None, focus=None):
             if ctx is not None:
                 return ctx, True
 
+    # Kasa açma / kasa piyasası sorusu ("bu hangi kasadan çıkar?" değil)
+    if base.get("type") == "item" and "cases" in intents and not FOLLOW_UP_RE.search(folded):
+        return market_context(), True
+
     # Skin sayfasında piyasa geneli soru ("ne alabilirim?", "günün revaçta skini")
     if base.get("type") == "item" and _market_wide(message, intents):
         return market_context(), True
 
-    # Piyasa sayfasında son konuşulan skine dair devam sorusu
+    # Aynı skinin başka aşınması/varyantının fiyatı: "fn'si kaç?", "st'si ne kadar?"
+    if base.get("type") == "item" and "price" in intents:
+        ctx = _variant_switch(message, base)
+        if ctx is not None:
+            return ctx, True
+
+    # Piyasa sayfasında son konuşulan skine dair devam sorusu:
+    # "peki riski?", "sat mı tut mu?", "neden düştü?", "fn'si kaç?"
     if base.get("type") == "market" and focus:
-        follow = FOLLOW_UP_RE.search(ai_engine.fold(message)) or (
-            intents & {"wear", "stattrak", "profit", "reliability", "history", "info", "similar", "fee"})
-        if follow and not (intents & {"gainers", "losers", "traded", "summary"}):
+        follow = FOLLOW_UP_RE.search(folded) or (intents & FOCUS_INTENTS)
+        market_scope = (MARKET_SCOPE_RE.search(folded) or intents & (MARKET_WIDE_INTENTS | {"cases", "invest"})
+                        or ai_engine.parse_budget(message)
+                        or any(re.search(p, folded) for p in ai_engine.CATEGORY_WORDS.values()))
+        if follow and not market_scope:
             ctx = skin_context(focus)
             if ctx is not None:
+                if "price" in intents:
+                    other = _variant_switch(message, ctx)
+                    if other is not None:
+                        return other, True
                 return ctx, True
     return base, False
 
@@ -1205,16 +1489,26 @@ def _skin_info(ctx):
     return None, ctx.get("display_name")
 
 
+def ctx_key(ctx: dict) -> str:
+    """Bağlamın kısa anahtarı: "söylenen bilgiler" skin skin ayrı tutulsun diye."""
+    t = ctx.get("type")
+    if t == "item":
+        return ctx.get("market_hash_name") or ""
+    if t in ("weapon", "compare"):
+        return f"@{t}:{ctx.get('display_name')}"
+    return "@market"
+
+
 def explain(item_id: int | None = None, lang: str = "tr", skin: str | None = None) -> dict:
     ctx = build_context(item_id, skin)
     ans = rule_answer(ctx, "", lang)
     mhn, label = _skin_info(ctx)
     return {"reply": ans["text"], "source": "rules", "facts": ans["facts"],
-            "suggestions": ans["suggestions"], "skin": mhn, "skin_label": label}
+            "suggestions": ans["suggestions"], "skin": mhn, "skin_label": label, "ctx_key": ctx_key(ctx)}
 
 
 def chat(message: str, item_id: int | None = None, history=None, mode: str = "auto", lang: str = "tr",
-         skin: str | None = None, focus: str | None = None, seen=None) -> dict:
+         skin: str | None = None, focus: str | None = None, seen=None, seen_map=None) -> dict:
     lang = norm_lang(lang)
     message = (message or "").strip()[:MAX_MESSAGE_CHARS]
     if not message:
@@ -1222,7 +1516,12 @@ def chat(message: str, item_id: int | None = None, history=None, mode: str = "au
 
     ctx, switched = resolve_context(message, item_id, skin, focus)
     mhn, label = _skin_info(ctx)
-    extra = {"skin": mhn, "skin_label": label, "switched": switched}
+    key = ctx_key(ctx)
+    if seen_map is not None:
+        # Yeni istemci: her skin için ayrı "söylendi" listesi. Başka skinde söylenen
+        # bilgi bu skin için tekrar sayılmaz ("Bunu konuşmuştuk" yanlış çıkmasın).
+        seen = list(seen_map.get(key) or [])
+    extra = {"skin": mhn, "skin_label": label, "switched": switched, "ctx_key": key}
 
     notice = None
     if mode != "rules":

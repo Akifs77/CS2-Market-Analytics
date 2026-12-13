@@ -20,6 +20,7 @@ Not: Skinport cevapları Brotli ile sıkıştırılmış gelir; Python'da
 
 from __future__ import annotations
 
+import copy
 import math
 import re
 import threading
@@ -682,6 +683,10 @@ ALIASES = {
     "57": "fiveseven", "scout": "ssg 08", "krieg": "sg 553", "aug": "aug",
     "kasa": "case", "hatira": "souvenir", "hatıra": "souvenir",
     "shadow": "shadow daggers", "huntsman": "huntsman", "flip": "flip",
+    # topluluk kısaltmaları
+    "bfk": "butterfly knife", "dlore": "dragon lore", "tt": "tiger tooth", "ch": "case hardened",
+    "mf": "marble fade", "gd": "gamma doppler", "kc": "kill confirmed", "hb": "hyper beast",
+    "ump": "ump45", "mac": "mac10", "galil": "galil",
 }
 VARIANT_WORDS = {
     "st": "stattrak", "stat": "stattrak", "stattrak": "stattrak", "stattrak™": "stattrak",
@@ -873,10 +878,28 @@ def ensure_data(allow_fetch: bool = True):
     _load_index()
 
 
+_search_cache: dict = {}
+_SEARCH_CACHE_MAX = 512
+
+
 def search(query: str, limit: int = 8, wear: str | None = None, variant: str | None = None):
-    """Hata toleranslı, takma adlı, resimli otomatik tamamlama sonuçları."""
+    """Hata toleranslı, takma adlı, resimli otomatik tamamlama sonuçları.
+    Aynı sorgu (veri değişmedikçe) önbellekten gelir: arama kutusu ve AI asistanı
+    her harfte / her soruda binlerce skini baştan puanlamasın."""
 
     _load_index()
+    key = (query, limit, wear, variant, _state.get("loaded_at"))
+    hit = _search_cache.get(key)
+    if hit is not None:
+        return copy.deepcopy(hit)
+    result = _search(query, limit, wear, variant)
+    if len(_search_cache) >= _SEARCH_CACHE_MAX:
+        _search_cache.clear()
+    _search_cache[key] = result
+    return copy.deepcopy(result)
+
+
+def _search(query: str, limit: int = 8, wear: str | None = None, variant: str | None = None):
     words, q_wear, q_variant = parse_query(query)
     wear = wear or q_wear
     variant = variant or q_variant
