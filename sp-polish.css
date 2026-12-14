@@ -1,0 +1,254 @@
+/* SkinPulse - son rötuş katmanı (Aralık 2026).
+   sp-ui.css'teki "trading desk" yönünü korur; yalnızca boşluk, hiyerarşi,
+   boş durumlar ve tutarlılık düzeltmeleri. En son yüklenir.
+   Geri almak için market.html / item.html'deki sp-polish.css ve
+   sp-polish.js satırlarını silmek yeterli. */
+
+/* ---------- Üst bar: geniş ekranda tek satır ---------- */
+
+@media (min-width: 1361px) {
+    .site-header { flex-wrap: nowrap !important; }
+    .site-header .main-nav { flex: 0 1 auto; margin-left: 28px; }
+    .site-header .main-nav .nav-tab { padding-left: 10px !important; padding-right: 10px !important; }
+    .site-header > .x-header-tools,
+    .site-header > .header-tools { margin-left: auto; flex-wrap: nowrap; }
+}
+@media (min-width: 1361px) and (max-width: 1560px) {
+    .site-header .main-nav .nav-tab { padding-left: 8px !important; padding-right: 8px !important; font-size: 14.5px !important; }
+    .site-header .rh-sb-kbd { display: none !important; }
+}
+/* 1181-1360 arası da iki satır: logo + araçlar üstte, sekmeler altta */
+@media (max-width: 1360px) {
+    .main-nav { margin-left: 0 !important; order: 3; flex-basis: 100%; }
+    .site-header > :not(.brand):not(.main-nav) { margin-left: auto; }
+}
+
+/* ---------- Bölüm başlıkları ---------- */
+
+.terminal-section-heading {
+    gap: 12px 24px;
+}
+.terminal-section-heading .data-label {
+    font-size: 12px !important;
+    color: var(--t-muted) !important;
+    white-space: nowrap;
+}
+/* Durum yazısı + Yenile: başlığın sağında tek blok, sağa yaslı */
+.terminal-section-heading:has(.ma-head-right) {
+    align-items: flex-end !important;
+}
+.ma-head-right {
+    flex-direction: row !important;
+    align-items: center !important;
+    justify-content: flex-end !important;
+    flex-wrap: nowrap !important;
+    max-width: min(720px, 62%);
+    gap: 12px !important;
+}
+.ma-head-right .ma-status, .ma-status {
+    font-size: 12px !important;
+    line-height: 1.45;
+    color: var(--t-muted) !important;
+    text-align: right;
+}
+.ma-head-right .ma-btn-sm { flex: 0 0 auto; }
+
+.section-description {
+    max-width: 78ch;
+    color: var(--t-muted) !important;
+    line-height: 1.6 !important;
+}
+
+/* ---------- Sekme üst boşlukları eşit ---------- */
+/* Alarmlar ve Karşılaştır panelleri 70px boşlukla başlıyordu; diğer sekmelerle aynı hizaya çekildi. */
+.terminal-main .alerts-section,
+.terminal-main .comparison-section,
+.terminal-main .notification-history-section {
+    margin-top: 18px !important;
+    margin-bottom: 24px !important;
+}
+/* Boş mesaj satırları yer kaplamasın */
+.terminal-main :is(.alert-message, .comparison-message, #predictionMessage, #accuracyMessage):empty { display: none !important; }
+
+/* ---------- Düğme hiyerarşisi ---------- */
+/* Her bölümde tek ana (sarı) düğme; yenile / temizle / bildirim gibi
+   yardımcı işler çerçeveli, silme kırmızı çerçeveli. */
+
+.terminal-main :is(#refreshAlertsButton, #enableNotificationsButton,
+    #refreshHistoryButton, #clearHistoryFilterButton, #filterHistoryButton) {
+    background: transparent !important;
+    color: var(--t-text) !important;
+    border: 1px solid var(--t-border-2) !important;
+    font-weight: 500 !important;
+}
+.terminal-main :is(#refreshAlertsButton, #enableNotificationsButton,
+    #refreshHistoryButton, #clearHistoryFilterButton, #filterHistoryButton):hover {
+    border-color: var(--t-yellow-2) !important;
+}
+.terminal-main #deleteHistoryButton {
+    background: transparent !important;
+    color: var(--t-red) !important;
+    border: 1px solid color-mix(in srgb, var(--t-red) 55%, transparent) !important;
+    font-weight: 500 !important;
+}
+.terminal-main #deleteHistoryButton:hover {
+    background: color-mix(in srgb, var(--t-red) 12%, transparent) !important;
+}
+.alerts-list-heading { align-items: center !important; gap: 12px; }
+.alert-actions, .history-filter-actions {
+    display: flex !important;
+    align-items: center !important;
+    gap: 8px !important;
+    flex-wrap: wrap;
+}
+.alert-actions button, .history-filter-actions button { margin: 0 !important; min-height: 36px !important; height: 36px; padding: 0 14px !important; }
+.history-filter-actions { align-self: end; }
+.terminal-main .history-filters {
+    background: var(--t-panel-2) !important;
+    border: 1px solid var(--t-border) !important;
+    border-radius: 4px !important;
+}
+
+/* ---------- Küçük etiketler okunur olsun ---------- */
+
+.stat-card > span,
+.stats-grid .stat-card span:first-child {
+    font-size: 12px !important;
+    color: var(--t-muted) !important;
+    letter-spacing: 0 !important;
+}
+.stat-card strong {
+    font-family: var(--sp-display) !important;
+    font-variant-numeric: tabular-nums;
+}
+.terminal-main label,
+.alert-input-group label {
+    font-size: 12px !important;
+    letter-spacing: 0 !important;
+    font-weight: 500 !important;
+    color: var(--t-muted) !important;
+}
+
+/* Değer gelmemiş KPI'lar ("--", "-", "—") soluk görünsün */
+.sp-placeholder { color: var(--t-muted) !important; opacity: .55; }
+
+/* ---------- Grafik boş durumları ---------- */
+/* sp-polish.js grafik henüz çizilmemiş kutulara .sp-chart-empty ekler. */
+
+.sp-chart-empty {
+    position: relative;
+    height: 180px !important;
+    min-height: 0 !important;
+    background:
+        repeating-linear-gradient(0deg, transparent 0 35px, color-mix(in srgb, var(--t-border) 55%, transparent) 35px 36px),
+        var(--t-panel-2) !important;
+    border: 1px dashed var(--t-border-2) !important;
+}
+.sp-chart-empty > canvas { visibility: hidden; }
+.sp-chart-empty::after {
+    content: attr(data-sp-empty);
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    width: max-content;
+    max-width: min(86%, 460px);
+    padding: 8px 14px;
+    text-align: center;
+    font-size: 13px;
+    line-height: 1.5;
+    color: var(--t-muted);
+    background: var(--t-panel);
+    border: 1px solid var(--t-border);
+    border-radius: 4px;
+    pointer-events: none;
+}
+/* Başlık kutunun içindeyse (Fiyat geçmişi, Karşılaştırma) görünür kalsın */
+.sp-chart-empty > :not(canvas) { position: relative; z-index: 1; }
+
+/* İçi boş alt bölümleri gizle */
+.comparison-volatility:has(#volatilityCards:empty) { display: none; }
+#comparisonCards:empty { display: none; }
+
+/* ---------- Katalog karşılaştırma: sayfanın geri kalanıyla aynı dil ---------- */
+
+.catalog-comparison {
+    background: transparent !important;
+    border: 0 !important;
+    border-top: 1px solid var(--t-border) !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    padding: 28px 0 0 !important;
+    margin-top: 28px !important;
+}
+.catalog-comparison h2 { color: var(--t-text) !important; }
+.catalog-comparison label {
+    color: var(--t-muted) !important;
+    font-size: 12px !important;
+    font-weight: 500 !important;
+    text-transform: none !important;
+}
+.catalog-comparison select {
+    background: var(--t-bg) !important;
+    border: 1px solid var(--t-border-2) !important;
+    color: var(--t-text) !important;
+    min-height: 42px;
+}
+.catalog-comparison #compareSkinsButton {
+    background: var(--t-yellow) !important;
+    color: #141619 !important;
+    border: 0 !important;
+    margin-top: 14px;
+}
+html[data-theme="light"] .catalog-comparison #compareSkinsButton { background: var(--t-yellow-2) !important; }
+.catalog-comparison .comparison-message { margin-top: 10px !important; color: var(--t-muted) !important; }
+
+/* ---------- Yükleniyor / boş mesajları ---------- */
+
+.terminal-main :is(.empty-state, .empty-message, .alerts-empty, .history-empty,
+    #alertsContainer > p, #notificationHistoryContainer > p) {
+    color: var(--t-muted) !important;
+    font-size: 14px !important;
+    padding: 18px 0 !important;
+}
+
+/* ---------- Detay sayfası ---------- */
+
+#itemChange.positive, .detail-change.positive { color: var(--t-green) !important; }
+#itemChange.negative, .detail-change.negative { color: var(--t-red) !important; }
+
+/* ---------- Tahmin paneli ---------- */
+
+/* Dört kutunun hepsi sarıydı: fiyatlar düz metin, değişim yön rengi, model adı küçük */
+.forecast-stats .detail-stat-card strong,
+.prediction-stats .stat-card > p {
+    color: var(--t-text) !important;
+}
+#forecastModel {
+    font-size: 18px !important;
+    line-height: 1.3 !important;
+    font-family: var(--sp-body) !important;
+    font-weight: 600 !important;
+}
+#forecastChange.positive { color: var(--t-green) !important; }
+#forecastChange.negative { color: var(--t-red) !important; }
+
+/* Tablolarda sayı sütunlarının başlığı sayıyla aynı tarafa yaslı */
+.fx-table.fx-scen th:not(:first-child),
+.fx-table.fx-rec th:nth-child(n+2):nth-child(-n+5),
+.fx-table th.num, .fx-table td.num { text-align: right !important; }
+.fx-table th { font-size: 12px !important; }
+.fx-table td { font-variant-numeric: tabular-nums; }
+
+/* ---------- Mobil ---------- */
+
+@media (max-width: 760px) {
+    .ma-head-right { max-width: 100%; flex-wrap: wrap !important; justify-content: flex-start !important; }
+    .ma-head-right .ma-status { text-align: left; }
+    .terminal-section-heading:has(.ma-head-right) { align-items: flex-start !important; }
+    .sp-chart-empty { height: 150px !important; }
+    .history-filter-actions { width: 100%; }
+    .prediction-controls { grid-template-columns: minmax(0, 1fr) !important; }
+    .prediction-controls > * { min-width: 0; width: 100%; }
+    .history-filter-actions button { flex: 1 1 auto; }
+}
