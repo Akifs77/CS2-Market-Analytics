@@ -7,7 +7,7 @@ import math
 
 import analysis
 
-from ..config import OVERVIEW_SPARK_POINTS, OVERVIEW_STALE_DAYS
+from ..config import OVERVIEW_GAP_DAYS, OVERVIEW_SPARK_POINTS, OVERVIEW_STALE_DAYS
 from .. import speed
 from ..db import get_connection, load_item_series
 from ..pricing import parse_price
@@ -266,6 +266,19 @@ def get_market_overview(days: int = 30):
         window = [(d, p) for d, p in regular if d >= item_start]
         partial = regular[0][0] > item_start
 
+        # Uzun veri boşluğu (ör. Steam geçmişi 2024'te bitmiş, sonra yalnızca
+        # güncel fiyat var): dönem başı fiyatı aylar önceki son satıştan
+        # taşınırsa sahte bir "+%77" çıkar. Böyle durumda dönem, boşluktan
+        # sonraki ilk gerçek kayıttan başlar ve kısa geçmiş sayılır.
+        observed = [point["date"] for point in series]
+        before = [d for d in observed if d <= item_start]
+        gap = bool(before) and (item_start - before[-1]).days > OVERVIEW_GAP_DAYS
+        if gap:
+            after = [d for d in observed if d > item_start]
+            if after:
+                window = [(d, p) for d, p in regular if d >= after[0]]
+            partial = True
+
         anchor_price = window[0][1] if window else None
         change = None
         if anchor_price:
@@ -328,11 +341,12 @@ def get_market_overview(days: int = 30):
             "data_age_days": age_days,
             "stale": stale,
             "partial": partial,
+            "data_gap": gap,
             "history_days": len(series),
             "sparkline": spark,
         })
 
-        if not stale and regular[0][0] <= window_start:
+        if not stale and not gap and regular[0][0] <= window_start:
             index_members.append(regular)
 
     # Eşit ağırlıklı (geometrik) endeks: her skin dönem başında 100 kabul edilir.
@@ -364,7 +378,7 @@ def get_market_overview(days: int = 30):
                 })
             day += timedelta(days=1)
 
-    changes = [r["change_percent"] for r in results if r["change_percent"] is not None and not r["stale"]]
+    changes = [r["change_percent"] for r in results if r["change_percent"] is not None and not r["stale"] and not r["data_gap"]]
     rising = sum(1 for c in changes if c > 0.5)
     falling = sum(1 for c in changes if c < -0.5)
     flat = len(changes) - rising - falling

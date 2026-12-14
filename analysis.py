@@ -16,6 +16,7 @@ Seri kuralları:
 from __future__ import annotations
 
 import math
+from bisect import bisect_right
 from datetime import date, datetime, timedelta, timezone
 
 BAND_Z_90 = 1.6449
@@ -27,6 +28,8 @@ BAND_INFLATION_30 = 0.15
 MEAN_REVERSION_TAU = 45.0
 ENSEMBLE_MEMBERS = ("naive", "holt", "moving_average", "mean_reversion")
 MIN_TEST_ORIGINS = 20
+# Bu kadar günden uzun kayıt boşluğunda eski fiyat "değişim" hesabına taşınmaz.
+GAP_DAYS = 60
 
 MODEL_NAMES_EN = {
     "naive": "Constant price (naive)",
@@ -320,11 +323,18 @@ def compute_metrics(series: list[dict], days: int, today: date | None = None) ->
         d: (s7, s30) for d, s7, s30 in zip(reg_dates, sma7, sma30)
     }
 
+    obs_dates = [p["date"] for p in series]
+
     def change_since(days_back):
         if not regular:
             return None
         target = regular[-1][0] - timedelta(days=days_back)
         if target < regular[0][0]:
+            return None
+        # Hedef günün fiyatı aylar önceki son satıştan taşınıyorsa (veri
+        # boşluğu) değişim anlamsızdır: sahte "+%77" yerine None.
+        k = bisect_right(obs_dates, target)
+        if k and (target - obs_dates[k - 1]).days > GAP_DAYS:
             return None
         past = reg_prices[(target - regular[0][0]).days]
         return (reg_prices[-1] / past - 1) * 100 if past else None
@@ -1435,12 +1445,24 @@ SIGNAL_DISCLAIMER = (
 )
 
 
+def recent_segment(series: list[dict], gap_days: int = GAP_DAYS) -> list[dict]:
+    """Kayıtlar arasında gap_days'ten uzun boşluk varsa son boşluktan sonraki bölüm."""
+    for i in range(len(series) - 1, 0, -1):
+        if (series[i]["date"] - series[i - 1]["date"]).days > gap_days:
+            return series[i:]
+    return series
+
+
 def signal(series: list[dict], horizon: int = 30) -> dict:
     """RSI, ortalamalara uzaklık, 1 yıllık aralık, trend ve tahmini
     birleştirip 'ucuz / nötr / pahalı görünüyor' etiketi üretir.
 
     Pozitif puan = ucuz görünüyor, negatif puan = pahalı görünüyor.
     """
+
+    # Uzun veri boşluğundan önceki eski fiyatlar (ör. 2 yıl önce biten Steam
+    # geçmişi) RSI ve ortalamaları bozmasın: yalnızca son kesintisiz bölüm.
+    series = recent_segment(series)
 
     if len(series) < 30:
         return {

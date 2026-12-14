@@ -7,7 +7,7 @@
 
 # SkinPulse: CS2 Skin Market Analytics
 
-**SkinPulse** (formerly "CS2 Market Analytics") is a full-stack web app that tracks Counter-Strike 2 skin prices from the Steam Community Market, analyzes their price history and forecasts future prices with models that are evaluated by a walk-forward backtest.
+**SkinPulse** (formerly "CS2 Market Analytics") is a full-stack web app that tracks Counter-Strike 2 skin prices from the Steam Community Market and Skinport, analyzes their price history and forecasts future prices with models that are evaluated by a walk-forward backtest.
 
 **🔗 Live demo: [cs2-market-analytics.onrender.com](https://cs2-market-analytics.onrender.com)** (free hosting: the first visit after a quiet period can take about a minute to wake up)
 
@@ -15,10 +15,10 @@
 
 ## Features
 
-- **Live prices:** fetches current prices from the Steam Community Market (USD), caches them for 15 minutes and refreshes them in the background.
+- **Live prices:** fetches current prices from the Steam Community Market (USD), caches them for 15 minutes and refreshes them in the background. When Steam can't be reached (as on the hosted demo), the price is estimated from Skinport sales scaled to the skin's usual Steam/Skinport ratio and labelled as such.
 - **Long price history:** imports each skin's full daily median sale price and volume from Steam's price history and merges it with the prices the app collects itself.
 - **Analysis:** returns, volatility, max drawdown, RSI, moving averages, 1-year range and liquidity for every skin.
-- **Forecasting with a backtest:** five models (naive, drift, 30-day moving average, Holt exponential smoothing, 60-day linear regression) are compared on a walk-forward backtest. The model with the lowest error is used for the forecast, with an empirical 90% interval built from its own past errors.
+- **Forecasting with a backtest:** seven models (naive, drift, 30-day moving average, Holt exponential smoothing, 60-day linear regression, return to the 90-day median, and a blend of four of them) are compared on a 240-day walk-forward backtest. A model only replaces "price stays the same" if it beats it by at least 3%, and the 90% interval is calibrated on the model's own past errors. Each forecast shows scenarios (bad / expected / good case for 7, 14 and 30 days), the model's track record, a model table, the data used and the risks.
 - **Buy/sell signal:** combines RSI, distance to the 90-day average, 1-year range, trend and the forecast into a simple "looks cheap / neutral / looks expensive" score.
 - **Wear comparison:** compares Factory New, Minimal Wear, Field-Tested, Well-Worn and Battle-Scarred prices of the same skin.
 - **Inventory:** tracks the skins you own with buy price, profit/loss and the net amount after the Steam fee.
@@ -28,12 +28,17 @@
 - **All skins, not just the watchlist:** the Market tab lists every CS2 weapon, knife and glove skin (about 14,000 items with wears, StatTrak and Souvenir) with price, 24h / 7d / 30d change, sales volume, liquidity, a 30-day forecast and a signal. Data comes from Skinport's free API in one request and is refreshed every 15 minutes; the app also stores a daily price for every skin so its own history grows over time. Click any skin for a detail window with a deep analysis (Steam price history on demand, cached for 12 hours). The overview shows market-wide breadth, top gainers / losers (thinly traded outliers filtered out) and the most traded skins.
 - **Skins of the Week:** the overview opens with automatically picked cards (star of the week, biggest drop, most popular, possible deal, knife and gloves of the week, hype spike, priciest sale) and a strip of featured skins. Tables and search rank important skins (popular and valuable) first.
 - **Cases:** a Cases tab analyses every CS2 weapon case (plus sticker/autograph capsules and souvenir packages) like the skins: price, 24h / 7d / 30d change, volume, a 30-day forecast, a signal and a volume-weighted case index. Each weapon case also gets a case-opening analysis: the expected value of one opening from the current prices of the skins inside and Valve's published drop odds, compared with the case + key cost, and the chance to get back more than the cost.
-- **Pro inventories:** a Pros tab lists every player of the top 10 HLTV teams, grouped by team, with the skins they use in matches (hand-curated in `server/pro_data.py`) and each team's total value, each valued at current Skinport prices (Doppler phases included); click a skin for its full analysis. A box values any public Steam inventory from a profile link, custom URL or SteamID64 (cached 30 min, friendly messages for private inventories and Steam rate limits).
+- **Pro inventories:** a Pros tab lists every player of the top 10 HLTV teams, grouped by team, with the skins they use in matches (hand-curated in `server/pro_data.py`) and each team's total value, each valued at current Skinport prices (Doppler phases included); click a skin for its full analysis.
+- **Steam inventory analysis:** paste any public Steam profile (link, custom URL or SteamID64) for a full report: per-item float and pattern, StatTrak/Souvenir, stickers and charms, name tags, trade lock, 24h / 7d / 30d change, 30-day forecast, liquidity and estimated days to sell; a portfolio summary (value after Steam and Skinport fees, risk, diversification, concentration), a past and forecast value chart, the saved value history, top gainers and losers, breakdowns by weapon, rarity, wear and collection, and hold / sell / watch ideas. Results are cached for 30 minutes, with friendly messages for private inventories and Steam rate limits.
 - **Smart search:** autocomplete with images and prices, typo tolerance, Turkish and short aliases ("kelebek", "deagle", "ak"), wear and StatTrak shortcuts ("ak redline ft", "st awp"), recent searches and keyboard navigation (press `/` to focus).
-- **CS2 AI assistant:** a chat panel on every page that explains the forecasts, backtests and signals in the selected language (Turkish or English). It answers with Claude (Anthropic API) when a key is set, grounded only in the site's own data, and falls back to a free rule-based engine otherwise. It answers daily questions ("what happened in the market today?", "what did this skin do yesterday?") from the last 24 hours of sales and the site's own daily records, and "detailed analysis" gives a sectioned report (price, trend, forecast, reliability, signal, risk, wears, events) with a one-line verdict.
+- **Tracked skin index:** the overview chart shows the tracked skins as one equal-weighted index (100 = start of the period) with highs, lows and a summary strip. Skins with a long gap in their data are left out so an old price can't fake a jump.
+- **CS2 AI assistant:** a chat panel on every page that explains the forecasts, backtests and signals in the selected language (Turkish or English). It answers with Claude (Anthropic API) when a key is set, grounded only in the site's own data, and falls back to a free rule-based engine otherwise. It answers daily questions ("what happened in the market today?", "what did this skin do yesterday?") from the last 24 hours of sales and the site's own daily records, and "detailed analysis" gives a sectioned report (price, trend, forecast, reliability, signal, risk, wears, events) with a one-line verdict. It understands typos, Turkish suffixes and slang, Turkish skin nicknames and short forms ("asimov", "kaplan dişi", "bfk"), follow-up questions, budgets in dollars or lira, "why did it drop?" and case-opening questions, and answers repeat questions in milliseconds thanks to context caches.
   The free engine builds dozens of skin-specific facts (wear and StatTrak price gaps, float range and missing wears, Steam vs Skinport gap, supply, peers, collection, backtest details), picks the ones that match the question, remembers what it already said so it doesn't repeat itself, and works for any skin: name one on the market page ("AK Redline vs AWP Asiimov", "I bought at $80", "what can I get for $100?").
+- **Command palette and sell calculator:** `Ctrl+K` (or `⌘K`) searches skins, recent views, tabs and settings from anywhere; skin pages have a sell calculator (what you get after Steam's 5% + 10% fee or a Skinport fee) and a sticky name / price strip.
 - **Quality-of-life tools:** a three-column overview (personal sidebar with favorites, recently viewed skins and quick actions; quick-info sidebar with key stats, market sentiment, your alerts, a one-click price alert and the event calendar), favorites for any skin, keyboard shortcuts (press `?`), shareable tab links (`market.html#alerts`), CSV export of the tables and copy-link buttons.
 - **Ready to deploy:** one Docker container serves pages and API (`render.yaml` for a free Render deploy), public mode keeps every visitor's alerts and inventory in their own browser with export/import, a footer shows the data source and last update, plus favicon, link previews and a 404 page.
+- **Search engines and AI search:** server-rendered, JavaScript-free pages for every skin (`/skins`, `/skin/<slug>`, English under `/en/`) with structured data, a dynamic `sitemap.xml`, `robots.txt` and `/llms.txt` (details below).
+- **Fast and safe in public:** gzip, versioned asset caching, WebP images and response caches; rate limits for the AI chat and Steam lookups, security headers, and no API docs or private data on the public site.
 - **Turkish / English:** a TR/EN switch in the header translates every page, the charts, notifications and the assistant's answers. The choice is saved in the browser.
 - Light and dark theme, mobile layout.
 
@@ -50,10 +55,10 @@
 
 ## How the forecast works
 
-1. **Building the series:** Steam's daily median sale prices are used where they exist. Days after that come from the prices this app records. Days without sales are filled with the previous price (no sale = no price change).
-2. **Walk-forward backtest:** for each of the last 120 days, every model sees only the data up to that day and predicts 1 to N days ahead. The prediction is then compared with the real price. This gives MAE, MAPE, RMSE and directional accuracy for every model without looking into the future.
-3. **Model choice:** the model with the lowest MAE wins. The app also reports whether it beats the naive "price stays the same" baseline, because for many skins it does not.
-4. **Interval:** the 90% band comes from the winning model's own backtest errors, so it widens when the model has been wrong before.
+1. **Building the series:** Steam's daily median sale prices are used where they exist. Days after that come from the prices this app records. Days without sales are filled with the previous price (no sale = no price change). A gap longer than 60 days is not bridged for period changes and the buy/sell signal: they use only the data after the gap, so a price from two years ago can't show up as "+77% this month".
+2. **Walk-forward backtest:** for each of the last 240 days, every model sees only the data up to that day and predicts 1 to N days ahead. The prediction is then compared with the real price. This gives MAE, MAPE, RMSE, directional accuracy and the win rate against the naive baseline for every model without looking into the future.
+3. **Model choice:** the model with the lowest MAE wins, but only if it beats "price stays the same" by at least 3%; otherwise the naive forecast is used and the page says so, because for many skins prices behave like a random walk.
+4. **Interval:** the 90% band comes from the winning model's own backtest errors, widened slightly for longer horizons and checked on newer data than it was built on, so it covers about 90% of real outcomes.
 5. **Events (Majors, cases, updates, Steam sales):** `market_events.py` holds a calendar of past and announced events. For each event type the app measures how this skin reacted in its own history (price change in the event window minus its normal trend) and blends that with a small, cautious default for the item type (e.g. souvenirs soften during a Major, prices dip during Steam sales). Events inside the forecast horizon shift the forecast; game updates only widen the interval because their direction can't be known.
 6. **Explanation:** every forecast comes with a "what is this based on?" panel: the factors and their weights, a 0–100 confidence score (history length, backtest gain, direction accuracy, forecast error, event uncertainty), the events included, the skin's past event reactions and the full reasoning, in Turkish or English.
 
@@ -73,10 +78,19 @@ server/
   pricing.py             Steam price fetch, cache, alert checks
   tasks.py               background price updater, history importer, alert watcher
   assistant.py           CS2 AI: context builder, Claude call, rule-based fallback
+  ai_engine.py           CS2 AI rule engine: intent detection and answer building
+  nlu.py                 question understanding: typos, Turkish suffixes, skin nicknames
+  skin_profile.py        per-skin facts used by the assistant
   i18n.py                English labels for the assistant's answers
   market_all.py          all skins: Skinport summary, catalog, smart search, per-skin analysis
-  deploy.py              public mode, admin key, CORS from env, rate limit, serves the pages
-  routes/                API endpoints: items, analytics, forecast, alerts, wear, inventory, fx, assistant, market, public
+  skinport_fallback.py   Skinport-based price when Steam can't be reached
+  cases.py               case prices and case-opening expected value
+  pros.py, pro_data.py   pro player skins and Steam inventory lookup
+  inventory_insights.py  deep Steam inventory analysis (float, stickers, risk, advice)
+  seo.py, site.py        /skins and /skin pages, llms.txt, sitemap, robots, analytics snippet
+  speed.py               gzip and caching helpers
+  deploy.py              public mode, admin key, CORS from env, rate limits, security headers, serves the pages
+  routes/                API endpoints: items, analytics, forecast, alerts, wear, inventory, fx, assistant, market, catalog, cases, pros, public
 tests/                   pytest tests (temporary database, no network)
 index.html, intro.*      landing page (hero, live ticker, features) -> "Piyasaya gir"
 market.html, script.js   dashboard (overview, market, inventory, compare, history, prediction, alerts, explorer)
@@ -91,7 +105,14 @@ Dockerfile, render.yaml  one-container deploy (Render Blueprint)
 extras.js, *-extras.js   currency, theme, notifications, signals, wear comparison, events
 ai.js, ai.css            CS2 AI chat panel
 market-all.js/.css       smart search, All Skins table, skin analysis window, market pulse
+forecast-explain.*       "what is this based on?" forecast panel
+cases.*, pros.*          Cases and Pros tabs; pros-inv.* = Steam inventory report
+rahat.*, kolaylik.*      command palette, sell calculator, favorites, shortcuts, CSV
+skin-picker.*            all-skins picker on Price History and Compare
+bg-pattern.*, endeks.css CS-themed backgrounds, index chart
+sp-ui.css, sp-intro.css  current visual layer on top of style.css / intro.css
 style.css, theme.css, extras.css
+tools/                   make_seed.py (seed database), make_bg.py (background patterns)
 ```
 
 ## Running it locally
@@ -150,6 +171,8 @@ Other hosts: the `Dockerfile` runs anywhere that runs containers (Koyeb, Fly.io,
 | `ANTHROPIC_API_KEY` | – | Optional, enables Claude in CS2 AI |
 | `CS2_AI_DAILY_LIMIT` | 100 | Claude calls per day |
 | `CS2_CHAT_LIMIT` | 20 | Questions per visitor per 10 min (public mode) |
+| `CS2_CHAT_GLOBAL_LIMIT` | 300 | Questions for the whole site per 10 min (public mode) |
+| `CS2_STEAM_LOOKUP_LIMIT` | 15 | Steam inventory lookups per visitor per 10 min |
 | `CS2_SITE_URL` | Render address | Your own domain, e.g. `https://skinpulse.gg`. Used in og:url, canonical, `sitemap.xml`, `robots.txt` |
 | `CS2_FORCE_SITE_URL` | off | `1` = 301-redirect page requests from other hosts (e.g. onrender.com) to `CS2_SITE_URL`. Turn on only after the domain works |
 | `CS2_GOATCOUNTER` | – | GoatCounter site code (free, cookieless visitor stats) |
@@ -217,6 +240,12 @@ The tests use a temporary database and block all network calls, so they never to
 | GET, POST, DELETE | `/alerts` | price alerts |
 | GET, POST, PUT, DELETE | `/inventory` | inventory with profit/loss |
 | GET | `/fx/usdtry` | USD/TRY rate |
+| GET | `/cases`, `/cases/detail` | all cases with analysis / one case with opening EV |
+| GET | `/pros` | pro players and their skins |
+| GET | `/pros/inventory` | value and analyse a public Steam inventory (`profile` = link, custom URL or SteamID64) |
+| GET | `/catalog/skin` | catalog info for one skin (float range, rarity, collection) |
+| GET | `/skins`, `/skin/{slug}`, `/en/...` | server-rendered skin pages for search engines |
+| GET | `/sitemap.xml`, `/robots.txt`, `/llms.txt`, `/healthz` | site files and health check |
 | POST | `/assistant/chat` | ask CS2 AI (Claude or rule-based) |
 | GET | `/assistant/explain` | instant rule-based summary of a skin or the market |
 
@@ -238,6 +267,8 @@ This project is not affiliated with Valve or Steam.
 Market sekmesindeki **Tüm Skinler** tablosu takip listesinden bağımsız olarak bütün skinleri (yaklaşık 14 bin eşya) fiyat, değişim, hacim, 30 günlük tahmin ve sinyal ile gösterir; veri Skinport'tan tek istekte gelir ve 15 dakikada bir yenilenir. Arama çubuğu resimli otomatik tamamlama, yazım hatası toleransı ve "ak redline ft", "st awp", "kelebek fade" gibi kısaltmalarla çalışır. İlk kurulumda `pip install -r requirements.txt` (yeni: `brotli`) çalıştırın.
 
 Genel Bakış üç sütunludur: solda favoriler, son bakılan skinler ve hızlı işlemler; sağda hızlı bilgi, piyasa duyarlılığı, alarmlar, tek tıkla fiyat alarmı ve piyasa takvimi. Her skin favorilere eklenebilir, `?` tuşu klavye kısayollarını gösterir, tablolar CSV olarak indirilebilir.
+
+Diğer özellikler: **Kasalar** sekmesi (kasa fiyatları ve kasa açmanın beklenen değeri), **E-sporcular** sekmesi (HLTV ilk 10 takımın skinleri) ve herhangi bir herkese açık Steam envanterinin derin analizi (float, desen, çıkartma, risk, çeşitlilik, tut/sat/izle önerileri), yedi modelli ve geri testle seçilen **tahmin** (senaryolar, geçmiş karnesi, riskler), yazım hatası ve argoyu anlayan **CS2 AI**, `Ctrl+K` komut paleti, satış hesaplayıcı ve Google/yapay zeka aramaları için JavaScript'siz `/skins` ve `/skin/<ad>` sayfaları.
 
 Sağ üstteki TR/EN düğmesi tüm siteyi (grafikler, bildirimler ve CS2 AI cevapları dahil) Türkçe ya da İngilizce yapar. Yeni bir metin eklerken Türkçe ve İngilizce karşılığını `i18n-dict.js` dosyasına bir satır olarak yazmak yeterli.
 

@@ -19,6 +19,8 @@ NO_MARKET_RECHECK_HOURS = 6
 # Genel bakış (overview) ayarları.
 OVERVIEW_STALE_DAYS = 30
 OVERVIEW_SPARK_POINTS = 60
+# Dönem başından önceki son gerçek kayıt bundan eskiyse fiyat taşınmaz (veri boşluğu).
+OVERVIEW_GAP_DAYS = 60
 
 # Aşınma karşılaştırma, döviz ve envanter ayarları.
 WEAR_ORDER = [

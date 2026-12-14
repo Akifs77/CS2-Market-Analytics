@@ -326,12 +326,19 @@ def item_facts(ctx: dict, message: str, lang: str, rng: random.Random) -> list:
                  if sp.get("price") else "")
         sp_en = (f" On Skinport recent sales sit around {usd(sp['price'])} with {sp.get('listings') or 0} listings."
                  if sp.get("price") else "")
-        b.add("price_now", {"price", "summary", "daily"}, 9, [
-            (f"**{name}** Steam'de günlük medyan **{usd(price)}** seviyesinde ({ctx.get('last_price_date')}).{live_tr}{sp_tr}",
-             f"**{name}** trades around **{usd(price)}** (Steam daily median, {ctx.get('last_price_date')}).{live_en}{sp_en}"),
-            (f"Son günlük satış fiyatına göre **{name}** = **{usd(price)}**.{live_tr}{sp_tr}",
-             f"By the last daily sale price, **{name}** = **{usd(price)}**.{live_en}{sp_en}"),
-        ])
+        if (ctx.get("live_steam") or {}).get("skinport_estimate"):
+            # Steam'e ulaşılamadı: güncel fiyat Skinport satışlarından tahmin; "Steam'de" denmez.
+            b.add("price_now", {"price", "summary", "daily"}, 9, [
+                (f"**{name}** şu an **{usd(price)}** civarında (Steam'e ulaşılamadığı için Skinport satışlarından hesaplandı).{sp_tr}",
+                 f"**{name}** is around **{usd(price)}** right now (estimated from Skinport sales because Steam couldn't be reached).{sp_en}"),
+            ])
+        else:
+            b.add("price_now", {"price", "summary", "daily"}, 9, [
+                (f"**{name}** Steam'de günlük medyan **{usd(price)}** seviyesinde ({ctx.get('last_price_date')}).{live_tr}{sp_tr}",
+                 f"**{name}** trades around **{usd(price)}** (Steam daily median, {ctx.get('last_price_date')}).{live_en}{sp_en}"),
+                (f"Son günlük satış fiyatına göre **{name}** = **{usd(price)}**.{live_tr}{sp_tr}",
+                 f"By the last daily sale price, **{name}** = **{usd(price)}**.{live_en}{sp_en}"),
+            ])
         if stale > 7:
             b.add("stale", {"price", "summary", "signal"}, 9, [
                 (f"⚠️ Dikkat: son Steam fiyat kaydı {stale} gün önce; bu skin Steam'de az el değiştiriyor olabilir.",
@@ -453,8 +460,13 @@ def item_facts(ctx: dict, message: str, lang: str, rng: random.Random) -> list:
         ])
 
     # 2) Fiyat hikâyesi (momentum) ----------------------------------
-    c7 = ind.get("change_7d_percent") if has_series else sp.get("change_7d")
-    c30 = ind.get("change_30d_percent") if has_series else sp.get("change_30d")
+    c7 = ind.get("change_7d_percent") if has_series else None
+    c30 = ind.get("change_30d_percent") if has_series else None
+    # Kendi serisinde veri boşluğu varsa (değişim None) Skinport'un değişimi kullanılır.
+    if c7 is None:
+        c7 = sp.get("change_7d")
+    if c30 is None:
+        c30 = sp.get("change_30d")
     c365 = ind.get("change_365d_percent")
     if c7 is not None or c30 is not None:
         c7v, c30v = c7 or 0, c30 or 0

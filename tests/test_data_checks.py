@@ -52,3 +52,52 @@ def test_one_off_sale_does_not_blow_up_range_or_change():
     assert r["range_30d"][1] <= 3 * 22.6 + 0.01
     assert r["avg_30d"] == 22.6
     assert abs(r["change_30d"]) < 15
+
+
+def test_overview_ignores_long_data_gap(client):
+    """Steam geçmişi aylar önce bitip yalnızca güncel fiyat varsa sahte değişim gösterilmez."""
+    today = date.today()
+    with get_connection() as conn:
+        cur = conn.execute("INSERT INTO items (name, price, change) VALUES ('Gap | Skin', 1, '0')")
+        item_id = cur.lastrowid
+        for i in range(40):
+            conn.execute(
+                "INSERT INTO price_daily (item_id, date, price, volume, source, imported_at) "
+                "VALUES (?, ?, 100.0, 3, 'steam_history', ?)",
+                (item_id, (today - timedelta(days=700 + i)).isoformat(), today.isoformat()))
+        for i in range(2):
+            conn.execute(
+                "INSERT INTO price_history (item_id, recorded_at, price) VALUES (?, ?, 180.0)",
+                (item_id, (today - timedelta(days=i)).isoformat() + "T00:00:00+00:00"))
+
+    data = client.get("/analytics/overview?days=30").json()
+    row = next(r for r in data["items"] if r["item_id"] == item_id)
+    assert row["data_gap"] is True and row["partial"] is True
+    assert row["change_percent"] == 0.0
+    assert row["period_low"] == 180.0
+
+
+def test_live_listing_not_called_steam_when_skinport(client):
+    """Skinport'tan hesaplanan fiyat AI'ya 'Steam ilanı' diye verilmez."""
+    from server import assistant
+    sf.init_tables()
+    with get_connection() as conn:
+        cur = conn.execute("INSERT INTO items (name, price, change) VALUES ('Sp | Skin', 1, '0')")
+        item_id = cur.lastrowid
+    sf.save(item_id, {"price": 50.0, "skinport_price": 50.0, "ratio": 1.0, "volume": 0})
+    live = assistant._live_listing(item_id)
+    assert live["skinport_estimate"] is True
+    assert live["lowest_listing"] is None
+
+
+def test_signal_uses_only_data_after_long_gap():
+    """İki yıllık boşluktan önceki eski fiyat sinyali (RSI 100, +%74) bozmaz."""
+    import analysis
+    today = date.today()
+    old = [{"date": today - timedelta(days=800 + i), "price": 100.0, "volume": 1, "source": "steam_history"}
+           for i in range(60)][::-1]
+    new = [{"date": today - timedelta(days=i), "price": 180.0, "volume": None, "source": "live"}
+           for i in range(2)][::-1]
+    assert analysis.recent_segment(old + new) == new
+    assert analysis.signal(old + new)["label_key"] == "unknown"
+    assert analysis.recent_segment(old) == old

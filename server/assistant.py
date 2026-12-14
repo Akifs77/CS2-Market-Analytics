@@ -359,11 +359,15 @@ def _live_listing(item_id):
     """Sayfada gösterilen canlı Steam fiyatı (en ucuz ilan, 15 dk önbellek)."""
     with get_connection() as conn:
         row = conn.execute(
-            "SELECT fetched_at, lowest_price, median_price, volume FROM steam_cache WHERE item_id = ?",
+            "SELECT * FROM steam_cache WHERE item_id = ?",
             (item_id,)
         ).fetchone()
     if row is None or not row["lowest_price"]:
         return None
+    if "source" in row.keys() and row["source"] == "skinport":
+        # Steam'e ulaşılamadı; önbellekteki fiyat Skinport'tan tahmin, Steam ilanı değil.
+        return {"skinport_estimate": True, "lowest_listing": None, "median_sale_24h": None,
+                "volume_24h": None, "fetched_at": row["fetched_at"]}
 
     def num(text):
         try:
@@ -1108,13 +1112,13 @@ def case_answer(lang: str, seen_counts=None) -> dict | None:
         lines = "\n".join(
             f"- {r['market_hash_name']}: {usd(r['price'])} + {usd(key_price)} " + T("anahtar", "key")
             + f" → EV {usd(r.get('ev'))} (%{r['ev_ratio'] * 100:.0f}"
-            + (T(f", maliyeti çıkarma ihtimali %{r['profit_chance'] * 100:.0f}",
-                 f", {r['profit_chance'] * 100:.0f}% chance to beat the cost") if r.get("profit_chance") is not None else "")
+            + (T(f", maliyeti çıkarma ihtimali %{r['profit_chance']:.0f}",
+                 f", {r['profit_chance']:.0f}% chance to beat the cost") if r.get("profit_chance") is not None else "")
             + ")" for r in chunk)
         verdict = (T("Ortalamada kasa açmak **zarar ettirir**", "On average opening cases **loses money**")
                    if avg_ratio < 1 else T("Bazı kasalarda beklenen değer maliyetin üstünde",
                                            "Some cases have an expected value above cost"))
-        parts.append(T(f"{verdict}: likit {len(liquid)} kasada açılış maliyetinin ortalama %{avg_ratio * 100:.0f}'i geri dönüyor "
+        parts.append(T(f"{verdict}: likit {len(liquid)} kasada açılış maliyetine göre ortalama %{avg_ratio * 100:.0f} geri dönüyor "
                        f"(kasa + {usd(key_price)} anahtar). Beklenen değeri en iyi olanlar:\n{lines}",
                        f"{verdict}: across {len(liquid)} liquid cases you get back {avg_ratio * 100:.0f}% of the opening cost "
                        f"on average (case + {usd(key_price)} key). Best expected value:\n{lines}"))
