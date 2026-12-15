@@ -1,0 +1,27 @@
+# Render'ın ücretsiz sunucusu 15 dakika ziyaret gelmezse uyuyor ve ilk ziyaretçi
+# 30-60 saniye bekliyor. Bu iş 10 dakikada bir siteye dokunup uyanık tutar.
+# (Render ücretsiz plan ayda 750 saat verir; tek servis 7/24 açık ~744 saat.)
+# Kapatmak için: GitHub > Actions > Keep site awake > "Disable workflow".
+name: Keep site awake
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Ping site
+        env:
+          SITE_URL: ${{ vars.SITE_URL || 'https://cs2-market-analytics.onrender.com' }}
+        run: |
+          for path in /healthz /market/weekly; do
+            code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 90 --retry 2 --retry-delay 5 "$SITE_URL$path" || echo 000)
+            echo "$path -> $code"
+          done
