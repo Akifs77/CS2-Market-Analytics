@@ -322,6 +322,34 @@
         redraw();
     }
 
+    // Sunucu uykudan uyanırken (ücretsiz barındırma) ilk istek 502/503 ya da ağ hatası
+    // verebilir: bir kez kısa bekleyip tekrar dene. 45 sn'de cevap yoksa vazgeç.
+    async function postChat(payload) {
+        const once = async () => {
+            const ctrl = window.AbortController ? new AbortController() : null;
+            const timer = ctrl ? setTimeout(() => ctrl.abort(), 45000) : null;
+            try {
+                return await fetch(`${API_URL}/assistant/chat`, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(payload),
+                    signal: ctrl ? ctrl.signal : undefined
+                });
+            } finally {
+                if (timer) clearTimeout(timer);
+            }
+        };
+        try {
+            const r = await once();
+            if (r.status !== 502 && r.status !== 503 && r.status !== 504) return r;
+        } catch (error) {
+            if (error && error.name === "AbortError") throw new Error(LANG === "en" ? "the server took too long, please try again"
+                                                                           : "sunucu çok geç cevap verdi, tekrar dener misin?");
+        }
+        await new Promise((res) => setTimeout(res, 1500));
+        return once();
+    }
+
     async function ask(text) {
         const message = String(text || "").trim();
         if (!message || state.busy) return;
@@ -340,10 +368,7 @@
         if (window.spTrack) window.spTrack("ai-soru");
 
         try {
-            const r = await fetch(`${API_URL}/assistant/chat`, {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
+            const r = await postChat({
                     message,
                     item_id: ITEM_ID,
                     history,
@@ -352,7 +377,6 @@
                     focus: ITEM_ID === null ? state.focus : null,
                     seen: seenFacts(),
                     seen_map: seenMap()
-                })
             });
             if (!r.ok) {
                 const detail = await r.json().catch(() => ({}));
@@ -412,8 +436,8 @@
             setContextLabel();
             drawChips();
             redraw();
-            await fetchStatus();
-            if (!state.messages.length) await intro();
+            // Durum ve giriş özeti birbirini beklemesin: ikisi aynı anda istenir.
+            await Promise.all([fetchStatus(), state.messages.length ? null : intro()]);
         }
         input.focus();
     }

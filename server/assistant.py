@@ -28,7 +28,7 @@ from datetime import date, datetime, timedelta, timezone
 import analysis
 import market_events
 
-from . import ai_engine, nlu, skin_profile
+from . import ai_engine, ai_plus, nlu, skin_profile
 
 from .config import BASE_DIR, WEAR_ORDER, WEAR_SHORT, STEAM_SELLER_FEE_DIVISOR
 from .db import get_connection, load_item_series
@@ -908,8 +908,16 @@ def rule_answer(ctx: dict, message: str = "", lang: str = "tr", seen=None, rng=N
         return {"text": ai_engine.compare_text(ctx["a"], ctx["b"], lang), "facts": ["compare"],
                 "suggestions": []}
 
+    special = _special_answer(ctx, raw_message, intents, lang)
+    if special is not None:
+        return special
+    if ai_plus.is_summary_request(raw_message):
+        # "özetle": daha önce söylenenleri saymadan kısa bir toparlama
+        seen_counts = Counter()
+
     if ctx.get("type") == "weapon":
-        facts = ai_engine.weapon_facts(ctx["weapon"], ctx.get("_rows") or [], lang, rng)
+        facts = ai_engine.weapon_facts(ctx["weapon"], ctx.get("_rows") or [], lang, rng,
+                                       budget=ai_engine.parse_budget(message))
         w_int = intents & {"signal", "price", "traded", "cheapest", "priciest", "trending", "recommend", "invest"}
         if ai_engine.parse_budget(message):
             w_int = {"budget"}
@@ -1031,6 +1039,37 @@ def rule_answer(ctx: dict, message: str = "", lang: str = "tr", seen=None, rng=N
     if tl:
         text += "\n\n" + tl
     return _with_disclaimer(text, keys, eff, seen_counts, lang, sugg)
+
+
+def _special_answer(ctx, raw_message, intents, lang):
+    t = ctx.get("type")
+    try:
+        if t == "container":
+            return ai_plus.container_answer(ctx["row"], lang)
+        if t == "container_list":
+            ans = ai_plus.container_list_answer(raw_message, intents, lang)
+            if ans is None:
+                ans = case_answer(lang)
+            return ans
+        if t == "container_market":
+            return ai_plus.container_market_answer(raw_message, lang) or case_answer(lang)
+        if t == "event":
+            return ai_plus.event_answer(ctx["kind"], lang, ctx.get("item"))
+        if t == "weekday":
+            ans = ai_plus.weekday_answer(lang)
+            if ans is not None:
+                return ans
+            return {"text": pick(lang, "Haftanın günlerine göre bakacak kadar uzun fiyat geçmişi yok.",
+                                 "There isn't enough price history to compare weekdays."),
+                    "facts": ["weekday_none"], "suggestions": []}
+        if t == "item" and raw_message:
+            prof = ctx.get("profile") or {}
+            if "doppler" in (prof.get("base_name") or "").lower() and (
+                    not prof.get("skinport") or ai_plus.asked_phase(raw_message)):
+                return ai_plus.phase_answer(ctx, raw_message, lang)
+    except Exception as error:   # ek cevap türü bozulursa normal motora düş
+        print(f"Ek AI cevabı üretilemedi ({t}): {error}")
+    return None
 
 
 def intent_text(message: str, ctx: dict) -> str:
@@ -1388,16 +1427,51 @@ def _variant_switch(message: str, ctx: dict):
     return skin_context(hit["market_hash_name"])
 
 
+def _special_context(message, folded, intents, base):
+    """Kasa/kapsül adı, kasa listesi, olay (indirim/Major) ve hafta günü soruları.
+    Bunlar skin aramasından önce bakılır: "kış indirimi" Kiss♥Love'a, "operation bravo case"
+    rastgele bir M4A4'e bağlanmasın. Dönüş (ctx, switched) ya da None."""
+    try:
+        row = ai_plus.find_container(message)
+    except Exception as error:
+        print(f"Kasa adı aranamadı: {error}")
+        row = None
+    if row is not None:
+        return {"type": "container", "row": row, "display_name": row["market_hash_name"]}, True
+    if ai_plus.is_container_market_question(message, intents) and not intents & ai_plus._LIST_INTENTS:
+        return {"type": "container_market", "display_name": "@cases"}, base.get("type") != "market"
+    if ai_plus.CONTAINER_WORD_RE.search(folded) and intents & ai_plus._LIST_INTENTS \
+            and not re.search(r"(hangi kasa\w* cik|nereden cik|hangi kasada)", folded):
+        return {"type": "container_list", "display_name": "@cases"}, base.get("type") != "market"
+    kind = ai_plus.event_kind(message)
+    if kind:
+        item = base if base.get("type") == "item" else None
+        found = skin_profile.find_skin_in_text(message)
+        if found and not found.get("weapon_only"):
+            item = _context_for_mention(found) or item
+        return {"type": "event", "kind": kind, "item": item,
+                "display_name": (item or {}).get("display_name") or "@event"}, base.get("type") != "market" and item is None
+    if ai_plus.is_weekday_question(message) and not skin_profile.find_skin_in_text(message):
+        return {"type": "weekday", "display_name": "@weekday"}, base.get("type") != "market"
+    return None
+
+
 def resolve_context(message: str, item_id=None, skin=None, focus=None):
     """Sorunun hangi skin(ler) hakkında olduğunu bulur.
     Dönüş: (ctx, switched) — switched=True ise sayfadakinden farklı bir skine geçildi."""
     base = build_context(item_id, skin)
-    if not message or not skin_profile.has_market_data():
+    if not message:
         return base, False
 
     folded = ai_engine.fold(message)
     intents = ai_engine.detect(intent_text(message, base))
     cur_wear = base.get("wear") if base.get("type") == "item" else None
+
+    special = _special_context(message, folded, intents, base)
+    if special is not None:
+        return special
+    if not skin_profile.has_market_data():
+        return base, False
 
     # Karşılaştırma: "AK Redline mı AWP Asiimov mu?" (bitişik: "redlinemı vulkanmı")
     split = nlu.split_particles(message)
@@ -1490,6 +1564,10 @@ def _public_ctx(ctx: dict) -> dict:
 def _skin_info(ctx):
     if ctx.get("type") == "item":
         return ctx.get("market_hash_name"), ctx.get("display_name")
+    if ctx.get("type") == "event" and ctx.get("item"):
+        return ctx["item"].get("market_hash_name"), ctx["item"].get("display_name")
+    if ctx.get("type") in ("container", "container_list", "container_market", "event", "weekday"):
+        return None, None
     return None, ctx.get("display_name")
 
 
@@ -1500,6 +1578,8 @@ def ctx_key(ctx: dict) -> str:
         return ctx.get("market_hash_name") or ""
     if t in ("weapon", "compare"):
         return f"@{t}:{ctx.get('display_name')}"
+    if t == "event" and ctx.get("item"):
+        return ctx["item"].get("market_hash_name") or "@market"
     return "@market"
 
 

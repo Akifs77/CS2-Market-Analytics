@@ -74,6 +74,30 @@ def _float_info(info: dict):
     return {"min": lo, "max": hi, "wears": wears, "missing_wears": missing}
 
 
+_groups_cache = {"key": None, "weapon": {}, "rarity": {}, "peer": {}, "coll": {}}
+
+
+def _groups(st):
+    """Sıralama / benzer skin / koleksiyon havuzları: veri yüklendiğinde bir kez
+    gruplanır. Önceden her profil çağrısında 16 bin satır 3 kez taranıyordu."""
+    key = (id(st.get("rows")), st.get("loaded_at"))
+    if _groups_cache["key"] == key:
+        return _groups_cache
+    weapon, rarity, peer, coll = {}, {}, {}, {}
+    for r in st.get("rows") or []:
+        if not r.get("price"):
+            continue
+        weapon.setdefault((r.get("weapon"), r["variant"], r.get("wear")), []).append(r["price"])
+        rarity.setdefault((r.get("rarity"), r.get("category"), r["variant"], r.get("wear")), []).append(r["price"])
+        peer.setdefault((r.get("category"), r.get("rarity"), r["variant"]), []).append(r)
+    catalog = st.get("catalog") or {}
+    for name, cinfo in catalog.items():
+        if cinfo.get("collection"):
+            coll.setdefault(cinfo["collection"], []).append(name)
+    _groups_cache.update(key=key, weapon=weapon, rarity=rarity, peer=peer, coll=coll)
+    return _groups_cache
+
+
 def _percentile(values, value):
     if not values or value is None:
         return None
@@ -135,15 +159,13 @@ def profile(market_hash_name: str, steam_price: float | None = None) -> dict | N
     # Sıralamalar: aynı silah ve aynı nadirlik+kategori (normal varyant, aynı aşınma)
     ranks = {}
     if price and info:
-        pool_weapon = [r["price"] for r in rows if r.get("weapon") == info.get("weapon")
-                       and r["variant"] == variant and r.get("wear") == wear and r.get("price")]
+        groups = _groups(st)
+        pool_weapon = groups["weapon"].get((info.get("weapon"), variant, wear)) or []
         if len(pool_weapon) >= 5:
             ranks["weapon"] = {"weapon": info.get("weapon"), "wear": wear, "count": len(pool_weapon),
                                "percentile": _percentile(pool_weapon, price),
                                "position": sum(1 for p in pool_weapon if p > price) + 1}
-        pool_rarity = [r["price"] for r in rows if r.get("rarity") == info.get("rarity")
-                       and r.get("category") == info.get("category") and r["variant"] == variant
-                       and r.get("wear") == wear and r.get("price")]
+        pool_rarity = groups["rarity"].get((info.get("rarity"), info.get("category"), variant, wear)) or []
         if len(pool_rarity) >= 5:
             ranks["rarity"] = {"rarity": info.get("rarity"), "category": info.get("category"),
                                "count": len(pool_rarity), "percentile": _percentile(pool_rarity, price),
@@ -152,9 +174,9 @@ def profile(market_hash_name: str, steam_price: float | None = None) -> dict | N
     # Benzer fiyatlı alternatifler: aynı kategori + nadirlik, aynı aşınma, likit
     peers = []
     if price and info:
-        cands = [r for r in rows if r["base_name"] != base and r.get("price")
-                 and r.get("category") == info.get("category") and r.get("rarity") == info.get("rarity")
-                 and r["variant"] == variant and (r.get("wear") == wear or not wear)
+        pool_peer = _groups(st)["peer"].get((info.get("category"), info.get("rarity"), variant)) or []
+        cands = [r for r in pool_peer if r["base_name"] != base and r.get("price")
+                 and (r.get("wear") == wear or not wear)
                  and 0.65 * price <= r["price"] <= 1.5 * price and r.get("volume_30d", 0) >= 10]
         cands.sort(key=lambda r: (abs(math.log(r["price"] / price)), -r["volume_30d"]))
         peers = [{**_slim(r), "signal": r["signal"]["key"], "trend": r.get("trend")} for r in cands[:4]]
@@ -164,8 +186,8 @@ def profile(market_hash_name: str, steam_price: float | None = None) -> dict | N
     coll = info.get("collection")
     if coll:
         best = {}
-        for name, cinfo in catalog.items():
-            if cinfo.get("collection") != coll or name == base:
+        for name in _groups(st)["coll"].get(coll) or []:
+            if name == base:
                 continue
             entry = (st.get("bases") or {}).get(name) or {}
             prices = [v["price"] for v in entry.get("variants", []) if v["variant"] == "normal" and v.get("price")]
@@ -235,6 +257,9 @@ lazim lazım istiyorum isterim bul bulur goster göster listele cikar çıkar on
 trending popular recommend suggest suggestion pick picks cheapest priciest invest investment term long
 day daily hottest demand get could
 ver verir versene verin site sitede siteye sitenin para param paran dusuk düşük forecasts accurate
+ruby safir sapphire pearl faz fazi fazı phase p1 p2 p3 p4
+kis kış yaz indirim indirimi indirimde indirimleri sale major majoru majör turnuva etkiler etkiler etkisi etkiledi
+hafta sonu haftasonu pazartesi sali salı carsamba çarşamba persembe perşembe cuma cumartesi pazar weekend
 """.split())
 
 

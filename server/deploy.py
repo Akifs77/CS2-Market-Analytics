@@ -142,8 +142,20 @@ def warm_caches() -> None:
             except Exception:
                 pass
 
+    def _assistant_questions():
+        # Düzenli ifadeler, yazım hatası önbelleği, profil grupları, kasa/faz verisi,
+        # olay ve hafta günü ölçümleri: ilk gerçek soru bunları beklemesin.
+        from . import assistant
+        for q in ("ak redline ne kadar", "kilowatt kasası", "karambit doppler",
+                  "kış indirimi etkiler mi", "hafta sonu fiyatlar düşer mi", "100 dolara ne alınır"):
+            try:
+                assistant.chat(q, mode="rules")
+            except Exception:
+                pass
+
     # Her adım ayrı: biri hata verirse (ör. dış servis) diğerleri yine ısınır.
-    for step in (_market_index, _overview, _fx, _assistant, _catalog, _seo, _assistant_skins):
+    for step in (_market_index, _overview, _fx, _assistant, _catalog, _seo, _assistant_skins,
+                 _assistant_questions):
         try:
             step()
         except Exception as error:  # pragma: no cover - sadece günlük

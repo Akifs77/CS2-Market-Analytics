@@ -219,9 +219,19 @@ def forced_facts(message: str) -> set:
     return {key for pattern, key in FORCE_KEYWORDS if re.search(pattern, text)}
 
 
+_INTENT_RES = None
+
+
+def _intent_res():
+    global _INTENT_RES
+    if _INTENT_RES is None:
+        _INTENT_RES = [(name, re.compile(pattern)) for name, pattern in INTENT_PATTERNS.items()]
+    return _INTENT_RES
+
+
 def detect(message: str) -> set:
     text = nlu.prep(message)
-    found = {name for name, pattern in INTENT_PATTERNS.items() if re.search(pattern, text)}
+    found = {name for name, rx in _intent_res() if rx.search(text)}
     if "how" in text and "reliable" in text:
         found.add("reliability")
     return found
@@ -420,9 +430,14 @@ def item_facts(ctx: dict, message: str, lang: str, rng: random.Random) -> list:
     elif len(own) >= 2:
         p0, p1 = own[-2], own[-1]
         ch1 = (p1["price"] / p0["price"] - 1) * 100 if p0["price"] else None
-        b.add("d_change", {"daily", "price"}, 10, [
-            (f"Sitenin kendi günlük kayıtlarına göre (Skinport): {dshort(p0['date'], lang)} {usd(p0['price'])} → {dshort(p1['date'], lang)} **{usd(p1['price'])}** ({pc(ch1, lang)}).",
-             f"By the site's own daily records (Skinport): {dshort(p0['date'], lang)} {usd(p0['price'])} → {dshort(p1['date'], lang)} **{usd(p1['price'])}** ({pc(ch1, lang)})."),
+        thin = ch1 is not None and abs(ch1) >= 8 and (p1.get("volume") or 0) < 5
+        note_tr = (f" Bu sıçrama o gün yalnızca {p1.get('volume') or 0} satışla oluştu; gerçek bir fiyat değişimi saymamak lazım."
+                   if thin else "")
+        note_en = (f" That jump came from only {p1.get('volume') or 0} sales that day, so don't read it as a real price change."
+                   if thin else "")
+        b.add("d_change", {"daily", "price"}, 4 if thin else 10, [
+            (f"Sitenin kendi günlük kayıtlarına göre (Skinport): {dshort(p0['date'], lang)} {usd(p0['price'])} → {dshort(p1['date'], lang)} **{usd(p1['price'])}** ({pc(ch1, lang)}).{note_tr}",
+             f"By the site's own daily records (Skinport): {dshort(p0['date'], lang)} {usd(p0['price'])} → {dshort(p1['date'], lang)} **{usd(p1['price'])}** ({pc(ch1, lang)}).{note_en}"),
         ])
         week_line(own, "Skinport günlük kayıt", "Skinport daily record")
         move_vs_vol(ch1)
@@ -491,6 +506,9 @@ def item_facts(ctx: dict, message: str, lang: str, rng: random.Random) -> list:
                      f"The slide continues: {a} in 7 days, {m} in 30 days."),
                     (f"Satıcılar baskın; haftalık {a}, aylık {m}.",
                      f"Sellers dominate; {a} weekly, {m} monthly.")]
+        elif c7 is None:
+            opts = [(f"Son 7 günde satış verisi yok; 30 günlük değişim {m}.",
+                     f"No sales data for the last 7 days; the 30-day change is {m}.")]
         else:
             opts = [(f"Son hafta nispeten sakin ({a}); 30 günlük değişim {m}.",
                      f"The last week was fairly calm ({a}); the 30-day change is {m}."),
@@ -647,10 +665,16 @@ def item_facts(ctx: dict, message: str, lang: str, rng: random.Random) -> list:
     rng30 = sp.get("range_30d") or [None, None]
     if sp.get("price") and rng30[0] and rng30[1] and rng30[1] > rng30[0] and not sp.get("outlier_high_30d"):
         pos30 = round((sp["price"] - rng30[0]) / (rng30[1] - rng30[0]) * 100)
-        b.add("sp_range30", {"signal", "price", "risk"}, 6 if pos30 <= 20 or pos30 >= 80 else 3, [
-            (f"Son 30 günde Skinport'ta {usd(rng30[0])} ile {usd(rng30[1])} arasında satıldı; şu anki fiyat bu aralığın %{max(0, min(100, pos30))} noktasında.",
-             f"Over 30 days it sold between {usd(rng30[0])} and {usd(rng30[1])} on Skinport; today's price sits at {max(0, min(100, pos30))}% of that range."),
-        ])
+        if pos30 > 102:
+            opts = [(f"Son 30 günde Skinport'ta {usd(rng30[0])} ile {usd(rng30[1])} arasında satıldı; şu anki fiyat ({usd(sp['price'])}) bu aralığın **üstünde**.",
+                     f"Over 30 days it sold between {usd(rng30[0])} and {usd(rng30[1])} on Skinport; today's price ({usd(sp['price'])}) is **above** that range.")]
+        elif pos30 < -2:
+            opts = [(f"Son 30 günde Skinport'ta {usd(rng30[0])} ile {usd(rng30[1])} arasında satıldı; şu anki fiyat ({usd(sp['price'])}) bu aralığın **altında**.",
+                     f"Over 30 days it sold between {usd(rng30[0])} and {usd(rng30[1])} on Skinport; today's price ({usd(sp['price'])}) is **below** that range.")]
+        else:
+            opts = [(f"Son 30 günde Skinport'ta {usd(rng30[0])} ile {usd(rng30[1])} arasında satıldı; şu anki fiyat bu aralığın %{max(0, min(100, pos30))} noktasında.",
+                     f"Over 30 days it sold between {usd(rng30[0])} and {usd(rng30[1])} on Skinport; today's price sits at {max(0, min(100, pos30))}% of that range.")]
+        b.add("sp_range30", {"signal", "price", "risk"}, 6 if pos30 <= 20 or pos30 >= 80 else 3, opts)
 
     # 8-13) Tahmin ve geri test --------------------------------------
     if fc30.get("success"):
@@ -887,7 +911,18 @@ def item_facts(ctx: dict, message: str, lang: str, rng: random.Random) -> list:
         miss = fl.get("missing_wears") or []
         shares = ", ".join(f"{ws(w['wear'])} %{w['share_percent']}" if lang == "tr" else f"{ws(w['wear'])} {w['share_percent']}%"
                            for w in fl["wears"])
-        if miss:
+        if miss and asked_wear in miss:
+            # "FN'si kaç?" ama FN yok: önce bunu söyle, en yakın var olan aşınmayı göster
+            have = [w["wear"] for w in fl["wears"]]
+            order = ["Factory New", "Minimal Wear", "Field-Tested", "Well-Worn", "Battle-Scarred"]
+            near = min(have, key=lambda w: abs(order.index(w) - order.index(asked_wear))) if have else None
+            hit = next((w for w in (prof.get("wears") or []) if w["wear"] == near), None) if near else None
+            near_tr = f" En yakın aşınma **{ws(near)}**" + (f": Skinport'ta {usd(hit['price'])}." if hit and hit.get("price") else ".") if near else ""
+            near_en = f" The closest wear is **{ws(near)}**" + (f": {usd(hit['price'])} on Skinport." if hit and hit.get("price") else ".") if near else ""
+            opts = [(f"Bu skinin **{ws(asked_wear)}** sürümü **yok**: float aralığı {fl['min']:.2f} – {fl['max']:.2f}, {ws(asked_wear)} sınırına inmiyor.{near_tr}",
+                     f"This skin has **no {ws(asked_wear)}** version: its float range is {fl['min']:.2f} – {fl['max']:.2f}, which never reaches {ws(asked_wear)}.{near_en}")]
+            prio = 16
+        elif miss:
             miss_txt = ", ".join(ws(m) for m in miss)
             opts = [(f"Float aralığı {fl['min']:.2f} – {fl['max']:.2f}; bu yüzden {miss_txt} diye bir sürümü **hiç yok**. Aralığın dağılımı: {shares}.",
                      f"Its float range is {fl['min']:.2f} – {fl['max']:.2f}, so there's **no** {miss_txt} version at all. Range split: {shares}.")]
@@ -924,8 +959,12 @@ def item_facts(ctx: dict, message: str, lang: str, rng: random.Random) -> list:
     # 28-31) Kimlik, sıralama, koleksiyon, benzerler ------------------
     if prof.get("rarity"):
         where = prof.get("crate") or prof.get("collection")
-        src_tr = f"{prof.get('collection')}" + (f" ({prof['crate']} içinden çıkar)" if prof.get("crate") else "")
-        src_en = f"{prof.get('collection')}" + (f" (drops from the {prof['crate']})" if prof.get("crate") else "")
+        if prof.get("collection"):
+            src_tr = f"{prof.get('collection')}" + (f" ({prof['crate']} içinden çıkar)" if prof.get("crate") else "")
+            src_en = f"{prof.get('collection')}" + (f" (drops from the {prof['crate']})" if prof.get("crate") else "")
+        else:
+            src_tr = f"yok; {prof['crate']} içinden çıkar" if prof.get("crate") else "bilinmiyor"
+            src_en = f"none; it drops from the {prof['crate']}" if prof.get("crate") else "unknown"
         b.add("identity", {"info"}, 7, [
             (f"{nick}: {prof.get('weapon')} için **{prof['rarity']}** nadirlikte bir skin; koleksiyon {src_tr}." if where else
              f"{nick}: {prof.get('weapon')} için **{prof['rarity']}** nadirlikte bir skin.",
@@ -1321,15 +1360,24 @@ def market_facts(ctx: dict, message: str, lang: str, rng: random.Random, seen_co
 
     if budget:
         pool = [r for r in liquid if 0.6 * budget <= r["price"] <= budget]
+        if len(pool) < 5:
+            # Bıçak/eldiven gibi az satılan kategorilerde orta likiditeyle sınırlı kalma
+            extra = [r for r in rows if r.get("liquidity") == "low" and (r.get("volume_30d") or 0) >= 8
+                     and 0.6 * budget <= (r.get("price") or 0) <= budget and (not cat or r.get("category") == cat)]
+            pool += [r for r in extra if r not in pool]
+        not_dear = [r for r in pool if r["signal"]["key"] != "expensive"]
+        if len(not_dear) >= 3:
+            pool = not_dear
         pool.sort(key=lambda r: (-(r["signal"]["score"]), -r["volume_30d"]))
+        bkey = f"m_budget{('_' + cat) if cat else ''}_{int(budget)}"
         if pool:
-            ranked_block("m_budget", {"budget", "signal"}, 12,
+            ranked_block(bkey, {"budget", "signal"}, 12,
                          [(f"{usd(budget)} bütçeyle, satışı bol ve sinyali iyi olanlar{scope_tr}",
                            f"With a {usd(budget)} budget, well-traded options with the best signal{scope_en}")],
                          pool, lambda r: T(f", sinyal {_L(lang, SIGNAL_SP[r['signal']['key']])}",
                                            f", signal {_L(lang, SIGNAL_SP[r['signal']['key']])}"))
         else:
-            b.add("m_budget", {"budget"}, 12, [
+            b.add(bkey, {"budget"}, 12, [
                 (f"{usd(budget)} civarında yeterince likit skin bulamadım{scope_tr}.",
                  f"I couldn't find enough liquid skins around {usd(budget)}{scope_en}.")])
     elif cat:
@@ -1557,11 +1605,30 @@ def market_facts(ctx: dict, message: str, lang: str, rng: random.Random, seen_co
     return b.facts
 
 
-def weapon_facts(weapon: str, rows: list, lang: str, rng: random.Random) -> list:
+def weapon_facts(weapon: str, rows: list, lang: str, rng: random.Random, budget=None) -> list:
     b = Builder(lang, rng)
     pool = [r for r in rows if r.get("weapon") == weapon and r["variant"] == "normal" and r.get("price")]
     if not pool:
         return []
+    if budget:
+        # "20 dolarlık AWP": bütçenin %50-100'ü arası, satışı olan, pahalı görünmeyenler önce
+        cand = [r for r in pool if 0.5 * budget <= r["price"] <= budget and (r.get("volume_30d") or 0) >= 5]
+        cand.sort(key=lambda r: (r["signal"]["key"] == "expensive", -(r["signal"]["score"]),
+                                 -(r.get("volume_30d") or 0)))
+        if cand:
+            lines = "\n".join(_row_line(r, lang, (", " + ("sinyal " if lang == "tr" else "signal ") +
+                                                  _L(lang, SIGNAL_SP[r["signal"]["key"]]))) for r in cand[:6])
+            b.add(f"w_budget_{int(budget)}", {"budget"}, 14, [
+                (f"{usd(budget)} bütçeyle alınabilecek {weapon} skinleri ({len(cand)} aday, satışı olan ve pahalı görünmeyenler önce):\n" + lines,
+                 f"{weapon} skins within a {usd(budget)} budget ({len(cand)} candidates, well traded and not expensive first):\n" + lines)],
+                bullet=True)
+        else:
+            near = sorted(pool, key=lambda r: abs(r["price"] - budget))[:3]
+            lines = "\n".join(_row_line(r, lang) for r in near)
+            b.add(f"w_budget_{int(budget)}", {"budget"}, 14, [
+                (f"{usd(budget)} civarında satışı olan {weapon} skini bulamadım; en yakın fiyatlılar:\n" + lines,
+                 f"I couldn't find a traded {weapon} skin around {usd(budget)}; the closest ones:\n" + lines)],
+                bullet=True)
     traded = sorted(pool, key=lambda r: -r["volume_30d"])[:6]
     lines = "\n".join(_row_line(r, lang, (", " + ("sinyal " if lang == "tr" else "signal ") +
                                           _L(lang, SIGNAL_SP[r["signal"]["key"]]))) for r in traded)
@@ -1576,7 +1643,7 @@ def weapon_facts(weapon: str, rows: list, lang: str, rng: random.Random) -> list
     by_price = sorted([r for r in pool if r["volume_30d"] >= 1], key=lambda r: r["price"])
     if by_price:
         lines = "\n".join(_row_line(r, lang) for r in by_price[:5])
-        b.add("w_cheapest", {"cheapest", "budget"}, 10, [
+        b.add("w_cheapest", {"cheapest"}, 10, [
             (f"En ucuz {weapon} skinleri (son 30 günde satılmış):\n" + lines, f"Cheapest {weapon} skins (sold in the last 30 days):\n" + lines)], bullet=True)
         lines = "\n".join(_row_line(r, lang) for r in by_price[::-1][:5])
         b.add("w_priciest", {"priciest"}, 10, [

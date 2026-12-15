@@ -21,6 +21,7 @@ Not: Skinport cevapları Brotli ile sıkıştırılmış gelir; Python'da
 from __future__ import annotations
 
 import copy
+import functools
 import math
 import re
 import threading
@@ -742,11 +743,21 @@ def _token_score(q: str, tokens: list[str], joined: str) -> float:
     if len(q) >= 3 and q in joined:
         return 1.3
     if len(q) >= 4:
-        limit = 1 if len(q) < 7 else 2
         for tok in tokens:
-            if _edit_distance(q, tok[:len(q) + 1] if len(tok) > len(q) + 1 else tok, limit) <= limit:
+            if _fuzzy_hit(q, tok):
                 return 0.9
     return 0.0
+
+
+@functools.lru_cache(maxsize=200_000)
+def _fuzzy_hit(q: str, tok: str) -> bool:
+    """Yazım hatası toleransı (q, tok) çifti için bir kez hesaplanır: aynı silah/skin
+    kelimesi yüzlerce skinde geçtiği için arama ve AI sorularında büyük hız kazancı."""
+    if len(tok) < 2 or not (q[0] == tok[0] or q[1] == tok[1] or q[0] == tok[1] or q[1] == tok[0]):
+        return False   # 1 harf hatası ilk iki harfin ikisini birden bozamaz: hızlı ele
+    limit = 1 if len(q) < 7 else 2
+    target = tok[:len(q) + 1] if len(tok) > len(q) + 1 else tok
+    return _edit_distance(q, target, limit) <= limit
 
 
 def parse_query(query: str):
@@ -954,6 +965,18 @@ def _search(query: str, limit: int = 8, wear: str | None = None, variant: str | 
             # tam ifade bonusu
             if " ".join(words) in normalize(base["base_name"]):
                 total += 1.5
+            # Adında sorulmayan fazladan kelime olan skinler biraz geriye: "talon fade"
+            # -> Talon Knife | Fade, Marble Fade değil.
+            skin_toks = base.get("_skin_tokens")
+            if skin_toks is None:
+                name = base["base_name"]
+                skin_toks = base["_skin_tokens"] = normalize(name.split("|", 1)[1]).split() if "|" in name else []
+            if skin_toks:
+                extra = sum(1 for tok in skin_toks
+                            if not any(tok == w or tok.startswith(w) or (len(w) >= 4 and _fuzzy_hit(w, tok)) for w in words))
+                total -= 0.25 * extra
+            else:
+                total -= 0.6   # skin adı olmayan "vanilla" bıçak, adı geçen skinlerin önüne geçmesin
         else:
             if not (wear or variant):
                 continue
