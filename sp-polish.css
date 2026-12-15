@@ -252,3 +252,86 @@ html[data-theme="light"] .catalog-comparison #compareSkinsButton { background: v
     .prediction-controls > * { min-width: 0; width: 100%; }
     .history-filter-actions button { flex: 1 1 auto; }
 }
+
+/* =========================================================
+   Haftanın skinleri v2 (Ara 2026): piyasa nabzı şeridi, mini fiyat
+   çizgisi, 3'lü istatistik, 30 günlük aralık çubuğu, 8'li dolu ızgara.
+========================================================= */
+.ws-pulse {
+    display: flex; flex-wrap: wrap; gap: 0; overflow: hidden;
+    margin: 4px 0 2px; border: 1px solid var(--t-border); border-radius: 4px; background: var(--t-panel-2);
+}
+.ws-pulse:empty { display: none; }
+.ws-pulse-item { flex: 1 1 150px; display: flex; flex-direction: column; gap: 3px; padding: 9px 14px; min-width: 0; border-left: 1px solid var(--t-border); margin-left: -1px; }
+.ws-pulse-item:first-child { border-left: 0; margin-left: 0; }
+.ws-pulse-item small { font-size: 11.5px; color: var(--t-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ws-pulse-item b { font-family: var(--sp-display); font-weight: 600; font-size: 17px; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ws-pulse-item b span { font-size: 14px; }
+.ws-pulse-item:nth-child(n+5) b { white-space: normal; font-size: 15px; line-height: 1.2; }
+.ws-breadth { display: block; height: 3px; border-radius: 2px; background: var(--sp-down); overflow: hidden; margin-top: 2px; }
+.ws-breadth span { display: block; height: 100%; background: var(--sp-up); }
+
+.ws-cards { gap: 10px !important; }
+.ws-card { gap: 5px !important; padding: 11px 13px 10px !important; min-width: 0; position: relative; }
+.ws-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-height: 20px; }
+.ws-top .ws-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ws-sig { font-size: 10.5px !important; padding: 2px 6px !important; white-space: nowrap; }
+.ws-img { height: 76px !important; }
+.ws-price { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.ws-price > span { font-size: 13.5px !important; }
+.ws-price small { font-size: 11px; color: var(--t-muted); font-weight: 400; }
+
+.ws-chart { display: flex; flex-direction: column; gap: 1px; margin-top: 2px; }
+.ws-spark { width: 100%; height: 34px; display: block; overflow: visible; }
+.ws-spark-line { fill: none; stroke-width: 1.6; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+.ws-spark-area { stroke: none; opacity: .12; }
+.ws-spark-fc { fill: none; stroke: var(--t-muted); stroke-width: 1.2; stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; }
+.ws-spark-up .ws-spark-line, .ws-spark-up circle { stroke: var(--sp-up); fill: var(--sp-up); }
+.ws-spark-up .ws-spark-line { fill: none; }
+.ws-spark-up .ws-spark-area { fill: var(--sp-up); }
+.ws-spark-down .ws-spark-line, .ws-spark-down circle { stroke: var(--sp-down); fill: var(--sp-down); }
+.ws-spark-down .ws-spark-line { fill: none; }
+.ws-spark-down .ws-spark-area { fill: var(--sp-down); }
+.ws-spark-flat .ws-spark-line, .ws-spark-flat circle { stroke: var(--t-muted); fill: var(--t-muted); }
+.ws-spark-flat .ws-spark-line { fill: none; }
+.ws-spark-flat .ws-spark-area { fill: var(--t-muted); }
+.ws-axis { display: flex; justify-content: space-between; font-size: 10px; color: var(--t-muted); opacity: .8; }
+.ws-axis-fc { font-style: italic; }
+
+.ws-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-top: 1px solid var(--t-border); border-bottom: 1px solid var(--t-border); margin-top: 3px; }
+.ws-stat { display: flex; flex-direction: column; padding: 5px 0 5px 8px; border-left: 1px solid var(--t-border); min-width: 0; }
+.ws-stat:first-child { border-left: 0; padding-left: 0; }
+.ws-stat small { font-size: 10.5px; color: var(--t-muted); }
+.ws-stat b { font-family: var(--sp-display); font-weight: 600; font-size: 14px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+.ws-range { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 7px; font-size: 10.5px; color: var(--t-muted); font-variant-numeric: tabular-nums; margin-top: 2px; }
+.ws-range-track { position: relative; height: 3px; background: var(--t-border-2, #333); border-radius: 2px; }
+.ws-range-dot { position: absolute; top: 50%; width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; border-radius: 50%; background: var(--rarity, var(--t-yellow)); border: 2px solid var(--t-panel-2); }
+.ws-reason { font-size: 11.5px !important; line-height: 1.35; }
+.ws-reason b { font-weight: 600; }
+
+/* Yüklenirken boş kutu yerine iskelet */
+.ws-skel { min-height: 300px; cursor: default; pointer-events: none; border-bottom-color: var(--t-border) !important;
+    background: linear-gradient(100deg, transparent 30%, color-mix(in srgb, var(--t-text) 5%, transparent) 50%, transparent 70%) var(--t-panel-2) !important;
+    background-size: 220% 100% !important; animation: ws-shimmer 1.3s linear infinite; }
+@keyframes ws-shimmer { from { background-position: 120% 0; } to { background-position: -120% 0; } }
+@media (prefers-reduced-motion: reduce) { .ws-skel { animation: none; } }
+
+/* Öne çıkan skinler şeridi: sıra no + mini çizgi */
+.ws-chip { gap: 8px !important; max-width: 300px !important; }
+.ws-chip-rank { font-family: var(--sp-display); font-size: 12px; color: var(--t-muted); min-width: 14px; text-align: right; }
+.ws-chip-spark { width: 54px; flex: 0 0 54px; }
+.ws-chip-spark .ws-spark { height: 22px; }
+
+@media (max-width: 600px) {
+    .ws-pulse-item { flex-basis: 40%; padding: 7px 10px; border-bottom: 1px solid var(--t-border); margin-bottom: -1px; }
+    .ws-cards { grid-template-columns: 1fr 1fr !important; gap: 8px !important; }
+    .ws-card { padding: 9px 10px !important; }
+    .ws-img { height: 60px !important; }
+    .ws-name { font-size: 14px !important; }
+    .ws-price { font-size: 17px !important; }
+    .ws-range, .ws-axis { display: none; }
+    .ws-stat:nth-child(3), .ws-sig { display: none; }
+    .ws-stats { grid-template-columns: 1fr 1fr; }
+}
+@media (max-width: 380px) { .ws-cards { grid-template-columns: 1fr !important; } }

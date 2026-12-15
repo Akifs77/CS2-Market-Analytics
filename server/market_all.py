@@ -664,6 +664,7 @@ def analyze_row(r: dict) -> dict:
         "range_30d_trimmed": range_trimmed,
         "range_30d_raw": [r.get("d30_min"), r.get("d30_max")],
         # "ortalama" yerine medyan: tek bir pahalı satış ortalamayı ikiye katlayabiliyor.
+        "avg_7d": r.get("d7_med") or r.get("d7_avg"),
         "avg_30d": r.get("d30_med") or r.get("d30_avg"),
         "avg_90d": r.get("d90_med") or r.get("d90_avg"),
     }
@@ -776,6 +777,34 @@ def parse_query(query: str):
     return rest, wear, variant
 
 
+_STEAM_SIZE_RE = re.compile(r"/\d+fx\d+f?$")
+
+
+def sized_image(url, size: str = "256fx192f"):
+    """Steam görsel adresine boyut ekler. Çıplak adres 512x384 PNG döndürür
+    (~100-200 KB); sitede en büyük gösterim ~240x170 olduğundan 256x192 yeter
+    (~4 kat daha az veri). Boyutu olan ya da Steam dışı adreslere dokunmaz."""
+    if not url or "/economy/image/" not in url or _STEAM_SIZE_RE.search(url):
+        return url
+    return url.rstrip("/") + "/" + size
+
+
+def _memo(name, fn, *args):
+    """Bellek dizini değişmedikçe (loaded_at) aynı sonucu döndürür.
+    Haftanın skinleri / piyasa özeti her istekte 16 bin satırı yeniden sıralamasın."""
+    key = (name, args)
+    cache = _state.setdefault("memo", {})
+    stamp = _state.get("loaded_at")
+    hit = cache.get(key)
+    if hit and hit[0] == stamp:
+        return hit[1]
+    value = fn(*args)
+    if len(cache) > 200:
+        cache.clear()
+    cache[key] = (stamp, value)
+    return value
+
+
 def _load_index(force: bool = False):
     """market_items + skin_catalog'u okuyup analizli satırları belleğe alır."""
 
@@ -795,6 +824,8 @@ def _load_index(force: bool = False):
             row["market_hash_name"]: row["id"]
             for row in conn.execute("SELECT id, market_hash_name FROM items WHERE market_hash_name IS NOT NULL")
         }
+    for info in catalog.values():
+        info["image"] = sized_image(info.get("image"))
 
     rows = []
     by_name = {}
@@ -867,7 +898,10 @@ def _try_refresh():
 def ensure_data(allow_fetch: bool = True):
     """Veri hiç yoksa ilk istekte çeker. Veri varsa isteği bekletmez:
     eskiyse yenilemeyi arka planda başlatır. Hata sonrası 5 dk bekler."""
-    if allow_fetch and time.time() - _state.get("last_fail", 0) > FAIL_BACKOFF_SECONDS:
+    now = time.time()
+    if (allow_fetch and now - _state.get("last_fail", 0) > FAIL_BACKOFF_SECONDS
+            and now - _state.get("last_stale_check", 0) > 15):
+        _state["last_stale_check"] = now   # sayfa açılışındaki 6-7 istek aynı kontrolü tekrarlamasın
         with get_connection() as conn:
             count = conn.execute("SELECT COUNT(*) FROM market_items").fetchone()[0]
             age = _age_minutes(_meta_get(conn, "market_fetched_at"))
@@ -994,6 +1028,13 @@ def list_rows(q: str = "", wear: str | None = None, variant: str | None = None,
               min_volume: int = 0, signal: str | None = None, trend: str | None = None,
               sort: str = "importance", order: str = "desc", page: int = 1, page_size: int = 25):
     _load_index()
+    data = _memo("list", _list_rows_build, q, wear, variant, category, rarity, min_price, max_price,
+                 min_volume, signal, trend, sort, order, page, page_size)
+    return dict(data)   # üst sözlük kopyası: rota "status" ekliyor
+
+
+def _list_rows_build(q, wear, variant, category, rarity, min_price, max_price,
+                     min_volume, signal, trend, sort, order, page, page_size):
     rows = _state["rows"] or []
     words, q_wear, q_variant = parse_query(q) if q else ([], None, None)
     wear = wear or q_wear
@@ -1051,6 +1092,11 @@ def list_rows(q: str = "", wear: str | None = None, variant: str | None = None,
 
 def movers(limit: int = 6, min_volume: int = 20, min_price: float = 0.5,
            list_min: float | None = None, list_max: float | None = None):
+    _load_index()
+    return copy.deepcopy(_memo("movers", _movers_build, limit, min_volume, min_price, list_min, list_max))
+
+
+def _movers_build(limit, min_volume, min_price, list_min, list_max):
     """Tüm piyasa özeti: kaç skin, yükselen/düşen, en çok kazanan/kaybeden.
     list_min / list_max: kullanıcının seçtiği fiyat aralığı; sadece listeleri
     (yükselen, düşen, en çok işlem gören) daraltır, genel sayılar değişmez."""
@@ -1106,9 +1152,26 @@ def movers(limit: int = 6, min_volume: int = 20, min_price: float = 0.5,
     }
 
 
+WEEKLY_CARD_COUNT = 8
+
+
 def weekly():
     """Haftanın Skinleri: verilerden seçilen öne çıkan skinler (kartlar)."""
     _load_index()
+    today = datetime.now(timezone.utc).date()
+    return copy.deepcopy(_memo("weekly", _weekly_build, today.isoformat()))
+
+
+def _spark(r):
+    """Kart üstündeki mini çizgi: 90 gün → 30 gün → 7 gün medyanı → şimdi.
+    Skinport yalnızca dönem özetleri verdiği için noktalar dönem medyanlarıdır."""
+    pts = [r.get("avg_90d"), r.get("avg_30d"), r.get("avg_7d"), r.get("price")]
+    if sum(1 for p in pts if p) < 3:
+        return None
+    return [round(p, 2) if p else None for p in pts]
+
+
+def _weekly_build(_day):
     rows = _state["rows"] or []
     today = datetime.now(timezone.utc).date()
     iso = today.isocalendar()
@@ -1116,9 +1179,14 @@ def weekly():
 
     def card(key, r, value=None, extra=None):
         out = {k: r.get(k) for k in ("market_hash_name", "base_name", "wear", "wear_short", "variant",
-                                      "image", "rarity", "rarity_color", "category", "price", "change_7d",
-                                      "change_30d", "volume_7d", "volume_30d", "liquidity", "tracked_id")}
+                                      "image", "rarity", "rarity_color", "category", "price", "change_24h",
+                                      "change_7d", "change_30d", "volume_24h", "volume_7d", "volume_30d",
+                                      "liquidity", "listings", "volatility", "range_30d", "tracked_id")}
         out["signal"] = r["signal"]["key"]
+        out["spark"] = _spark(r)
+        fc = r.get("forecast") or {}
+        out["forecast_30d"] = (fc.get("d30") or {}).get("change")
+        out["forecast_conf"] = fc.get("confidence")
         out["key"] = key
         out["value"] = value
         if extra:
@@ -1170,6 +1238,54 @@ def weekly():
     if r:
         cards.append(card("premium", r, r["price"]))
 
+    # Bazı haftalar bir kategori boş kalabiliyor (ör. likit "fırsat" yok): ızgara hep
+    # dolu görünsün diye sırayla yedek kartlar eklenir.
+    fallbacks = (
+        ("month", lambda: best([x for x in normal if x["change_30d"] is not None and x["volume_30d"] >= 40
+                                 and x["price"] >= 2 and 0 < x["change_30d"] <= 300],
+                                lambda r: r["change_30d"]), "change_30d"),
+        ("budget", lambda: best([x for x in normal if 0.3 <= x["price"] <= 5 and x["volume_7d"] >= 25
+                                  and x["change_7d"] is not None and 0 < x["change_7d"] <= 150],
+                                 lambda r: r["change_7d"] * math.log10(10 + r["volume_7d"])), "change_7d"),
+        ("steady", lambda: best([x for x in normal if x["price"] >= 10 and x["volume_30d"] >= 60
+                                  and x.get("volatility")],
+                                 lambda r: r["volatility"], reverse=False), "volatility"),
+        ("deal", lambda: best([x for x in normal if x["signal"]["key"] == "cheap"
+                                and x["liquidity"] in ("high", "medium") and x["price"] >= 2],
+                               lambda r: (r["signal"]["score"], r["importance"])), None),
+    )
+    have = {c["key"] for c in cards}
+    for key, pick, field in fallbacks:
+        if len(cards) >= WEEKLY_CARD_COUNT:
+            break
+        if key in have:
+            continue
+        r = pick()
+        if r:
+            value = r["signal"]["score"] if key == "deal" else r.get(field)
+            cards.append(card(key, r, value))
+            have.add(key)
+
+    # Haftanın piyasa nabzı (başlık altındaki özet şerit)
+    weekly_pool = [x for x in normal if x["volume_7d"] >= 5 and x["change_7d"] is not None
+                   and abs(x["change_7d"]) <= 300]
+    changes = sorted(x["change_7d"] for x in weekly_pool)
+    by_cat = {}
+    for x in weekly_pool:
+        if x.get("category"):
+            by_cat.setdefault(x["category"], []).append(x["change_7d"])
+    cat_meds = sorted(((sorted(v)[len(v) // 2], k, len(v)) for k, v in by_cat.items() if len(v) >= 15),
+                      reverse=True)
+    pulse = {
+        "up": sum(1 for c in changes if c >= 1),
+        "down": sum(1 for c in changes if c <= -1),
+        "median_change_7d": changes[len(changes) // 2] if changes else None,
+        "sales_7d": int(sum(x["volume_7d"] for x in normal)),
+        "traded_7d": sum(1 for x in normal if x["volume_7d"] >= 1),
+        "best_category": {"name": cat_meds[0][1], "change_7d": cat_meds[0][0]} if cat_meds else None,
+        "worst_category": {"name": cat_meds[-1][1], "change_7d": cat_meds[-1][0]} if len(cat_meds) > 1 else None,
+    }
+
     with get_connection() as conn:
         fetched_at = _meta_get(conn, "market_fetched_at")
     return {
@@ -1177,7 +1293,8 @@ def weekly():
         "week": iso[1],
         "week_start": week_start.isoformat(),
         "week_end": (week_start + timedelta(days=6)).isoformat(),
-        "cards": cards,
+        "cards": cards[:WEEKLY_CARD_COUNT],
+        "pulse": pulse,
         "important": [card("important", r, r["importance"]) for r in
                       sorted(normal, key=lambda r: r.get("importance") or 0, reverse=True)[:12]],
         "fetched_at": fetched_at,
@@ -1185,6 +1302,17 @@ def weekly():
 
 
 def status():
+    # Her tabloya/özete eklenen küçük durum bilgisi: 10 sn önbellek (5 SQL sorgusu,
+    # biri 16 bin satırlık COUNT). "loading" her zaman canlı.
+    cached = _state.get("status_cache")
+    if cached and time.time() - cached[0] < 10 and cached[2] == _state.get("loaded_at"):
+        return {**cached[1], "loading": _lock.locked()}
+    value = _status_build()
+    _state["status_cache"] = (time.time(), value, _state.get("loaded_at"))
+    return value
+
+
+def _status_build():
     with get_connection() as conn:
         fetched_at = _meta_get(conn, "market_fetched_at")
         error = _meta_get(conn, "market_last_error")

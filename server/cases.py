@@ -99,7 +99,7 @@ def _slim(entries):
             continue
         rarity = e.get("rarity") or {}
         out.append({"name": name, "rarity": rarity.get("name"), "color": rarity.get("color"),
-                    "image": e.get("image")})
+                    "image": ma.sized_image(e.get("image"), "128fx96f")})
     return out
 
 
@@ -357,7 +357,7 @@ def _load(force: bool = False):
             "market_hash_name": item["market_hash_name"],
             "kind": kind,
             "type": info.get("type"),
-            "image": info.get("image"),
+            "image": ma.sized_image(info.get("image")),
             "first_sale_date": info.get("first_sale_date"),
             "age_years": _age_years(info.get("first_sale_date")),
             "contents_count": len(json.loads(info.get("contains") or "[]")),

@@ -364,3 +364,32 @@ def test_deep_analysis(client, market_data):
     assert "verdict" in r["facts"]
     m = _ask(client, "piyasayı detaylı analiz et", mode="rules")
     assert "**Bu hafta**" in m["reply"], m["reply"]
+
+
+def test_weekly_cards_are_rich_and_cached(client, market_data):
+    from server import market_all
+
+    data = client.get("/market/weekly").json()
+    assert 1 <= len(data["cards"]) <= market_all.WEEKLY_CARD_COUNT
+    assert len({c["base_name"] for c in data["cards"]}) == len(data["cards"])   # aynı skin iki kez yok
+    card = data["cards"][0]
+    for key in ("spark", "range_30d", "change_24h", "change_30d", "volume_7d", "forecast_30d", "signal"):
+        assert key in card
+    pulse = data["pulse"]
+    assert pulse["up"] >= 0 and pulse["down"] >= 0 and pulse["sales_7d"] >= 0
+    # Bellek dizini değişmedikçe aynı hesap tekrar yapılmaz
+    first = market_all._state["memo"][("weekly", (market_all.datetime.now(market_all.timezone.utc).date().isoformat(),))]
+    client.get("/market/weekly")
+    again = market_all._state["memo"][("weekly", (market_all.datetime.now(market_all.timezone.utc).date().isoformat(),))]
+    assert first is again
+
+
+def test_steam_images_are_sized():
+    from server.market_all import sized_image
+
+    raw = "https://community.akamai.steamstatic.com/economy/image/abc123"
+    assert sized_image(raw) == raw + "/256fx192f"
+    assert sized_image(raw + "/256fx192f") == raw + "/256fx192f"      # iki kez eklenmez
+    assert sized_image(raw, "128fx96f").endswith("/128fx96f")
+    assert sized_image("https://example.com/x.png") == "https://example.com/x.png"
+    assert sized_image(None) is None

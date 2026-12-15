@@ -1203,7 +1203,10 @@
         knife: ["Haftanın bıçağı", "🔪"],
         gloves: ["Haftanın eldiveni", "🧤"],
         hype: ["İlgi patlaması", "⚡"],
-        premium: ["En pahalı satış", "👑"]
+        premium: ["En pahalı satış", "👑"],
+        month: ["Ayın yükseleni", "📈"],
+        budget: ["Bütçe dostu yükselen", "🪙"],
+        steady: ["En istikrarlı", "⚓"]
     };
 
     function weeklyReason(c) {
@@ -1211,46 +1214,140 @@
         switch (c.key) {
             case "star":
             case "drop":
-                return fill("7 günde {x}", pct(c.change_7d)) + " · " + fill("bu hafta {x} satış", num(c.volume_7d));
+                return fill("bu hafta {x} satış", num(c.volume_7d));
             case "popular":
                 return fill("Bu hafta {x} satış", num(c.volume_7d));
             case "deal":
                 return fill("Ortalamalarının altında · puan {x}", `+${Number(c.value).toFixed(2)}`);
             case "knife":
             case "gloves":
-                return c.change_7d === null || c.change_7d === undefined
-                    ? fill("30 günde {x} satış", num(c.volume_30d))
-                    : fill("7 günde {x}", pct(c.change_7d)) + " · " + fill("30 günde {x} satış", num(c.volume_30d));
+                return fill("30 günde {x} satış", num(c.volume_30d));
             case "hype":
                 return fill("Satış hızı normalin {x} katı", `x${Number(c.value).toFixed(1)}`);
             case "premium":
                 return T("Bu hafta satılan en pahalı skin");
+            case "month":
+                return fill("30 günde {x}", pct(c.change_30d));
+            case "budget":
+                return fill("$5 altı, bu hafta {x} satış", num(c.volume_7d));
+            case "steady":
+                return fill("30 günlük oynaklık %{x}", Number(c.volatility || 0).toFixed(1));
             default:
                 return "";
         }
     }
 
-    function weeklyCard(c) {
+    // Mini fiyat çizgisi: 90g → 30g → 7g medyanı → şimdi (+ kesikli 30 günlük tahmin).
+    function sparkSvg(points, forecastPct, compact) {
+        if (!Array.isArray(points)) return "";
+        const vals = points.map(v => (v === null || v === undefined ? null : Number(v)));
+        const known = vals.filter(v => Number.isFinite(v) && v > 0);
+        if (known.length < 2) return "";
+        const last = vals[vals.length - 1];
+        const fc = Number.isFinite(Number(forecastPct)) && forecastPct !== null && last
+            ? last * (1 + Number(forecastPct) / 100) : null;
+        const all = fc ? known.concat(fc) : known;
+        let lo = Math.min(...all), hi = Math.max(...all);
+        if (hi - lo < hi * 0.01) { lo *= 0.995; hi *= 1.005; }
+        const W = 120, H = compact ? 22 : 34, pad = 3;
+        const steps = fc ? vals.length : vals.length - 1;
+        const x = i => pad + (i * (W - pad * 2)) / steps;
+        const y = v => pad + (1 - (v - lo) / (hi - lo)) * (H - pad * 2);
+        const pts = vals.map((v, i) => (Number.isFinite(v) && v > 0 ? [x(i), y(v)] : null)).filter(Boolean);
+        const line = pts.map((p, i) => `${i ? "L" : "M"}${p[0].toFixed(1)},${p[1].toFixed(1)}`).join("");
+        const first = known[0];
+        const dir = last > first * 1.005 ? "up" : last < first * 0.995 ? "down" : "flat";
+        const area = `${line}L${pts[pts.length - 1][0].toFixed(1)},${H}L${pts[0][0].toFixed(1)},${H}Z`;
+        const lp = pts[pts.length - 1];
+        const fcLine = fc ? `<path class="ws-spark-fc" d="M${lp[0].toFixed(1)},${lp[1].toFixed(1)}L${x(vals.length).toFixed(1)},${y(fc).toFixed(1)}"/>` : "";
+        return `<svg class="ws-spark ws-spark-${dir}" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">
+                <path class="ws-spark-area" d="${area}"/><path class="ws-spark-line" d="${line}"/>${fcLine}
+                <circle cx="${lp[0].toFixed(1)}" cy="${lp[1].toFixed(1)}" r="2.2"/></svg>`;
+    }
+
+    // 30 günlük fiyat aralığında şimdiki fiyatın yeri.
+    function rangeBar(c) {
+        const r = c.range_30d || [];
+        const lo = Number(r[0]), hi = Number(r[1]), p = Number(c.price);
+        if (!(lo > 0 && hi > lo && p > 0)) return "";
+        const pos = Math.max(0, Math.min(100, ((p - lo) / (hi - lo)) * 100));
+        return `<span class="ws-range" title="${esc(T("30 günlük fiyat aralığı"))}">
+                <span class="ws-range-lo">${money(lo)}</span>
+                <span class="ws-range-track"><span class="ws-range-dot" style="left:${pos.toFixed(1)}%"></span></span>
+                <span class="ws-range-hi">${money(hi)}</span></span>`;
+    }
+
+    function wsStat(label, value, cls) {
+        return `<span class="ws-stat"><small>${esc(T(label))}</small><b class="${cls || ""}">${value}</b></span>`;
+    }
+
+    function weeklyCard(c, index) {
         const [label, icon] = WEEKLY_LABELS[c.key] || [c.key, "★"];
-        const change = c.key === "popular" || c.key === "premium" || c.key === "hype"
-            ? "" : `<span class="${pctClass(c.change_7d)}">${pct(c.change_7d)}</span>`;
+        const sig = SIGNAL[c.signal] || null;
+        const mainChange = c.key === "month" ? c.change_30d : c.change_7d;
+        const mainLabel = c.key === "month" ? T("30G") : T("7G");
+        const showFc = c.forecast_30d !== null && c.forecast_30d !== undefined && c.forecast_conf !== "low";
         return `
-            <div role="button" tabindex="0" class="ws-card" data-name="${esc(c.market_hash_name)}" style="--rarity:${esc(c.rarity_color || "#555")}">
-                <span class="ws-label"><span class="ws-ic" aria-hidden="true">${icon}</span> ${esc(T(label))}</span>
-                <span class="ws-img">${c.image ? `<img src="${esc(c.image)}" alt="" loading="lazy">` : ""}</span>
-                <span class="ws-name" data-no-i18n>${esc(c.base_name)} <small>${esc(c.wear_short || "")}</small></span>
-                <span class="ws-price">${money(c.price)} ${change}</span>
-                <span class="ws-reason">${esc(weeklyReason(c))}</span>
+            <div role="button" tabindex="0" class="ws-card${index === 0 ? " ws-card-lead" : ""}" data-name="${esc(c.market_hash_name)}" style="--rarity:${esc(c.rarity_color || "#555")}">
+                <span class="ws-top">
+                    <span class="ws-label"><span class="ws-ic" aria-hidden="true">${icon}</span> ${esc(T(label))}</span>
+                    ${sig && c.signal !== "unknown" && c.signal !== "neutral" ? `<span class="ma-sig ${sig.cls} ws-sig">${esc(T(sig.label))}</span>` : ""}
+                </span>
+                <span class="ws-img">${c.image ? `<img src="${esc(c.image)}" alt="" loading="lazy" decoding="async" width="256" height="192">` : ""}</span>
+                <span class="ws-name" data-no-i18n title="${esc(c.base_name)}">${esc(c.base_name)} <small>${esc(c.wear_short || "")}</small></span>
+                <span class="ws-price">${money(c.price)}
+                    ${mainChange === null || mainChange === undefined ? "" : `<span class="${pctClass(mainChange)}">${pct(mainChange)} <small>${esc(mainLabel)}</small></span>`}</span>
+                <span class="ws-chart">${sparkSvg(c.spark, showFc ? c.forecast_30d : null)}
+                    <span class="ws-axis"><span>${esc(T("90G"))}</span><span>${esc(T("30G"))}</span><span>${esc(T("7G"))}</span><span>${esc(T("Şimdi"))}</span>${showFc ? `<span class="ws-axis-fc">${esc(T("Tahmin"))}</span>` : ""}</span></span>
+                <span class="ws-stats">
+                    ${wsStat("24S", pct(c.change_24h), pctClass(c.change_24h))}
+                    ${wsStat("30G", pct(c.change_30d), pctClass(c.change_30d))}
+                    ${wsStat("7G satış", num(c.volume_7d))}
+                </span>
+                ${rangeBar(c)}
+                <span class="ws-reason">${esc(weeklyReason(c))}${showFc ? ` · ${esc(T("30G tahmin"))} <b class="${pctClass(c.forecast_30d)}">${pct(c.forecast_30d)}</b>` : ""}</span>
             </div>`;
     }
 
-    function importantChip(c) {
+    function importantChip(c, index) {
         return `
             <div role="button" tabindex="0" class="ws-chip" data-name="${esc(c.market_hash_name)}" style="--rarity:${esc(c.rarity_color || "#555")}">
-                <span class="ma-thumb ma-thumb-sm">${c.image ? `<img src="${esc(c.image)}" alt="" loading="lazy">` : ""}</span>
+                <span class="ws-chip-rank">${index + 1}</span>
+                <span class="ma-thumb ma-thumb-sm">${c.image ? `<img src="${esc(c.image)}" alt="" loading="lazy" decoding="async">` : ""}</span>
                 <span class="ws-chip-text"><span data-no-i18n>${esc(c.base_name)} <small>${esc(c.wear_short || "")}</small></span>
                 <small>${money(c.price)} · <span class="${pctClass(c.change_7d)}">${pct(c.change_7d)}</span></small></span>
+                <span class="ws-chip-spark">${sparkSvg(c.spark, null, true)}</span>
             </div>`;
+    }
+
+    const CATEGORY_TR = { Rifles: "Tüfekler", Pistols: "Tabancalar", SMGs: "Hafif makineliler", Heavy: "Ağır silahlar",
+        Knives: "Bıçaklar", Gloves: "Eldivenler", Equipment: "Ekipman" };
+
+    function pulseStrip(p) {
+        if (!p) return "";
+        const cat = (x, cls) => x ? `<span class="ws-pulse-item"><small>${esc(T(cls === "up" ? "En güçlü kategori" : "En zayıf kategori"))}</small><b>${esc(T(CATEGORY_TR[x.name] || x.name))} <span class="${pctClass(x.change_7d)}">${pct(x.change_7d)}</span></b></span>` : "";
+        const total = (p.up || 0) + (p.down || 0);
+        const upShare = total ? Math.round((p.up / total) * 100) : 50;
+        return `
+            <span class="ws-pulse-item ws-pulse-breadth"><small>${esc(T("Yükselen / düşen (7G)"))}</small>
+                <b><span class="ma-up">${num(p.up)}</span> / <span class="ma-down">${num(p.down)}</span></b>
+                <span class="ws-breadth" title="${upShare}%"><span style="width:${upShare}%"></span></span></span>
+            <span class="ws-pulse-item"><small>${esc(T("Medyan değişim (7G)"))}</small><b class="${pctClass(p.median_change_7d)}">${pct(p.median_change_7d)}</b></span>
+            <span class="ws-pulse-item"><small>${esc(T("Bu hafta satış"))}</small><b>${num(p.sales_7d)}</b></span>
+            <span class="ws-pulse-item"><small>${esc(T("İşlem gören skin"))}</small><b>${num(p.traded_7d)}</b></span>
+            ${p.best_category && p.best_category.change_7d > 0 ? cat(p.best_category, "up") : ""}${p.worst_category && p.worst_category.change_7d < 0 ? cat(p.worst_category, "down") : ""}`;
+    }
+
+    let weeklyData = null;
+
+    function renderWeekly(data) {
+        const fmt = iso => new Date(iso + "T00:00:00").toLocaleDateString(LOCALE, { day: "numeric", month: "short" });
+        $("wsWeek").textContent = `${T("{x}. hafta").replace("{x}", data.week)} · ${fmt(data.week_start)} – ${fmt(data.week_end)}`;
+        const pulse = $("wsPulse");
+        if (pulse) pulse.innerHTML = pulseStrip(data.pulse);
+        $("wsCards").innerHTML = data.cards.map(weeklyCard).join("");
+        $("wsImportant").innerHTML = (data.important || []).map(importantChip).join("");
+        $("wsNote").textContent = `${T("Skinport satış verisinden otomatik seçilir")} · ${T("çizgi: 90 gün, 30 gün ve 7 gün medyanı, şimdi")} · ${T("güncellendi")} ${ago(data.fetched_at)}`;
     }
 
     async function loadWeekly() {
@@ -1264,11 +1361,8 @@
                 setTimeout(loadWeekly, 6000);
                 return;
             }
-            const fmt = iso => new Date(iso + "T00:00:00").toLocaleDateString(LOCALE, { day: "numeric", month: "short" });
-            $("wsWeek").textContent = `${T("{x}. hafta").replace("{x}", data.week)} · ${fmt(data.week_start)} – ${fmt(data.week_end)}`;
-            $("wsCards").innerHTML = data.cards.map(weeklyCard).join("");
-            $("wsImportant").innerHTML = (data.important || []).map(importantChip).join("");
-            $("wsNote").textContent = `${T("Skinport satış verisinden otomatik seçilir")} · ${T("güncellendi")} ${ago(data.fetched_at)}`;
+            weeklyData = data;
+            renderWeekly(data);
         } catch (error) {
             $("wsNote").textContent = backendHint(error);
         }
@@ -1306,7 +1400,7 @@
         setupPulse();
         setupWeekly();
         // USD/TL değişince bu dosyanın çizdiği fiyatlar da yenilensin (önceden $ kalıyordu).
-        document.addEventListener("cs2:currency", () => { loadTable(); loadPulse(); loadWeekly(); });
+        document.addEventListener("cs2:currency", () => { loadTable(); loadPulse(); if (weeklyData) renderWeekly(weeklyData); else loadWeekly(); });
         // item.html'den veya paylaşılan linkten #skin=... ile gelinirse pencereyi aç
         if (location.hash.startsWith("#skin=")) {
             const name = decodeURIComponent(location.hash.slice(6));

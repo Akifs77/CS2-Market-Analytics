@@ -1463,6 +1463,26 @@ window.I18N_PAIRS = [
     ["Dip", "Low"],
     ["Başlangıca göre", "vs start"],
     ["Önceki güne göre", "vs previous day"],
+    // Haftanın skinleri: zengin kartlar + piyasa nabzı (market-all.js)
+    ["90G", "90D"],
+    ["Şimdi", "Now"],
+    ["Ayın yükseleni", "Riser of the month"],
+    ["Bütçe dostu yükselen", "Budget riser"],
+    ["En istikrarlı", "Most stable"],
+    ["30 günde {x}", "{x} in 30 days"],
+    ["$5 altı, bu hafta {x} satış", "Under $5, {x} sales this week"],
+    ["30 günlük oynaklık %{x}", "30 day volatility {x}%"],
+    ["30 günlük fiyat aralığı", "30 day price range"],
+    ["7G satış", "7D sales"],
+    ["30G tahmin", "30D forecast"],
+    ["Yükselen / düşen (7G)", "Rising / falling (7D)"],
+    ["Medyan değişim (7G)", "Median change (7D)"],
+    ["Bu hafta satış", "Sales this week"],
+    ["İşlem gören skin", "Skins traded"],
+    ["En güçlü kategori", "Strongest category"],
+    ["En zayıf kategori", "Weakest category"],
+    ["Ekipman", "Equipment"],
+    ["çizgi: 90 gün, 30 gün ve 7 gün medyanı, şimdi", "line: 90, 30 and 7 day median, now"],
 ];
 
 /* Çevrilmeyen, olduğu gibi kalan adlar (yalnızca eksik çeviri taraması için). */
