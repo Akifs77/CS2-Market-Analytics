@@ -1,0 +1,278 @@
+/* =========================================================
+   SKINPULSE - PRATİK ÖZELLİKLER (pratik.css)
+   Son ziyaretinden beri, hedef fiyat + not, hızlı/kayıtlı
+   filtreler, karşılaştırma sepeti. En son yüklenir; geri almak
+   için HTML'deki pratik.css / pratik.js satırlarını silin.
+========================================================= */
+
+/* ---------- Genel Bakış kartları ---------- */
+
+.pr-card .kl-list { margin: 0; }
+.pr-card .kl-empty { font-size: 12px; line-height: 1.5; color: var(--t-muted); }
+
+.pr-since-when:not(:empty) { text-transform: none; letter-spacing: 0; }
+
+.pr-since-sum {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin: -2px 0 8px;
+    font-size: 12px;
+    color: var(--t-muted);
+}
+.pr-since-sum span:last-child { margin-left: auto; }
+
+.pr-more { display: block; margin-top: 6px; font-size: 11px; color: var(--t-muted); }
+
+.pr-target-row { position: relative; }
+.pr-target-row .kl-row-main { min-width: 0; }
+.pr-target-row .kl-row-main small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
+.pr-target-row.hit { box-shadow: inset 3px 0 0 var(--t-green); }
+.pr-target-row .kl-x {
+    background: none;
+    border: 0;
+    min-height: 0;
+    padding: 0 2px;
+    color: var(--t-muted);
+    font-size: 16px;
+    line-height: 1;
+    cursor: pointer;
+    opacity: 0;
+}
+.pr-target-row:hover .kl-x,
+.pr-target-row:focus-within .kl-x { opacity: 1; }
+.pr-target-row .kl-x:hover { color: var(--t-red); background: none; transform: none; }
+@media (hover: none) { .pr-target-row .kl-x { opacity: 0.7; } }
+
+.pr-bar {
+    display: block;
+    height: 3px;
+    margin-top: 4px;
+    border-radius: 3px;
+    background: var(--t-border);
+    overflow: hidden;
+}
+.pr-bar i { display: block; height: 100%; background: var(--t-yellow); border-radius: 3px; }
+.pr-target-row.hit .pr-bar i { background: var(--t-green); }
+
+/* ---------- Hedef fiyat + not kutusu ---------- */
+
+.pr-note-box {
+    margin-top: 12px;
+    border: 1px solid var(--t-border);
+    border-radius: 8px;
+    background: var(--t-panel);
+    font-size: 13px;
+    max-width: 560px;
+}
+.pr-note-box.has-note { border-color: color-mix(in srgb, var(--t-yellow) 45%, var(--t-border)); }
+
+.pr-note-box summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 9px 12px;
+    cursor: pointer;
+    list-style: none;
+    font-weight: 600;
+    color: var(--t-text);
+}
+.pr-note-box summary::-webkit-details-marker { display: none; }
+.pr-note-box summary::after { content: "▾"; color: var(--t-muted); margin-left: 4px; }
+.pr-note-box[open] summary::after { content: "▴"; }
+.pr-note-state { margin-left: auto; font-size: 12px; font-weight: 500; color: var(--t-muted); text-align: right; }
+.pr-note-state.hit { color: var(--t-green); font-weight: 700; }
+
+.pr-note-form { display: grid; gap: 10px; padding: 2px 12px 12px; }
+.pr-note-row { display: grid; grid-template-columns: minmax(110px, 0.8fr) minmax(0, 1.6fr); gap: 10px; }
+.pr-note-row label { display: grid; gap: 4px; min-width: 0; }
+.pr-note-row label span { font-size: 11px; color: var(--t-muted); }
+
+.pr-note-form input,
+.pr-note-form select,
+.pr-note-form textarea {
+    width: 100%;
+    box-sizing: border-box;
+    background: var(--t-bg);
+    color: var(--t-text);
+    border: 1px solid var(--t-border);
+    border-radius: 6px;
+    padding: 7px 9px;
+    font: 13px var(--t-font);
+    min-height: 0;
+}
+.pr-note-form textarea { resize: vertical; min-height: 54px; }
+.pr-note-form input:focus,
+.pr-note-form select:focus,
+.pr-note-form textarea:focus { outline: none; border-color: var(--t-yellow); }
+
+.pr-note-quick { display: flex; flex-wrap: wrap; gap: 6px; }
+.terminal-main .pr-note-quick button,
+.pr-note-quick button,
+.ma-modal .pr-note-quick button {
+    background: var(--t-panel-2, var(--t-panel));
+    color: var(--t-muted);
+    border: 1px solid var(--t-border);
+    border-radius: 99px;
+    min-height: 0;
+    padding: 3px 9px;
+    font: 600 11px var(--t-font);
+    letter-spacing: 0;
+    cursor: pointer;
+}
+.pr-note-quick button:hover { color: var(--t-yellow); border-color: var(--t-yellow); transform: none; }
+
+.pr-note-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.pr-note-actions small { margin-left: auto; font-size: 11px; color: var(--t-muted); }
+.pr-note-actions .pr-save { background: var(--t-yellow); color: #111; border-color: var(--t-yellow); }
+.pr-note-actions .pr-save:hover { color: #111; background: var(--t-yellow); filter: brightness(1.08); }
+.pr-note-actions .pr-del:hover { color: var(--t-red); border-color: var(--t-red); background: none; }
+
+.pr-item-tools { display: grid; gap: 4px; margin-top: 14px; justify-items: start; }
+.pr-item-tools .pr-note-box { width: 100%; }
+
+/* ---------- Hızlı / kayıtlı filtreler ---------- */
+
+.pr-presets {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0 0 10px;
+    overflow-x: auto;
+    scrollbar-width: thin;
+    padding-bottom: 2px;
+}
+.pr-presets-label {
+    flex: none;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--t-muted);
+    margin-right: 2px;
+}
+
+.terminal-main .pr-chip,
+.pr-chip,
+.pr-chip-saved button {
+    flex: none;
+    background: var(--t-panel);
+    color: var(--t-text);
+    border: 1px solid var(--t-border);
+    border-radius: 99px;
+    min-height: 0;
+    padding: 5px 11px;
+    font: 600 12px var(--t-font);
+    letter-spacing: 0;
+    white-space: nowrap;
+    cursor: pointer;
+}
+.terminal-main .pr-chip:hover,
+.pr-chip:hover { border-color: var(--t-yellow); color: var(--t-yellow); background: var(--t-yellow-soft); transform: none; }
+.terminal-main .pr-chip.active,
+.pr-chip.active { background: var(--t-yellow); color: #111; border-color: var(--t-yellow); }
+.pr-chip-add { color: var(--t-yellow) !important; border-style: dashed !important; }
+
+.terminal-main .pr-chip-saved,
+.pr-chip-saved {
+    display: inline-flex;
+    align-items: center;
+    padding: 0;
+    overflow: hidden;
+    border-color: color-mix(in srgb, var(--t-yellow) 45%, var(--t-border));
+}
+.terminal-main .pr-chip-saved button,
+.pr-chip-saved button { border: 0; border-radius: 0; background: none; }
+.terminal-main .pr-chip-saved .pr-chip-x,
+.pr-chip-saved .pr-chip-x { padding: 5px 9px 5px 4px; color: var(--t-muted); }
+.pr-chip-saved .pr-chip-x:hover { color: var(--t-red); }
+
+.pr-save-form { display: inline-flex; gap: 6px; flex: none; }
+.pr-save-form input {
+    width: 170px;
+    background: var(--t-bg);
+    color: var(--t-text);
+    border: 1px solid var(--t-yellow);
+    border-radius: 99px;
+    padding: 5px 11px;
+    font: 12px var(--t-font);
+    min-height: 0;
+}
+.pr-save-form input:focus { outline: none; }
+
+/* ---------- Karşılaştırma sepeti ---------- */
+
+.pr-tray {
+    position: fixed;
+    left: 50%;
+    bottom: 18px;
+    transform: translateX(-50%);
+    z-index: 1050;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    max-width: calc(100vw - 24px);
+    padding: 8px 10px 8px 14px;
+    border: 1px solid var(--t-yellow);
+    border-radius: 12px;
+    background: var(--t-panel);
+    box-shadow: 0 14px 34px rgba(0, 0, 0, 0.45);
+    font: 13px var(--t-font);
+    color: var(--t-text);
+}
+.pr-tray[hidden] { display: none; }
+body.ma-modal-open .pr-tray { z-index: 3000; }
+
+.pr-tray-label { font-weight: 700; color: var(--t-yellow); white-space: nowrap; }
+.pr-tray-hint { color: var(--t-muted); font-size: 12px; white-space: nowrap; }
+
+.pr-tray-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    max-width: 230px;
+    padding: 3px 4px 3px 6px;
+    border: 1px solid var(--t-border);
+    border-radius: 8px;
+    background: var(--t-bg);
+}
+.pr-tray-chip img { width: 34px; height: 25px; object-fit: contain; flex: none; }
+.pr-tray-chip b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; font-size: 12px; }
+.pr-tray-chip small { color: var(--t-muted); font-size: 11px; }
+.pr-tray-chip button,
+.pr-tray-clear {
+    background: none;
+    border: 0;
+    min-height: 0;
+    padding: 0 4px;
+    color: var(--t-muted);
+    font-size: 15px;
+    cursor: pointer;
+}
+.pr-tray-chip button:hover,
+.pr-tray-clear:hover { color: var(--t-red); background: none; transform: none; }
+.pr-tray-go { background: var(--t-yellow) !important; color: #111 !important; border-color: var(--t-yellow) !important; white-space: nowrap; }
+.pr-tray-go:disabled { opacity: 0.45; cursor: default; }
+
+.ma-hero-actions .pr-cmp-add { cursor: pointer; }
+
+@media (max-width: 640px) {
+    .pr-tray { left: 8px; right: 8px; transform: none; bottom: 10px; flex-wrap: wrap; padding: 8px; }
+    .pr-tray-label { width: 100%; }
+    .pr-tray-chip { max-width: calc(50vw - 30px); }
+    .pr-note-row { grid-template-columns: 1fr; }
+    .pr-note-actions small { margin-left: 0; width: 100%; }
+}
+
+/* ---------- Aydınlık tema ---------- */
+
+html[data-theme="light"] .pr-tray { box-shadow: 0 12px 28px rgba(0, 0, 0, 0.15); }
+html[data-theme="light"] .pr-note-form input,
+html[data-theme="light"] .pr-note-form select,
+html[data-theme="light"] .pr-note-form textarea,
+html[data-theme="light"] .pr-save-form input,
+html[data-theme="light"] .pr-tray-chip { background: #fff; }
+
+.pr-note-src { font-size: 11px; color: var(--t-muted); margin-top: -4px; }

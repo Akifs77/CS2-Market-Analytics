@@ -1409,7 +1409,28 @@
         }
     }
 
-    window.MarketAll = { openSkin, reload: loadTable, refresh: refreshMarket };
+    // pratik.js: hazır / kayıtlı filtre setleri bu ikisini kullanır.
+    const FILTER_DEFAULTS = {
+        wear: "", variant: "normal", category: "", rarity: "", signal: "", trend: "",
+        min_price: "", max_price: "", min_volume: "1", sort: "importance", order: "desc"
+    };
+    function getFilters() {
+        const out = {};
+        Object.keys(FILTER_DEFAULTS).forEach(k => { out[k] = table.state[k]; });
+        return out;
+    }
+    function applyFilters(preset) {
+        const clean = {};
+        Object.keys(FILTER_DEFAULTS).forEach(k => {
+            if (preset && preset[k] != null) clean[k] = String(preset[k]);
+        });
+        Object.assign(table.state, FILTER_DEFAULTS, clean, { page: 1 });
+        syncControls();
+        saveFilters();
+        loadTable();
+    }
+
+    window.MarketAll = { openSkin, reload: loadTable, refresh: refreshMarket, getFilters, applyFilters };
 
     if (document.readyState === "loading") {
         document.addEventListener("DOMContentLoaded", init);

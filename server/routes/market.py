@@ -94,6 +94,32 @@ def market_weekly():
     return market_all.weekly()
 
 
+@router.get("/market/prices")
+def market_prices(name: list[str] = Query(..., min_length=1, max_length=60)):
+    """Birden çok skinin güncel fiyatı tek istekte (favoriler, hedefler,
+    "son ziyaretinden beri" kartı). Bilinmeyen isimler atlanır."""
+    _ensure()
+    market_all._load_index()
+    by_name = market_all._state.get("by_name") or {}
+    out = {}
+    for raw in name[:60]:
+        key = (raw or "").strip()[:200]
+        row = by_name.get(key)
+        if not row or key in out:
+            continue
+        out[key] = {
+            "price": row.get("price"),
+            "change_24h": row.get("change_24h"),
+            "change_7d": row.get("change_7d"),
+            "image": row.get("image"),
+            "rarity_color": row.get("rarity_color"),
+            "base_name": row.get("base_name"),
+            "wear_short": row.get("wear_short"),
+            "tracked_id": row.get("tracked_id"),
+        }
+    return {"prices": out}
+
+
 @router.get("/market/skin")
 def market_skin(
     name: str = Query(..., min_length=3, max_length=200),

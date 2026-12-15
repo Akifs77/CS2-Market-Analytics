@@ -118,3 +118,33 @@ def test_history_and_compare_for_any_skin(client):
             conn.execute("DELETE FROM market_items")
             m._meta_set(conn, "market_fetched_at", "test-history-done")
         m._load_index(True)
+
+
+def test_market_prices_batch(client):
+    # Birden çok skinin fiyatı tek istekte; bilinmeyen isimler atlanır.
+    from server.db import get_connection
+    names = ["AK-47 | Slate (Minimal Wear)", "AWP | Atheris (Minimal Wear)"]
+    with get_connection() as conn:
+        for i, name in enumerate(names):
+            base, wear, variant = m.parse_market_name(name)
+            conn.execute("""
+                INSERT OR REPLACE INTO market_items (market_hash_name, base_name, wear, variant,
+                    min_price, quantity, h24_avg, h24_med, h24_vol, d7_avg, d7_med, d7_vol,
+                    d30_avg, d30_med, d30_min, d30_max, d30_vol, d90_avg, d90_med, d90_vol, updated_at)
+                VALUES (?, ?, ?, ?, ?, 10, ?, ?, 5, ?, ?, 40, ?, ?, ?, ?, 150, ?, ?, 400, '2026-01-01')
+            """, (name, base, wear, variant, 5.0 + i, 5.2 + i, 5.2 + i, 5.0 + i, 5.0 + i,
+                  4.8 + i, 4.8 + i, 4.5 + i, 5.4 + i, 4.6 + i, 4.6 + i))
+        m._meta_set(conn, "market_fetched_at", "test-prices")
+    try:
+        data = client.get("/market/prices", params={"name": names + ["Yok | Yok (Field-Tested)"]}).json()
+        assert set(data["prices"]) == set(names)
+        assert data["prices"][names[0]]["price"] == 5.2
+        assert "change_7d" in data["prices"][names[1]]
+        assert client.get("/market/prices").status_code == 422
+        too_many = client.get("/market/prices", params={"name": [f"x{i}" for i in range(61)]})
+        assert too_many.status_code == 422
+    finally:
+        with get_connection() as conn:
+            conn.execute("DELETE FROM market_items")
+            m._meta_set(conn, "market_fetched_at", "test-prices-done")
+        m._load_index(True)
