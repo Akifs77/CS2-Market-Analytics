@@ -37,6 +37,7 @@
 - **Command palette and sell calculator:** `Ctrl+K` (or `⌘K`) searches skins, recent views, tabs and settings from anywhere; skin pages have a sell calculator (what you get after Steam's 5% + 10% fee or a Skinport fee) and a sticky name / price strip.
 - **Targets, notes and "since your last visit":** set a target price ("tell me when it drops below / rises above") and a private note on any skin; the Overview shows which targets were reached and how your favorites moved since your last visit. All stored in the browser, no sign-in. The All Skins table has one-click preset filters and lets you save your own; a compare tray takes two skins from anywhere straight into Compare.
 - **Market heatmap, market mood and skin cards:** the Overview has a heatmap of the whole market (boxes sized by trading volume in $, coloured by 24h / 7d / 30d price change, grouped by category; zoom into a category, hover for details, click to open the skin) and a 0-100 "fear / greed" market mood gauge built from rising vs falling skins, median momentum, sales pace, knife and glove demand and how many skins look expensive, with 24h / 7d / 30d readings. Any skin can be shared as a 1200x630 image card (price, changes, mini chart with the 30-day forecast, signal) to download, copy or share.
+- **Telegram and Discord bots:** ask for a skin's price, set price alerts ("tell me when the AWP Asiimov drops below $95") and get a daily market summary (market mood, top gainers / losers, most traded, Skins of the Week on Mondays) in a Telegram chat, a Telegram channel or a Discord channel. Both run inside the same web service through webhooks, so no extra server is needed (details below).
 - **Quality-of-life tools:** a three-column overview (personal sidebar with favorites, recently viewed skins and quick actions; quick-info sidebar with key stats, market sentiment, your alerts, a one-click price alert and the event calendar), favorites for any skin, keyboard shortcuts (press `?`), shareable tab links (`market.html#alerts`), CSV export of the tables and copy-link buttons.
 - **Ready to deploy:** one Docker container serves pages and API (`render.yaml` for a free Render deploy), public mode keeps every visitor's alerts and inventory in their own browser with export/import, a footer shows the data source and last update, plus favicon, link previews and a 404 page.
 - **Search engines and AI search:** server-rendered, JavaScript-free pages for every skin (`/skins`, `/skin/<slug>`, English under `/en/`) with structured data, a dynamic `sitemap.xml`, `robots.txt` and `/llms.txt` (details below).
@@ -90,9 +91,10 @@ server/
   pros.py, pro_data.py   pro player skins and Steam inventory lookup
   inventory_insights.py  deep Steam inventory analysis (float, stickers, risk, advice)
   seo.py, site.py        /skins and /skin pages, llms.txt, sitemap, robots, analytics snippet
+  bots.py                Telegram and Discord bots: prices, alerts, daily summary
   speed.py               gzip and caching helpers
   deploy.py              public mode, admin key, CORS from env, rate limits, security headers, serves the pages
-  routes/                API endpoints: items, analytics, forecast, alerts, wear, inventory, fx, assistant, market, catalog, cases, pros, public
+  routes/                API endpoints: items, analytics, forecast, alerts, wear, inventory, fx, assistant, market, catalog, cases, pros, public, bots
 tests/                   pytest tests (temporary database, no network)
 index.html, intro.*      landing page (hero, live ticker, features) -> "Piyasaya gir"
 market.html, script.js   dashboard (overview, market, inventory, compare, history, prediction, alerts, explorer)
@@ -213,6 +215,23 @@ Without a key the assistant uses its rule-based engine, which is free and always
 
 The key is read only by the backend and is never sent to the browser.
 
+### Optional: Telegram and Discord bots
+
+Everything is switched on by environment variables (Render: *Environment*). Unset = off.
+
+| Variable | What it does |
+|---|---|
+| `TELEGRAM_BOT_TOKEN` | token from [@BotFather](https://t.me/BotFather); the webhook (`/bot/telegram`) and command menu are set up on start |
+| `TELEGRAM_CHANNEL_ID` | optional `@channel` that gets the daily summary (add the bot to the channel as an admin) |
+| `TELEGRAM_ADMIN_CHAT_ID` | your own chat id (send `/id` to the bot). Subscriptions and alerts are backed up as a pinned file in this chat and restored after a restart, because Render's free disk is wiped |
+| `DISCORD_WEBHOOK_URL` | channel webhook: the daily summary is posted there (simplest option) |
+| `DISCORD_APP_ID`, `DISCORD_PUBLIC_KEY`, `DISCORD_BOT_TOKEN` | slash commands (`/fiyat`, `/alarm`, `/alarmlar`, `/sil`, `/ozet`, `/gunluk`, `/yardim`); set the app's *Interactions Endpoint URL* to `https://<site>/bot/discord` |
+| `DISCORD_SERVER_INVITE` | optional invite link of your Discord server, shown in the site footer |
+| `CS2_BOT_DAILY_HOUR` | hour of the daily summary, Turkey time (default 10) |
+| `CS2_BOT_ALERT_MINUTES` | alert check interval (default 10) |
+
+Telegram commands: `/fiyat` (`/price`), `/alarm` (`/alert`), `/alarmlar`, `/sil`, `/ozet`, `/gunluk`, `/dil en`, `/id`; in a private chat a plain skin name also works. Prices are Skinport prices. Requests are checked with Telegram's secret header and Discord's Ed25519 signature.
+
 ## Tests
 
 ```bash
@@ -255,6 +274,8 @@ The tests use a temporary database and block all network calls, so they never to
 | GET | `/sitemap.xml`, `/robots.txt`, `/llms.txt`, `/healthz` | site files and health check |
 | POST | `/assistant/chat` | ask CS2 AI (Claude or rule-based) |
 | GET | `/assistant/explain` | instant rule-based summary of a skin or the market |
+| GET | `/bot/status` | which bots are on, with their links |
+| POST | `/bot/telegram`, `/bot/discord` | bot webhooks (secret header / signature checked) |
 
 ## Data sources
 
@@ -276,6 +297,13 @@ Market sekmesindeki **Tüm Skinler** tablosu takip listesinden bağımsız olara
 Genel Bakış üç sütunludur: solda favoriler, son bakılan skinler ve hızlı işlemler; sağda hızlı bilgi, piyasa duyarlılığı, alarmlar, tek tıkla fiyat alarmı ve piyasa takvimi. Her skin favorilere eklenebilir, `?` tuşu klavye kısayollarını gösterir, tablolar CSV olarak indirilebilir.
 
 Diğer özellikler: **Kasalar** sekmesi (kasa fiyatları ve kasa açmanın beklenen değeri), **E-sporcular** sekmesi (HLTV ilk 10 takımın skinleri) ve herhangi bir herkese açık Steam envanterinin derin analizi (float, desen, çıkartma, risk, çeşitlilik, tut/sat/izle önerileri), yedi modelli ve geri testle seçilen **tahmin** (senaryolar, geçmiş karnesi, riskler), yazım hatası ve argoyu anlayan **CS2 AI**, `Ctrl+K` komut paleti, satış hesaplayıcı, her skine hedef fiyat ve not, "son ziyaretinden beri" özeti, hazır/kayıtlı filtreler, karşılaştırma sepeti, Genel Bakış'ta **piyasa ısı haritası** (kutu = işlem hacmi, renk = değişim) ve 0-100 **piyasa ruh hali** göstergesi, her skin için indirilebilir/paylaşılabilir **skin kartı** görseli ve Google/yapay zeka aramaları için JavaScript'siz `/skins` ve `/skin/<ad>` sayfaları.
+
+**Telegram ve Discord botu:** skin fiyatı sorma (`/fiyat ak redline ft`), fiyat alarmı (`/alarm awp asiimov ft 95`, `/alarm redline 1200 tl`) ve her gün piyasa özeti (ruh hali, en çok yükselen/düşen, en çok işlem gören; pazartesi haftanın skinleri). Kurulum:
+
+1. Telegram'da [@BotFather](https://t.me/BotFather)'a `/newbot` yaz, bota ad ver, verdiği anahtarı Render'da `TELEGRAM_BOT_TOKEN` olarak ekle. Servis yeniden başlayınca bot kendini kurar.
+2. Bota `/id` yaz, çıkan sayıyı `TELEGRAM_ADMIN_CHAT_ID` olarak ekle (alarmların yedeği burada sabit mesaj olarak durur, silme).
+3. İstersen bir Telegram kanalı aç, botu kanala yönetici yap, kanal adını (`@kanal_adi`) `TELEGRAM_CHANNEL_ID` olarak ekle: günlük özet oraya düşer.
+4. Discord için en kolayı: kanal ayarları > Entegrasyonlar > Webhook oluştur, adresi `DISCORD_WEBHOOK_URL` olarak ekle. Eğik çizgi komutları için [Discord Developer Portal](https://discord.com/developers/applications)'da uygulama aç; `DISCORD_APP_ID`, `DISCORD_PUBLIC_KEY`, `DISCORD_BOT_TOKEN` değerlerini ekle, *Interactions Endpoint URL* alanına `https://<site>/bot/discord` yaz, sitenin alt bilgisindeki "Discord botu" bağlantısıyla botu sunucuna ekle.
 
 Sağ üstteki TR/EN düğmesi tüm siteyi (grafikler, bildirimler ve CS2 AI cevapları dahil) Türkçe ya da İngilizce yapar. Yeni bir metin eklerken Türkçe ve İngilizce karşılığını `i18n-dict.js` dosyasına bir satır olarak yazmak yeterli.
 

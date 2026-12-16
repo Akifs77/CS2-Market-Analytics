@@ -20,3 +20,18 @@ services:
         value: "20"
       - key: ANTHROPIC_API_KEY     # isteğe bağlı: boş kalırsa asistan kural motoruyla çalışır
         sync: false
+      # İsteğe bağlı: Telegram / Discord botu (README > "Telegram ve Discord botu")
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: TELEGRAM_ADMIN_CHAT_ID
+        sync: false
+      - key: TELEGRAM_CHANNEL_ID
+        sync: false
+      - key: DISCORD_WEBHOOK_URL
+        sync: false
+      - key: DISCORD_APP_ID
+        sync: false
+      - key: DISCORD_PUBLIC_KEY
+        sync: false
+      - key: DISCORD_BOT_TOKEN
+        sync: false

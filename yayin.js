@@ -130,9 +130,37 @@
         }
     }
 
+    // Telegram / Discord botu açıksa alt bilgiye bağlantıları ekle (server/bots.py).
+    async function loadBots() {
+        const actions = document.querySelector(".yy-footer .yy-actions");
+        if (!actions || typeof API_URL !== "string") return;
+        try {
+            const response = await fetch(`${API_URL}/bot/status`);
+            if (!response.ok) return;
+            const s = await response.json();
+            const links = [];
+            const tg = s.telegram || {};
+            const dc = s.discord || {};
+            const safe = (u) => typeof u === "string" && /^https:\/\/(t\.me|discord\.com|discord\.gg)\//.test(u);
+            if (safe(tg.url)) links.push([tg.url, T("Telegram botu"), T("Fiyat alarmı ve günlük piyasa özeti Telegram'da")]);
+            if (typeof tg.channel === "string" && /^@\w{4,64}$/.test(tg.channel)) {
+                links.push(["https://t.me/" + tg.channel.slice(1), T("Telegram kanalı"), ""]);
+            }
+            if (safe(dc.invite)) links.push([dc.invite, T("Discord botu"), T("Sunucuna ekle: fiyat sorma, alarm ve günlük özet")]);
+            if (safe(dc.server)) links.push([dc.server, T("Discord sunucusu"), ""]);
+            const before = actions.querySelector("[data-sp-skins]");
+            for (const [href, label, title] of links) {
+                const a = el("a", { href, target: "_blank", rel: "noopener", class: "yy-link yy-bot" }, label);
+                if (title) a.title = title;
+                actions.insertBefore(a, before);
+            }
+        } catch { /* bot yoksa sessiz */ }
+    }
+
     function start() {
         buildFooter();
         loadStatus();
+        loadBots();
         setInterval(loadStatus, 5 * 60 * 1000);
     }
 

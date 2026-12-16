@@ -23,9 +23,9 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 
-from server import deploy, seo, site, skinport_fallback
+from server import bots, deploy, seo, site, skinport_fallback
 from server.db import init_db, ensure_history_table, init_feature_tables
-from server.routes import items, analytics, forecast, alerts, wear, inventory, fx, assistant, market, public, cases, pros, catalog
+from server.routes import items, analytics, forecast, alerts, wear, inventory, fx, assistant, market, public, cases, pros, catalog, bots as bot_routes
 from server.market_all import init_market_tables, automatic_market_refresher
 from server.cases import init_case_tables
 from server.pros import init_pro_tables
@@ -77,9 +77,10 @@ init_market_tables()
 init_case_tables()
 init_pro_tables()
 skinport_fallback.init_tables()
+bots.init_tables()
 
 # Uç noktaları ekle
-for module in (items, analytics, forecast, alerts, wear, inventory, fx, assistant, market, public, cases, pros, catalog):
+for module in (items, analytics, forecast, alerts, wear, inventory, fx, assistant, market, public, cases, pros, catalog, bot_routes):
     app.include_router(module.router)
 
 # Ön yüz dosyaları (index.html, market.html ...) aynı sunucudan. En sona
@@ -116,6 +117,9 @@ async def start_price_updater():
     # CS2_INDEXNOW_KEY ayarlıysa sayfa listesini Bing/Yandex'e bildir (bir kez, 90 sn sonra).
     app.state.indexnow_task = asyncio.create_task(asyncio.to_thread(seo.submit_indexnow))
 
+    # Telegram / Discord botu (ortam değişkeni yoksa hiçbir şey yapmaz).
+    app.state.bot_task = asyncio.create_task(bots.bot_loop())
+
     print("Otomatik fiyat takip görevi başlatıldı.")
 
 
@@ -129,6 +133,10 @@ async def stop_price_updater():
     alert_task = getattr(app.state, "alert_watcher_task", None)
     if alert_task:
         alert_task.cancel()
+
+    bot_task = getattr(app.state, "bot_task", None)
+    if bot_task:
+        bot_task.cancel()
 
     market_task = getattr(app.state, "market_refresher_task", None)
     if market_task:

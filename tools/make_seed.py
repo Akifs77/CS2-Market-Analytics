@@ -23,7 +23,8 @@ SOURCE = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "market.db"
 TARGET = ROOT / "seed" / "seed.db.gz"
 
 # Boşaltılacak tablolar: kişisel veya geçici.
-EMPTY_TABLES = ["price_alerts", "notification_history", "inventory", "steam_cache", "fx_cache"]
+EMPTY_TABLES = ["price_alerts", "notification_history", "inventory", "steam_cache", "fx_cache",
+                "bot_chats", "bot_alerts", "bot_meta"]
 
 
 def main():

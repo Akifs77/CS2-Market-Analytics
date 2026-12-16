@@ -173,6 +173,8 @@ PUBLIC_WRITE_PATHS = {
     "/market/refresh",
     "/public/alerts/evaluate",
     "/public/inventory/evaluate",
+    "/bot/telegram",            # imzası / gizli başlığı server/bots.py doğrular
+    "/bot/discord",
 }
 
 # Herkese açık modda kişisel veri içeren, sunucudaki ortak listeler.
