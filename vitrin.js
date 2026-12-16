@@ -242,13 +242,17 @@
         document.addEventListener("cs2:currency", () => heat.data && drawHeatmap());
 
         // Görünür olunca yükle (ilk açılışı yavaşlatmasın).
+        // Bazı tarayıcılar/arka plan sekmeleri gözlemciyi hiç tetiklemez: 5 sn sonra yine de yükle.
+        let started = false;
+        const startOnce = () => { if (!started) { started = true; loadHeatmap(); } };
         if ("IntersectionObserver" in window) {
             const io = new IntersectionObserver(entries => {
-                if (entries.some(en => en.isIntersecting)) { io.disconnect(); loadHeatmap(); }
+                if (entries.some(en => en.isIntersecting)) { io.disconnect(); startOnce(); }
             }, { rootMargin: "300px" });
             io.observe(panel);
+            setTimeout(() => { io.disconnect(); startOnce(); }, 5000);
         } else {
-            loadHeatmap();
+            startOnce();
         }
     }
 
