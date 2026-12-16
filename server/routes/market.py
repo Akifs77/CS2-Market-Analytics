@@ -2,10 +2,11 @@
 
 import asyncio
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi.responses import Response
 from fastapi.concurrency import run_in_threadpool
 
-from .. import market_all
+from .. import market_all, vitrin, deploy
 from ..db import load_item_series
 
 import analysis
@@ -92,6 +93,41 @@ def market_weekly():
     """Haftanın Skinleri kartları + en önemli skinler."""
     _ensure()
     return market_all.weekly()
+
+
+@router.get("/market/heatmap")
+def market_heatmap(
+    period: str = Query("7d", pattern="^(24h|7d|30d)$"),
+    category: str | None = Query(None, max_length=20),
+):
+    """Piyasa ısı haritası: kategori -> skin kutuları (boyut = işlem hacmi, renk = değişim)."""
+    _ensure()
+    return vitrin.heatmap(period, category)
+
+
+@router.get("/market/mood")
+def market_mood():
+    """Piyasa ruh hali (korku / coşku) puanı ve bileşenleri."""
+    _ensure()
+    return vitrin.mood()
+
+
+_card_limiter = deploy.RateLimiter(60)
+
+
+@router.get("/market/card-image")
+def market_card_image(request: Request, url: str = Query(..., min_length=20, max_length=600)):
+    """Paylaşım kartı için Steam skin görseli (canvas'ın çizebilmesi için aynı kaynaktan)."""
+    if not vitrin.allowed_image_url(url):
+        raise HTTPException(status_code=400, detail="Yalnızca Steam skin görselleri.")
+    if deploy.PUBLIC_MODE and not _card_limiter.allow(deploy.client_ip(request)):
+        raise HTTPException(status_code=429, detail="Çok fazla istek, biraz sonra tekrar dene.")
+    try:
+        body, ctype = vitrin.card_image(url)
+    except Exception:
+        raise HTTPException(status_code=502, detail="Görsel alınamadı.")
+    return Response(content=body, media_type=ctype,
+                    headers={"Cache-Control": "public, max-age=86400"})
 
 
 @router.get("/market/prices")

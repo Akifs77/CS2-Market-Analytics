@@ -36,6 +36,7 @@
   The free engine builds dozens of skin-specific facts (wear and StatTrak price gaps, float range and missing wears, Steam vs Skinport gap, supply, peers, collection, backtest details), picks the ones that match the question, remembers what it already said so it doesn't repeat itself, and works for any skin: name one on the market page ("AK Redline vs AWP Asiimov", "I bought at $80", "what can I get for $100?").
 - **Command palette and sell calculator:** `Ctrl+K` (or `⌘K`) searches skins, recent views, tabs and settings from anywhere; skin pages have a sell calculator (what you get after Steam's 5% + 10% fee or a Skinport fee) and a sticky name / price strip.
 - **Targets, notes and "since your last visit":** set a target price ("tell me when it drops below / rises above") and a private note on any skin; the Overview shows which targets were reached and how your favorites moved since your last visit. All stored in the browser, no sign-in. The All Skins table has one-click preset filters and lets you save your own; a compare tray takes two skins from anywhere straight into Compare.
+- **Market heatmap, market mood and skin cards:** the Overview has a heatmap of the whole market (boxes sized by trading volume in $, coloured by 24h / 7d / 30d price change, grouped by category; zoom into a category, hover for details, click to open the skin) and a 0-100 "fear / greed" market mood gauge built from rising vs falling skins, median momentum, sales pace, knife and glove demand and how many skins look expensive, with 24h / 7d / 30d readings. Any skin can be shared as a 1200x630 image card (price, changes, mini chart with the 30-day forecast, signal) to download, copy or share.
 - **Quality-of-life tools:** a three-column overview (personal sidebar with favorites, recently viewed skins and quick actions; quick-info sidebar with key stats, market sentiment, your alerts, a one-click price alert and the event calendar), favorites for any skin, keyboard shortcuts (press `?`), shareable tab links (`market.html#alerts`), CSV export of the tables and copy-link buttons.
 - **Ready to deploy:** one Docker container serves pages and API (`render.yaml` for a free Render deploy), public mode keeps every visitor's alerts and inventory in their own browser with export/import, a footer shows the data source and last update, plus favicon, link previews and a 404 page.
 - **Search engines and AI search:** server-rendered, JavaScript-free pages for every skin (`/skins`, `/skin/<slug>`, English under `/en/`) with structured data, a dynamic `sitemap.xml`, `robots.txt` and `/llms.txt` (details below).
@@ -110,6 +111,7 @@ forecast-explain.*       "what is this based on?" forecast panel
 cases.*, pros.*          Cases and Pros tabs; pros-inv.* = Steam inventory report
 rahat.*, kolaylik.*      command palette, sell calculator, favorites, shortcuts, CSV
 pratik.*                 targets/notes, since-last-visit, preset filters, compare tray
+vitrin.*                 market heatmap, market mood gauge, shareable skin card
 skin-picker.*            all-skins picker on Price History and Compare
 bg-pattern.*, endeks.css CS-themed backgrounds, index chart
 sp-ui.css, sp-intro.css  current visual layer on top of style.css / intro.css
@@ -235,6 +237,8 @@ The tests use a temporary database and block all network calls, so they never to
 | GET | `/analytics/overview` | market overview |
 | GET | `/market/all` | every skin with analysis (filter, sort, paging) |
 | GET | `/market/search` | smart autocomplete search |
+| GET | `/market/heatmap` | market heatmap data by category (`period` = 24h, 7d or 30d; optional `category`) |
+| GET | `/market/mood` | market mood (fear / greed) score, components and 24h / 7d / 30d readings |
 | GET | `/market/prices` | current price of up to 60 skins in one call (`name=` repeated) |
 | GET | `/market/skin` | one skin in detail (`history=1` adds Steam history and model forecast) |
 | GET | `/market/movers` | market-wide breadth, gainers, losers, most traded |
@@ -271,7 +275,7 @@ Market sekmesindeki **Tüm Skinler** tablosu takip listesinden bağımsız olara
 
 Genel Bakış üç sütunludur: solda favoriler, son bakılan skinler ve hızlı işlemler; sağda hızlı bilgi, piyasa duyarlılığı, alarmlar, tek tıkla fiyat alarmı ve piyasa takvimi. Her skin favorilere eklenebilir, `?` tuşu klavye kısayollarını gösterir, tablolar CSV olarak indirilebilir.
 
-Diğer özellikler: **Kasalar** sekmesi (kasa fiyatları ve kasa açmanın beklenen değeri), **E-sporcular** sekmesi (HLTV ilk 10 takımın skinleri) ve herhangi bir herkese açık Steam envanterinin derin analizi (float, desen, çıkartma, risk, çeşitlilik, tut/sat/izle önerileri), yedi modelli ve geri testle seçilen **tahmin** (senaryolar, geçmiş karnesi, riskler), yazım hatası ve argoyu anlayan **CS2 AI**, `Ctrl+K` komut paleti, satış hesaplayıcı, her skine hedef fiyat ve not, "son ziyaretinden beri" özeti, hazır/kayıtlı filtreler, karşılaştırma sepeti ve Google/yapay zeka aramaları için JavaScript'siz `/skins` ve `/skin/<ad>` sayfaları.
+Diğer özellikler: **Kasalar** sekmesi (kasa fiyatları ve kasa açmanın beklenen değeri), **E-sporcular** sekmesi (HLTV ilk 10 takımın skinleri) ve herhangi bir herkese açık Steam envanterinin derin analizi (float, desen, çıkartma, risk, çeşitlilik, tut/sat/izle önerileri), yedi modelli ve geri testle seçilen **tahmin** (senaryolar, geçmiş karnesi, riskler), yazım hatası ve argoyu anlayan **CS2 AI**, `Ctrl+K` komut paleti, satış hesaplayıcı, her skine hedef fiyat ve not, "son ziyaretinden beri" özeti, hazır/kayıtlı filtreler, karşılaştırma sepeti, Genel Bakış'ta **piyasa ısı haritası** (kutu = işlem hacmi, renk = değişim) ve 0-100 **piyasa ruh hali** göstergesi, her skin için indirilebilir/paylaşılabilir **skin kartı** görseli ve Google/yapay zeka aramaları için JavaScript'siz `/skins` ve `/skin/<ad>` sayfaları.
 
 Sağ üstteki TR/EN düğmesi tüm siteyi (grafikler, bildirimler ve CS2 AI cevapları dahil) Türkçe ya da İngilizce yapar. Yeni bir metin eklerken Türkçe ve İngilizce karşılığını `i18n-dict.js` dosyasına bir satır olarak yazmak yeterli.
 
