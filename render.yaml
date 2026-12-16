@@ -20,3 +20,5 @@ services:
         value: "20"
       - key: ANTHROPIC_API_KEY     # isteğe bağlı: boş kalırsa asistan kural motoruyla çalışır
         sync: false
+      - key: DATABASE_URL          # kullanıcı hesapları için Neon Postgres bağlantı adresi (gizli)
+        sync: false

@@ -175,6 +175,12 @@ PUBLIC_WRITE_PATHS = {
     "/public/inventory/evaluate",
 }
 
+# Kullanıcı hesabı uç noktaları: herkes kendi hesabına yazar (server/accounts.py).
+PUBLIC_WRITE_PREFIXES = ("/account/",)
+
+# Hesap senkron verisi için en büyük istek gövdesi (bayt).
+ACCOUNT_MAX_BODY = 700 * 1024
+
 # Herkese açık modda kişisel veri içeren, sunucudaki ortak listeler.
 # Ziyaretçiler bunları kendi tarayıcılarında tutar (public-store.js).
 PRIVATE_READ_PATHS = ("/alerts", "/inventory", "/notification-history")
@@ -283,7 +289,8 @@ def install(app: FastAPI) -> None:
             admin = is_admin(request)
             write = request.method in ("POST", "PUT", "DELETE", "PATCH")
 
-            if write and path not in PUBLIC_WRITE_PATHS and not admin:
+            public_write = path in PUBLIC_WRITE_PATHS or path.startswith(PUBLIC_WRITE_PREFIXES)
+            if write and not public_write and not admin:
                 return _blocked(
                     "Bu işlem herkese açık sitede kapalı (sadece site yöneticisi). "
                     "/ This action is disabled on the public site (admin only)."
@@ -296,6 +303,14 @@ def install(app: FastAPI) -> None:
                     "Alarm ve envanter bilgilerin tarayıcında saklanır. "
                     "/ Alerts and inventory are stored in your browser."
                 )
+
+        if request.url.path.startswith("/account/") and request.method in ("POST", "PUT"):
+            try:
+                size = int(request.headers.get("content-length") or 0)
+            except ValueError:
+                size = ACCOUNT_MAX_BODY + 1
+            if size > ACCOUNT_MAX_BODY or (not size and request.headers.get("transfer-encoding")):
+                return JSONResponse({"detail": "İstek çok büyük. / Request too large."}, status_code=413)
 
         if PUBLIC_MODE and request.url.path in DOC_PATHS and not is_admin(request):
             return JSONResponse({"detail": "Not Found"}, status_code=404)

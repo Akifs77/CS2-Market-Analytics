@@ -4,3 +4,4 @@ requests>=2.31
 pydantic>=2.7
 anthropic>=2.20
 brotli>=1.1
+psycopg[binary]>=3.2
