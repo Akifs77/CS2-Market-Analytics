@@ -23,9 +23,9 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 
-from server import accounts, bots, deploy, seo, site, skinport_fallback
+from server import accounts, bots, deploy, push as web_push, seo, site, skinport_fallback
 from server.db import init_db, ensure_history_table, init_feature_tables
-from server.routes import items, analytics, forecast, alerts, wear, inventory, fx, assistant, market, public, cases, pros, catalog, account, bots as bot_routes
+from server.routes import items, analytics, forecast, alerts, wear, inventory, fx, assistant, market, public, cases, pros, catalog, account, bots as bot_routes, push
 from server.market_all import init_market_tables, automatic_market_refresher
 from server.cases import init_case_tables
 from server.pros import init_pro_tables
@@ -79,6 +79,7 @@ init_case_tables()
 init_pro_tables()
 skinport_fallback.init_tables()
 bots.init_tables()
+web_push.init_tables()     # telefon bildirimleri (server/push.py)
 
 # Kullanıcı hesapları (DATABASE_URL varsa Postgres). Veritabanına ulaşılamazsa
 # site yine açılır; tablolar ilk hesap isteğinde yeniden denenir.
@@ -88,7 +89,7 @@ except Exception as exc:  # noqa: BLE001
     print("Hesap veritabanı hazırlanamadı:", type(exc).__name__)
 
 # Uç noktaları ekle
-for module in (items, analytics, forecast, alerts, wear, inventory, fx, assistant, market, public, cases, pros, catalog, account, bot_routes):
+for module in (items, analytics, forecast, alerts, wear, inventory, fx, assistant, market, public, cases, pros, catalog, account, bot_routes, push):
     app.include_router(module.router)
 
 # Ön yüz dosyaları (index.html, market.html ...) aynı sunucudan. En sona
@@ -119,6 +120,9 @@ async def start_price_updater():
         automatic_market_refresher()
     )
 
+    # Telefon bildirimleri: tarayıcı alarmlarını birkaç dakikada bir kontrol et.
+    app.state.push_watcher_task = asyncio.create_task(web_push.automatic_push_watcher())
+
     # İlk ziyaretçi beklemesin: piyasa dizinini ve asistan özetini önceden hazırla.
     app.state.warmup_task = asyncio.create_task(asyncio.to_thread(deploy.warm_caches))
 
@@ -145,6 +149,9 @@ async def stop_price_updater():
     bot_task = getattr(app.state, "bot_task", None)
     if bot_task:
         bot_task.cancel()
+    push_task = getattr(app.state, "push_watcher_task", None)
+    if push_task:
+        push_task.cancel()
 
     market_task = getattr(app.state, "market_refresher_task", None)
     if market_task:

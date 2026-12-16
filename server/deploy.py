@@ -175,6 +175,9 @@ PUBLIC_WRITE_PATHS = {
     "/public/inventory/evaluate",
     "/bot/telegram",            # imzası / gizli başlığı server/bots.py doğrular
     "/bot/discord",
+    "/push/sync",           # telefon bildirimi aboneliği (server/push.py)
+    "/push/unsubscribe",
+    "/push/test",
 }
 
 # Kullanıcı hesabı uç noktaları: herkes kendi hesabına yazar (server/accounts.py).
@@ -369,7 +372,7 @@ STATIC_TYPES = {
 }
 STATIC_NAMES = {"robots.txt"}
 IMAGE_TYPES = {".png", ".jpg", ".jpeg", ".webp", ".svg", ".ico"}
-STATIC_DIRS = {"", "images"}
+STATIC_DIRS = {"", "images", "images/pwa"}
 
 
 def install_static(app: FastAPI) -> None:
@@ -413,6 +416,13 @@ def install_static(app: FastAPI) -> None:
         if target.suffix.lower() == ".html":
             # Alan adı, sayaç kodu ve skin başlığı sayfaya burada eklenir.
             return site.page_response(target, target.name, request)
+        if target.name == "sw.js":
+            # Servis çalışanı hep taze sorulsun (yeni sürüm hemen yayılsın).
+            return FileResponse(target, media_type="text/javascript", headers={
+                "Cache-Control": "no-cache", "Service-Worker-Allowed": "/"})
+        if target.suffix.lower() == ".webmanifest":
+            return FileResponse(target, media_type="application/manifest+json",
+                                headers={"Cache-Control": "public, max-age=3600"})
         version = request.query_params.get("v")
         if version and version == site.asset_version(target.relative_to(root.resolve()).as_posix()):
             # Sürümlü adres (sayfa ekledi): içerik hiç değişmez, 1 yıl önbellek.

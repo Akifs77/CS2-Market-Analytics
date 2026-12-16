@@ -458,6 +458,9 @@ def _shell(lang: str, title: str, desc: str, canonical: str, alternates: dict | 
 <meta name="theme-color" content="#141619">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/images/skinpulse-180.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="stylesheet" href="/pwa.css">
+<script src="/pwa.js" defer></script>
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="SkinPulse">
 <meta property="og:locale" content="{'en_US' if lang == 'en' else 'tr_TR'}">

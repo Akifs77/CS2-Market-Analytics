@@ -205,6 +205,7 @@ def check_price_alerts(item_id: int, current_price: float):
         """, (item_id,)).fetchall()
 
         triggered_alerts = []
+        triggered_entries = []
 
         for alert in alerts:
 
@@ -263,6 +264,11 @@ def check_price_alerts(item_id: int, current_price: float):
                 ))
 
                 triggered_alerts.append(alert["id"])
+                triggered_entries.append({
+                    "alert_id": alert["id"], "item_id": item_id, "item_name": item_name,
+                    "condition": condition, "target_price": target_price,
+                    "triggered_price": current_price, "triggered_at": now_text,
+                })
 
                 print(
                     f"PRICE ALERT TETİKLENDİ: "
@@ -270,6 +276,14 @@ def check_price_alerts(item_id: int, current_price: float):
                     f"Item #{item_id} - "
                     f"${current_price}"
                 )
+
+    if triggered_entries:
+        # Telefon/masaüstü bildirimi (uygulama kapalıyken de) — server/push.py
+        try:
+            from .push import notify_server_alerts_async
+            notify_server_alerts_async(triggered_entries)
+        except Exception as error:
+            print(f"Web Push bildirimi atlanamadı: {error}")
 
     return triggered_alerts
 

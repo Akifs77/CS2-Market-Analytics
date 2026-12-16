@@ -65,6 +65,11 @@
         try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* dolu */ }
     }
 
+    // pwa.js dinler: alarm listesi değişince telefon bildirimi sunucusunu günceller.
+    function alertsChanged() {
+        try { document.dispatchEvent(new CustomEvent("cs2:alerts-changed")); } catch { /* yok say */ }
+    }
+
     function reply(body, status = 200) {
         return new Response(JSON.stringify(body), {
             status,
@@ -131,6 +136,7 @@
                 });
             }
             save(KEYS.notifs, notifs.slice(0, 500));
+            alertsChanged();
         }
         try { localStorage.setItem(KEYS.lastCheck, String(Date.now())); } catch { /* yok say */ }
         return { byId, fired };
@@ -176,6 +182,7 @@
         if (all.length >= 200) return fail("En fazla 200 alarm kurabilirsin.");
         all.push(alert);
         save(KEYS.alerts, all);
+        alertsChanged();
 
         try {
             const { byId, fired } = await evaluateAlerts([alert]);
@@ -195,6 +202,7 @@
         const rest = all.filter((a) => String(a.id) !== String(id));
         if (rest.length === all.length) return fail("Alarm bulunamadı.", 404);
         save(KEYS.alerts, rest);
+        alertsChanged();
         return reply({ success: true, message: "Fiyat alarmı silindi." });
     }
 
@@ -343,6 +351,7 @@
             localStorage.setItem(key, value);
             count++;
         }
+        alertsChanged();
         return count;
     }
 

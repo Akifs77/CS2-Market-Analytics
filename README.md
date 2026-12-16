@@ -43,6 +43,7 @@
 - **Ready to deploy:** one Docker container serves pages and API (`render.yaml` for a free Render deploy), public mode keeps every visitor's alerts and inventory in their own browser with export/import, a footer shows the data source and last update, plus favicon, link previews and a 404 page.
 - **Search engines and AI search:** server-rendered, JavaScript-free pages for every skin (`/skins`, `/skin/<slug>`, English under `/en/`) with structured data, a dynamic `sitemap.xml`, `robots.txt` and `/llms.txt` (details below).
 - **Fast and safe in public:** gzip, versioned asset caching, WebP images and response caches; rate limits for the AI chat and Steam lookups, security headers, and no API docs or private data on the public site.
+- **Installable app (PWA) with push notifications:** add SkinPulse to your phone's home screen or install it on a desktop (Android/Chrome/Edge one-tap install button, step-by-step help on iPhone). It opens full screen like an app, keeps the last seen pages and prices for offline use, and once notifications are on, price alerts arrive as phone/desktop notifications even when the app is closed (Web Push with VAPID, no extra service or account; the server checks the alerts every few minutes and the browser learns about alerts that fired while it was closed).
 - **Turkish / English:** a TR/EN switch in the header translates every page, the charts, notifications and the assistant's answers. The choice is saved in the browser.
 - Light and dark theme, mobile layout.
 
@@ -277,6 +278,8 @@ The tests use a temporary database and block all network calls, so they never to
 | GET | `/pros/inventory` | value and analyse a public Steam inventory (`profile` = link, custom URL or SteamID64) |
 | GET | `/catalog/skin` | catalog info for one skin (float range, rarity, collection) |
 | GET | `/skins`, `/skin/{slug}`, `/en/...` | server-rendered skin pages for search engines |
+| GET | `/push/config` | Web Push on/off and the public VAPID key |
+| POST | `/push/sync`, `/push/unsubscribe`, `/push/test` | register a push subscription with its active alerts / remove it / send a test notification |
 | GET | `/sitemap.xml`, `/robots.txt`, `/llms.txt`, `/healthz` | site files and health check |
 | POST | `/assistant/chat` | ask CS2 AI (Claude or rule-based) |
 | POST | `/account/register`, `/account/login`, `/account/recover`, `/account/logout` | user accounts (bearer token sessions) |
@@ -313,6 +316,8 @@ Diğer özellikler: **Kasalar** sekmesi (kasa fiyatları ve kasa açmanın bekle
 2. Bota `/id` yaz, çıkan sayıyı `TELEGRAM_ADMIN_CHAT_ID` olarak ekle (alarmların yedeği burada sabit mesaj olarak durur, silme).
 3. İstersen bir Telegram kanalı aç, botu kanala yönetici yap, kanal adını (`@kanal_adi`) `TELEGRAM_CHANNEL_ID` olarak ekle: günlük özet oraya düşer.
 4. Discord için en kolayı: kanal ayarları > Entegrasyonlar > Webhook oluştur, adresi `DISCORD_WEBHOOK_URL` olarak ekle. Eğik çizgi komutları için [Discord Developer Portal](https://discord.com/developers/applications)'da uygulama aç; `DISCORD_APP_ID`, `DISCORD_PUBLIC_KEY`, `DISCORD_BOT_TOKEN` değerlerini ekle, *Interactions Endpoint URL* alanına `https://<site>/bot/discord` yaz, sitenin alt bilgisindeki "Discord botu" bağlantısıyla botu sunucuna ekle.
+
+**Telefona uygulama olarak yükleme:** Android'de Chrome/Edge/Opera ile siteyi açınca üstte ve altta "Uygulamayı yükle" çıkar; iPhone'da Safari'de Paylaş > Ana Ekrana Ekle. Uygulama tam ekran açılır, son görülen sayfalar ve fiyatlar internet yokken de açılır. Bildirim zili açılınca fiyat alarmları uygulama kapalıyken de telefona bildirim olarak gelir (iPhone'da iOS 16.4+ ve ana ekrandan açılmış olmalı). Sunucu alarmları birkaç dakikada bir kontrol eder. Render'da sabit anahtar için bir kez `python tools/make_vapid.py` çalıştırıp çıkan `CS2_VAPID_PUBLIC_KEY` ve `CS2_VAPID_PRIVATE_KEY` değerlerini *Environment*'a ekle (zorunlu değil; eklenmezse her yeni yayından sonra telefonlar siteyi bir kez açınca kendiliğinden yeniden abone olur).
 
 Sağ üstteki TR/EN düğmesi tüm siteyi (grafikler, bildirimler ve CS2 AI cevapları dahil) Türkçe ya da İngilizce yapar. Yeni bir metin eklerken Türkçe ve İngilizce karşılığını `i18n-dict.js` dosyasına bir satır olarak yazmak yeterli.
 
