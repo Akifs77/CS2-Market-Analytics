@@ -33,7 +33,7 @@ const SHELL_URLS = [
 ];
 
 const STATIC_RE = /\.(?:js|css|png|jpe?g|webp|svg|ico|webmanifest|woff2?)$/i;
-const NO_CACHE_RE = /^\/(?:assistant|push|public|pros\/inventory|alerts|inventory|notification-history|healthz|site-info)(?:\/|$)/;
+const NO_CACHE_RE = /^\/(?:assistant|push|public|pros\/inventory|alerts|inventory|notification-history|healthz|site-info|account|bot)(?:\/|$)/;
 // Dışarıdan sadece CORS'lu (boyutu belli) dosyalar: Chart.js ve yazı tipleri.
 const EXT_HOSTS = ["cdn.jsdelivr.net", "fonts.googleapis.com", "fonts.gstatic.com"];
 
