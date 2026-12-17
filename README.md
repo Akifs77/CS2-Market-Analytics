@@ -37,6 +37,7 @@
 - **Command palette and sell calculator:** `Ctrl+K` (or `⌘K`) searches skins, recent views, tabs and settings from anywhere; skin pages have a sell calculator (what you get after Steam's 5% + 10% fee or a Skinport fee) and a sticky name / price strip.
 - **Targets, notes and "since your last visit":** set a target price ("tell me when it drops below / rises above") and a private note on any skin; the Overview shows which targets were reached and how your favorites moved since your last visit. All stored in the browser, no sign-in. The All Skins table has one-click preset filters and lets you save your own; a compare tray takes two skins from anywhere straight into Compare.
 - **Market heatmap, market mood and skin cards:** the Overview has a heatmap of the whole market (boxes sized by trading volume in $, coloured by 24h / 7d / 30d price change, grouped by category; zoom into a category, hover for details, click to open the skin) and a 0-100 "fear / greed" market mood gauge built from rising vs falling skins, median momentum, sales pace, knife and glove demand and how many skins look expensive, with 24h / 7d / 30d readings. Any skin can be shared as a 1200x630 image card (price, changes, mini chart with the 30-day forecast, signal) to download, copy or share.
+- **User accounts and sync across devices:** sign in with a username and password (no email) and your favourites, recently viewed skins, alerts and notifications, target prices and notes, saved filters, inventory, theme, language and currency follow you to every device. The first sign-in on a device merges both sides (nothing is lost), after that the most recent change wins per item; changes sync a few seconds after you make them. Passwords and the one-time recovery code are stored as scrypt hashes, sessions as SHA-256 hashes, and login/sign-up are rate limited per IP.
 - **Telegram and Discord bots:** ask for a skin's price, set price alerts ("tell me when the AWP Asiimov drops below $95") and get a daily market summary (market mood, top gainers / losers, most traded, Skins of the Week on Mondays) in a Telegram chat, a Telegram channel or a Discord channel. Both run inside the same web service through webhooks, so no extra server is needed (details below).
 - **Quality-of-life tools:** a three-column overview (personal sidebar with favorites, recently viewed skins and quick actions; quick-info sidebar with key stats, market sentiment, your alerts, a one-click price alert and the event calendar), favorites for any skin, keyboard shortcuts (press `?`), shareable tab links (`market.html#alerts`), CSV export of the tables and copy-link buttons.
 - **Ready to deploy:** one Docker container serves pages and API (`render.yaml` for a free Render deploy), public mode keeps every visitor's alerts and inventory in their own browser with export/import, a footer shows the data source and last update, plus favicon, link previews and a 404 page.
@@ -114,6 +115,7 @@ cases.*, pros.*          Cases and Pros tabs; pros-inv.* = Steam inventory repor
 rahat.*, kolaylik.*      command palette, sell calculator, favorites, shortcuts, CSV
 pratik.*                 targets/notes, since-last-visit, preset filters, compare tray
 vitrin.*                 market heatmap, market mood gauge, shareable skin card
+hesap.*                  sign in / create account panel and device sync (server/accounts.py)
 skin-picker.*            all-skins picker on Price History and Compare
 bg-pattern.*, endeks.css CS-themed backgrounds, index chart
 sp-ui.css, sp-intro.css  current visual layer on top of style.css / intro.css
@@ -163,6 +165,7 @@ How the public version behaves:
 - **Admin**: open the site once as `https://…/market.html?admin=YOUR_TOKEN` (the `CS2_ADMIN_TOKEN` value Render generated, under *Environment*). That browser can then add skins to the tracked list.
 - **Data**: Render's free disk is wiped on every restart and the service sleeps after 15 minutes without visitors (the first visit then takes about a minute). On start the database is rebuilt from `seed/seed.db.gz` (tracked skins, Steam history, daily market snapshots), then Skinport data refreshes in the background. To publish newer history, run `python tools/make_seed.py` on your machine and push. The seed never contains alerts, inventory or your Steam cookie.
 - **Steam cookie**: never put `STEAM_LOGIN_SECURE` on a public server. The site works without it (Skinport + Steam's public price endpoint); long Steam history comes from the seed.
+- **Accounts**: Render's free disk is wiped on redeploy, so accounts need a free external Postgres. Create a free project at [neon.com](https://neon.com) (no card, pick Frankfurt), copy its connection string and add it to the Render service as `DATABASE_URL`. Without it accounts go to a local SQLite file (`accounts.db`), which is fine on your own machine.
 - **CS2 AI**: `CS2_AI_DAILY_LIMIT` caps Claude calls per day (default 100) and `CS2_CHAT_LIMIT` caps questions per visitor per 10 minutes (default 20).
 
 Other hosts: the `Dockerfile` runs anywhere that runs containers (Koyeb, Fly.io, a VPS). If you host the pages separately (Netlify, GitHub Pages), add `<meta name="cs2-api" content="https://your-api">` to the HTML pages and set `CS2_CORS_ORIGINS=https://your-site` on the API.
@@ -174,6 +177,9 @@ Other hosts: the `Dockerfile` runs anywhere that runs containers (Koyeb, Fly.io,
 | `CS2_CORS_ORIGINS` | – | Extra allowed origins, comma separated |
 | `CS2_DB_PATH` | `market.db` | Database file |
 | `CS2_SEED_DB` | `seed/seed.db.gz` | Seed used when the database is missing |
+| `DATABASE_URL` | – | Postgres connection string for user accounts (e.g. Neon). Empty = SQLite `accounts.db` |
+| `CS2_ACCOUNTS_DB` | `accounts.db` | SQLite file for accounts when `DATABASE_URL` is empty |
+| `CS2_SESSION_DAYS` | 90 | A session unused this many days expires |
 | `ANTHROPIC_API_KEY` | – | Optional, enables Claude in CS2 AI |
 | `CS2_AI_DAILY_LIMIT` | 100 | Claude calls per day |
 | `CS2_CHAT_LIMIT` | 20 | Questions per visitor per 10 min (public mode) |
@@ -273,6 +279,9 @@ The tests use a temporary database and block all network calls, so they never to
 | GET | `/skins`, `/skin/{slug}`, `/en/...` | server-rendered skin pages for search engines |
 | GET | `/sitemap.xml`, `/robots.txt`, `/llms.txt`, `/healthz` | site files and health check |
 | POST | `/assistant/chat` | ask CS2 AI (Claude or rule-based) |
+| POST | `/account/register`, `/account/login`, `/account/recover`, `/account/logout` | user accounts (bearer token sessions) |
+| GET, PUT | `/account/data` | synced browser data with version check (409 when another device wrote first) |
+| GET, POST | `/account/me`, `/account/password`, `/account/delete` | account info, change password, delete account |
 | GET | `/assistant/explain` | instant rule-based summary of a skin or the market |
 | GET | `/bot/status` | which bots are on, with their links |
 | POST | `/bot/telegram`, `/bot/discord` | bot webhooks (secret header / signature checked) |
@@ -315,3 +324,5 @@ Sağ üstteki TR/EN düğmesi tüm siteyi (grafikler, bildirimler ve CS2 AI ceva
 4. İlk kurulum birkaç dakika sürer, site `https://cs2-market-analytics.onrender.com` gibi bir adreste açılır.
 
 Yayındaki sitede ziyaretçiler takip listesini değiştiremez; alarm, bildirim ve envanter her ziyaretçinin kendi tarayıcısında saklanır (alt bilgideki "Verilerimi indir / Yedeği yükle" ile taşınır). Yönetici olarak skin eklemek için siteyi bir kez `market.html?admin=ANAHTAR` ile aç (anahtar Render'da *Environment* altındaki `CS2_ADMIN_TOKEN`). Ücretsiz planda sunucu 15 dakika ziyaretçi olmazsa uyur, ilk açılış yaklaşık bir dakika sürer ve disk her yeniden başlatmada sıfırlanır; veritabanı her açılışta `seed/seed.db.gz` dosyasından kurulur. Daha yeni geçmiş yayınlamak için kendi bilgisayarında `python tools/make_seed.py` çalıştırıp GitHub'a gönder. Steam çerezini (`STEAM_LOGIN_SECURE`) asla sunucuya koyma.
+
+**Kullanıcı hesabı:** Ziyaretçiler kullanıcı adı ve şifreyle (e-posta gerekmez) hesap açınca favoriler, alarmlar, hedef fiyat ve notlar, filtreler, envanter ve ayarlar tüm cihazlarında aynı olur. Render'ın diski her yayında sıfırlandığı için hesaplar ücretsiz bir Postgres'te durur: [neon.com](https://neon.com)'da kartsız proje aç (bölge Frankfurt), bağlantı adresini Render'da `DATABASE_URL` olarak ekle. Şifreni unutursan hesap açarken verilen kurtarma koduyla yeni şifre belirlenir.
