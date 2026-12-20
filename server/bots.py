@@ -134,6 +134,8 @@ T = {
     "no_data": ("Piyasa verisi şu an hazır değil, birkaç dakika sonra tekrar dene.",
                 "Market data isn't ready yet, try again in a few minutes."),
     "price": ("Fiyat", "Price"),
+    "start_alarm_hint": ("🔔 Alarm kurmak için hedef fiyatla yaz, ör:\n<code>/alarm {name} {p}</code>\nGünlük piyasa özeti için: /gunluk",
+                         "🔔 To set an alert, send a target price, e.g.:\n<code>/alert {name} {p}</code>\nDaily market summary: /daily"),
     "no_listing": ("<b>{name}</b> için tek bir piyasa fiyatı yok (Doppler gibi skinlerde fiyat faza göre değişir). "
                    "Faz fiyatları ve analiz: {url}",
                    "<b>{name}</b> has no single market price (for Doppler-style skins the price depends on the phase). "
@@ -680,6 +682,32 @@ def price_text(row: dict, lang: str, rate: float | None = None) -> str:
     return "\n".join(lines)
 
 
+_slug_index: dict = {}
+
+
+def skin_by_slug(slug: str) -> dict | None:
+    """Sitedeki "Telegram'da aç" bağlantısının skin kısaltması (seo.slugify) -> satır."""
+    slug = (slug or "").strip().lower()[:80]
+    if not re.match(r"^[a-z0-9-]{3,80}$", slug):
+        return None
+    by_name = market_all._state.get("by_name") or {}
+    key = market_all._state.get("loaded_at")
+    if _slug_index.get("key") != key or "map" not in _slug_index:
+        from .seo import slugify
+        _slug_index.clear()
+        _slug_index["map"] = {slugify(name)[:62]: name for name in by_name}
+        _slug_index["key"] = key
+    name = _slug_index["map"].get(slug)
+    return by_name.get(name) if name else None
+
+
+def _round_target(price) -> str:
+    if not price:
+        return "10"
+    target = price * 0.9
+    return str(int(round(target))) if target >= 10 else f"{target:.2f}"
+
+
 def no_listing_text(row: dict, lang: str) -> str:
     from .seo import skin_url, slugify
     return t("no_listing", lang, name=esc(row.get("base_name")),
@@ -709,6 +737,16 @@ def handle_command(platform: str, chat_id: str, owner: str, cmd: str, arg: str,
     if action == "help":
         if cmd == "start" and platform == "telegram":
             chat_save(chat)
+            # Siteden gelen bağlantı: t.me/<bot>?start=s-<skin-slug> -> o skinin fiyatı
+            if arg.startswith("s-") and _ready():
+                row = skin_by_slug(arg[2:])
+                if row:
+                    text = price_text(row, lang, _fx_rate() if lang == "tr" else None)
+                    hint = t("start_alarm_hint", lang, name=esc(row["market_hash_name"]),
+                             p=_round_target(row.get("price")))
+                    return {"text": text + "\n\n" + hint,
+                            "photo": market_all.sized_image(row.get("image")) if row.get("image") else None,
+                            "row": row}
         return {"text": t("help", lang)}
 
     if action == "id":

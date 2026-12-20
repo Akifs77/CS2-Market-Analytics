@@ -1,0 +1,77 @@
+/* SkinPulse - Telegram botu bağlantıları (telegram.js). Geri almak için <link> satırını silin. */
+
+.tg-ic { width: 15px; height: 15px; fill: currentColor; flex: none; }
+
+.tg-btn,
+.tg-skin-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    text-decoration: none;
+    font-size: 12.5px;
+    font-weight: 600;
+    border-radius: var(--t-radius, 4px);
+    white-space: nowrap;
+}
+
+.tg-btn {
+    justify-content: center;
+    padding: 8px 14px;
+    background: #2a9fd8;
+    color: #fff;
+    border: 1px solid #2a9fd8;
+}
+.tg-btn:hover { background: #2390c6; border-color: #2390c6; color: #fff; }
+
+.tg-skin-btn {
+    padding: 6px 12px;
+    background: transparent;
+    border: 1px solid var(--t-border-2, #3a414b);
+    color: var(--t-text, #e9e7e2);
+    font-weight: 500;
+}
+.tg-skin-btn .tg-ic { color: #2a9fd8; }
+.tg-skin-btn:hover { border-color: #2a9fd8; background: rgba(42, 159, 216, 0.10); color: var(--t-text, #e9e7e2); }
+
+/* Genel Bakış kartı */
+.tg-card { display: flex; flex-direction: column; gap: 10px; }
+.tg-card .kl-card-head { margin-bottom: 0; }
+.tg-lead { margin: 0; font-size: 12.5px; line-height: 1.45; color: var(--t-muted, #8f949c); }
+.tg-examples { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.tg-examples li { font-size: 12px; color: var(--t-muted, #8f949c); display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }
+.tg-examples code {
+    font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+    font-size: 11.5px;
+    color: var(--t-text, #e9e7e2);
+    background: var(--t-panel-2, #1f2328);
+    border: 1px solid var(--t-border, #2a2f36);
+    border-radius: 3px;
+    padding: 1px 6px;
+}
+.tg-card .tg-btn { width: 100%; }
+
+/* Alarmlar sekmesi şeridi */
+.tg-strip {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    margin: 4px 0 18px;
+    padding: 12px 14px;
+    border: 1px solid var(--t-border, #2a2f36);
+    border-left: 3px solid #2a9fd8;
+    border-radius: var(--t-radius, 4px);
+    background: var(--t-panel-2, #1f2328);
+}
+.tg-strip-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.tg-strip-text b { font-size: 13.5px; color: var(--t-text, #e9e7e2); }
+.tg-strip-text span { font-size: 12.5px; color: var(--t-muted, #8f949c); }
+
+/* Tanıtım sayfası */
+.tg-intro-row { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+.i-btn.tg-intro .tg-ic { width: 18px; height: 18px; color: #2a9fd8; }
+
+@media (max-width: 640px) {
+    .tg-strip { flex-direction: column; align-items: stretch; }
+    .tg-strip .tg-btn { width: 100%; }
+}

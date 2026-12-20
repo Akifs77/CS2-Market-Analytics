@@ -255,3 +255,13 @@ def test_status_and_commands(monkeypatch):
     names = [c["name"] for c in bots.discord_commands()]
     assert names == ["fiyat", "alarm", "alarmlar", "sil", "ozet", "gunluk", "yardim"]
     assert "**kalın**" in bots.html_to_md("<b>kalın</b>")
+
+
+def test_start_deep_link_shows_skin(env):
+    out = bots.handle_command("telegram", "9", "9", "start", "s-ak-47-redline-field-tested", "tr")
+    assert "AK-47 | Redline (Field-Tested)" in out["text"]
+    assert "/alarm AK-47 | Redline (Field-Tested) 27" in out["text"]
+    assert out["photo"]
+    # bilinmeyen / bozuk kısaltma -> yardım
+    assert "Komutlar" in bots.handle_command("telegram", "9", "9", "start", "s-yok-boyle-skin", "tr")["text"]
+    assert "Komutlar" in bots.handle_command("telegram", "9", "9", "start", "s-<b>", "tr")["text"]
