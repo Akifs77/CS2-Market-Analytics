@@ -25,7 +25,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 
 from server import accounts, bots, deploy, push as web_push, seo, site, skinport_fallback
 from server.db import init_db, ensure_history_table, init_feature_tables
-from server.routes import items, analytics, forecast, alerts, wear, inventory, fx, assistant, market, public, cases, pros, catalog, account, bots as bot_routes, push, tradeup as tradeup_routes
+from server.routes import items, analytics, forecast, alerts, wear, inventory, fx, assistant, market, public, cases, pros, catalog, account, bots as bot_routes, push, tradeup as tradeup_routes, loadout as loadout_routes
 from server.market_all import init_market_tables, automatic_market_refresher
 from server.cases import init_case_tables
 from server.pros import init_pro_tables
@@ -89,7 +89,7 @@ except Exception as exc:  # noqa: BLE001
     print("Hesap veritabanı hazırlanamadı:", type(exc).__name__)
 
 # Uç noktaları ekle
-for module in (items, analytics, forecast, alerts, wear, inventory, fx, assistant, market, public, cases, pros, catalog, account, bot_routes, push, tradeup_routes):
+for module in (items, analytics, forecast, alerts, wear, inventory, fx, assistant, market, public, cases, pros, catalog, account, bot_routes, push, tradeup_routes, loadout_routes):
     app.include_router(module.router)
 
 # Ön yüz dosyaları (index.html, market.html ...) aynı sunucudan. En sona

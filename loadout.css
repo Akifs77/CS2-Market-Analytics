@@ -1,0 +1,91 @@
+/* =========================================================
+   SKINPULSE - BÜTÇEYE GÖRE LOADOUT (loadout.css)
+========================================================= */
+
+.lo-panel { margin-bottom: 18px; }
+.lo-form {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 12px 18px;
+    margin: 4px 0 16px;
+}
+.lo-form > label:not(.tu-check) { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--t-muted); }
+.lo-form select, .lo-form input[type=number] {
+    height: 38px; box-sizing: border-box; padding: 0 10px;
+    background: var(--t-panel-2); color: var(--t-text);
+    border: 1px solid var(--t-border-2); border-radius: 4px; font: 500 15px var(--t-font, inherit);
+}
+.lo-form input[type=number] { width: 120px; font-variant-numeric: tabular-nums; }
+.lo-form select:focus, .lo-form input:focus { outline: none; border-color: var(--t-yellow-2); }
+.lo-form .tu-check { height: 38px; }
+.lo-quick { display: flex; gap: 4px; }
+.lo-quick button, .lo-go {
+    height: 38px; padding: 0 12px; border-radius: 4px; cursor: pointer;
+    font: 600 14px var(--t-font, inherit) !important; text-transform: none !important; letter-spacing: 0 !important;
+    box-shadow: none !important; transform: none !important;
+}
+.lo-quick button {
+    background: transparent !important; color: var(--t-text) !important; border: 1px solid var(--t-border-2) !important;
+}
+.lo-quick button:hover { border-color: var(--t-yellow-2) !important; }
+.lo-go { background: var(--t-yellow-2) !important; color: #17140a !important; border: 0 !important; padding: 0 18px; }
+
+.lo-total {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px 22px;
+    padding: 10px 0 12px; margin-bottom: 12px; border-bottom: 1px solid var(--t-border);
+    color: var(--t-muted); font-size: 14px;
+}
+.lo-total b { color: var(--t-text); font-size: 18px; margin-left: 6px; font-variant-numeric: tabular-nums; }
+.lo-total b.down { color: var(--t-red); }
+.lo-total.warn { color: var(--t-text); border-left: 3px solid var(--t-yellow-2); padding-left: 12px; }
+.lo-bar { flex: 1 1 160px; max-width: 320px; height: 6px; background: var(--t-border); border-radius: 3px; overflow: hidden; }
+.lo-bar i { display: block; height: 100%; background: var(--t-yellow-2); }
+
+.lo-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 10px;
+}
+@media (max-width: 900px) { .lo-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.lo-card {
+    display: flex; flex-direction: column;
+    border: 1px solid var(--t-border); border-top: 3px solid var(--rc, var(--t-border-2));
+    border-radius: 4px; background: var(--t-panel-2); min-width: 0;
+}
+.lo-card header {
+    display: flex; justify-content: space-between; gap: 8px;
+    padding: 8px 10px 0; font-size: 12px; color: var(--t-muted);
+}
+.lo-chg.up { color: var(--t-green); }
+.lo-chg.down { color: var(--t-red); }
+.lo-open {
+    display: flex !important; flex-direction: column; align-items: flex-start; gap: 2px;
+    padding: 6px 10px 8px !important; margin: 0 !important; border: 0 !important;
+    background: transparent !important; color: var(--t-text) !important; text-align: left; cursor: pointer;
+    box-shadow: none !important; transform: none !important; text-transform: none !important; letter-spacing: 0 !important;
+    min-height: 0 !important; width: 100%;
+}
+.lo-open:hover b { text-decoration: underline; text-underline-offset: 3px; }
+.lo-img { width: 100%; height: 108px; display: grid; place-items: center; margin-bottom: 4px; overflow: hidden; position: relative; }
+.lo-img > * { max-height: 100%; }
+.lo-img img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.lo-open b { font: 600 14px var(--t-font, inherit); line-height: 1.3; }
+.lo-open small { font-size: 12px; color: var(--t-muted); }
+.lo-foot {
+    margin-top: auto; display: flex; align-items: center; gap: 8px;
+    padding: 8px 10px; border-top: 1px solid var(--t-border);
+}
+.lo-foot strong { font-size: 16px; color: var(--t-text); font-variant-numeric: tabular-nums; flex: none; }
+.lo-foot select {
+    flex: 1; min-width: 0; height: 30px; padding: 0 6px;
+    background: var(--t-panel); color: var(--t-muted);
+    border: 1px solid var(--t-border-2); border-radius: 4px; font-size: 12px;
+}
+
+@media (max-width: 640px) {
+    .lo-img { height: 80px; }
+    .lo-foot { flex-wrap: wrap; }
+    .lo-foot select { flex-basis: 100%; }
+    .lo-form input[type=number] { width: 100px; }
+}

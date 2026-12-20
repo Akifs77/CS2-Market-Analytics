@@ -58,6 +58,7 @@
     <link rel="stylesheet" href="telegram.css">
     <link rel="stylesheet" href="hesap.css">
     <link rel="stylesheet" href="tradeup.css">
+    <link rel="stylesheet" href="loadout.css">
     <script src="i18n-dict.js"></script>
     <script src="i18n.js"></script>
     <script>
@@ -1423,6 +1424,51 @@
         <!-- EXPLORER -->
         <div class="tab-content" id="tab-explorer">
 
+            <!-- BÜTÇEYE GÖRE LOADOUT (loadout.js) -->
+            <section class="market-section terminal-panel ma-panel lo-panel" id="loadoutPanel">
+                <div class="terminal-section-heading">
+                    <div>
+                        <h2>Bütçene göre loadout</h2>
+                    </div>
+                </div>
+                <p class="section-description">Bütçeni yaz; site bıçak, eldiven, tüfek ve tabancalar için bütçeye sığan, en çok alınıp satılan ve değerli skinlerden bir set kurar. Beğenmediğin parçayı yanındaki seçenekle değiştirebilirsin.</p>
+
+                <form class="lo-form" id="loForm">
+                    <label class="lo-budget">Bütçe ($)
+                        <input type="number" id="loBudget" min="1" step="1" value="200" inputmode="numeric">
+                    </label>
+                    <div class="lo-quick" aria-label="Hazır bütçeler">
+                        <button type="button" data-b="50">$50</button>
+                        <button type="button" data-b="200">$200</button>
+                        <button type="button" data-b="500">$500</button>
+                        <button type="button" data-b="1500">$1500</button>
+                    </div>
+                    <label>Taraf
+                        <select id="loSide">
+                            <option value="both">İki taraf</option>
+                            <option value="t">T</option>
+                            <option value="ct">CT</option>
+                        </select>
+                    </label>
+                    <label>Aşınma
+                        <select id="loWear">
+                            <option value="any">Hepsi</option>
+                            <option value="ft">Field-Tested ve üstü</option>
+                            <option value="clean">Factory New / Minimal Wear</option>
+                            <option value="fn">Sadece Factory New</option>
+                        </select>
+                    </label>
+                    <label class="tu-check"><input type="checkbox" id="loKnife" checked> Bıçak</label>
+                    <label class="tu-check"><input type="checkbox" id="loGloves" checked> Eldiven</label>
+                    <label class="tu-check"><input type="checkbox" id="loSt"> StatTrak</label>
+                    <button type="submit" class="lo-go">Loadout kur</button>
+                </form>
+
+                <div class="lo-total" id="loTotal" hidden></div>
+                <div class="lo-grid" id="loGrid"></div>
+                <p class="ma-note">Fiyatlar Skinport satışlarından gelir; son 30 günde en az 3 kez satılan skinler seçilir. Kartlara tıklayınca skinin fiyat penceresi açılır.</p>
+            </section>
+
             <section class="skin-catalog-section terminal-panel" id="skinCatalog">
 
                 <div class="terminal-section-heading">
@@ -1655,6 +1701,7 @@
     <script src="hesap.js"></script>
     <script src="telegram.js"></script>
     <script src="tradeup.js"></script>
+    <script src="loadout.js"></script>
 
 </body>
 </html>
