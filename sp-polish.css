@@ -6,19 +6,19 @@
 
 /* ---------- Üst bar: geniş ekranda tek satır ---------- */
 
-@media (min-width: 1361px) {
+@media (min-width: 1521px) {
     .site-header { flex-wrap: nowrap !important; }
     .site-header .main-nav { flex: 0 1 auto; margin-left: 28px; }
     .site-header .main-nav .nav-tab { padding-left: 10px !important; padding-right: 10px !important; }
     .site-header > .x-header-tools,
     .site-header > .header-tools { margin-left: auto; flex-wrap: nowrap; }
 }
-@media (min-width: 1361px) and (max-width: 1560px) {
+@media (min-width: 1521px) and (max-width: 1720px) {
     .site-header .main-nav .nav-tab { padding-left: 8px !important; padding-right: 8px !important; font-size: 14.5px !important; }
     .site-header .rh-sb-kbd { display: none !important; }
 }
-/* 1181-1360 arası da iki satır: logo + araçlar üstte, sekmeler altta */
-@media (max-width: 1360px) {
+/* 1181-1520 arası da iki satır (Trade-up sekmesiyle 11 sekme oldu): logo + araçlar üstte, sekmeler altta */
+@media (max-width: 1520px) {
     .main-nav { margin-left: 0 !important; order: 3; flex-basis: 100%; }
     .site-header > :not(.brand):not(.main-nav) { margin-left: auto; }
 }

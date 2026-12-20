@@ -419,10 +419,8 @@ footer{max-width:1120px;margin:0 auto;padding:18px 16px 40px;border-top:1px soli
 @media (max-width:720px){.hero{grid-template-columns:1fr;padding:14px}.grid,.rel,.faq{padding-left:12px!important;padding-right:12px!important}.hero img{max-width:320px}.top{gap:10px}.top nav{gap:12px;font-size:14px}.top nav .hide-sm{display:none}.brand{font-size:17px}}
 """
 
-FONTS = ('<link rel="preconnect" href="https://fonts.googleapis.com">\n'
-         '<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>\n'
-         '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:'
-         'wght@400;600&family=Saira+Semi+Condensed:wght@600;700&display=swap">')
+FONTS = ('<link rel="preload" href="/fonts/ibm-plex-sans-latin-868a23.woff2" as="font" type="font/woff2" crossorigin>\n'
+         '<link rel="stylesheet" href="/fonts.css">')
 
 
 def _ld(obj) -> str:

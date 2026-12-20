@@ -292,6 +292,11 @@ def asset_version(rel: str) -> str | None:
 
 
 def version_assets(page: str) -> str:
+    from . import config
+    from .static_cache import bundle_css
+
+    page = bundle_css(page, config.BASE_DIR)
+
     def repl(match):
         version = asset_version(match.group(2))
         if not version:

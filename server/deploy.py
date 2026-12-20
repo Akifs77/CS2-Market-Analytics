@@ -34,7 +34,7 @@ from pathlib import Path
 from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
 
-from . import config, site
+from . import config, site, static_cache
 
 
 def _flag(name: str) -> bool:
@@ -178,6 +178,7 @@ PUBLIC_WRITE_PATHS = {
     "/push/sync",           # telefon bildirimi aboneliği (server/push.py)
     "/push/unsubscribe",
     "/push/test",
+    "/tradeup/calc",        # trade-up hesabı (hiçbir şey kaydetmez, server/tradeup.py)
 }
 
 # Kullanıcı hesabı uç noktaları: herkes kendi hesabına yazar (server/accounts.py).
@@ -368,11 +369,11 @@ def install(app: FastAPI) -> None:
 # Sadece bu uzantılar sunulur: .py, .db, .env gibi dosyalar asla.
 STATIC_TYPES = {
     ".html", ".js", ".css", ".png", ".jpg", ".jpeg", ".webp",
-    ".svg", ".ico", ".webmanifest",
+    ".svg", ".ico", ".webmanifest", ".woff2",
 }
 STATIC_NAMES = {"robots.txt"}
 IMAGE_TYPES = {".png", ".jpg", ".jpeg", ".webp", ".svg", ".ico"}
-STATIC_DIRS = {"", "images", "images/pwa"}
+STATIC_DIRS = {"", "images", "images/pwa", "fonts"}
 
 
 def install_static(app: FastAPI) -> None:
@@ -408,6 +409,17 @@ def install_static(app: FastAPI) -> None:
     def frontend_index(request: Request):
         return site.page_response(root / "index.html", "index.html", request)
 
+    @app.get("/" + static_cache.BUNDLE_NAME, include_in_schema=False)
+    def css_bundle(request: Request):
+        names = static_cache.parse_bundle_names(request.query_params.get("f"))
+        entry = static_cache.bundle_entry(root, names)
+        if entry is None:
+            return _not_found(request)
+        version = request.query_params.get("v")
+        current = static_cache.bundle_version(root, names)
+        cache = "public, max-age=31536000, immutable" if version and version == current else "public, max-age=300"
+        return static_cache.respond(request, entry, "text/css; charset=utf-8", cache)
+
     @app.get("/{name:path}", include_in_schema=False)
     def frontend_file(name: str, request: Request):
         target = _resolve(name)
@@ -424,6 +436,10 @@ def install_static(app: FastAPI) -> None:
             return FileResponse(target, media_type="application/manifest+json",
                                 headers={"Cache-Control": "public, max-age=3600"})
         version = request.query_params.get("v")
+        if target.suffix.lower() == ".woff2":
+            # Yazı tipi dosya adları içerik özeti taşır (fonts/<ad>-<özet>.woff2): hiç değişmez.
+            return FileResponse(target, media_type="font/woff2",
+                                headers={"Cache-Control": "public, max-age=31536000, immutable"})
         if version and version == site.asset_version(target.relative_to(root.resolve()).as_posix()):
             # Sürümlü adres (sayfa ekledi): içerik hiç değişmez, 1 yıl önbellek.
             cache = "public, max-age=31536000, immutable"
@@ -431,4 +447,7 @@ def install_static(app: FastAPI) -> None:
             cache = "public, max-age=86400"
         else:
             cache = "public, max-age=300"
+        if static_cache.is_compressible(target):
+            # Bir kez sıkıştırılmış (br/gzip) kopya bellekten gelir.
+            return static_cache.serve_file(request, target, cache)
         return FileResponse(target, headers={"Cache-Control": cache})

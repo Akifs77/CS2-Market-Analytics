@@ -17,9 +17,9 @@
     <script src="/pwa.js" defer></script>
     <script src="/i18n-dict.js"></script>
     <script src="/i18n.js"></script>
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600&family=Saira+Semi+Condensed:wght@600;700&display=swap">
+    <!-- Yazı tipleri sitenin kendi sunucusundan (fonts.css): ayrı Google bağlantısı yok; önce sistem yazısıyla çizilir, gelince değişir -->
+    <link rel="preload" href="/fonts/ibm-plex-sans-latin-868a23.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="stylesheet" href="/fonts.css">
     <link rel="stylesheet" href="/bg-pattern.css">
     <script>try{if(localStorage.getItem("cs2Theme")==="light")document.documentElement.dataset.theme="light"}catch(e){}</script>
     <style>

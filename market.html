@@ -29,11 +29,9 @@
     <meta property="og:image:alt" content="SkinPulse - CS2 Skin Market Analytics">
     <meta name="twitter:card" content="summary_large_image">
     <meta name="twitter:image" content="https://cs2-market-analytics.onrender.com/images/og-image.png">
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <!-- Yazı tipi sayfayı bekletmesin: önce sistem yazısıyla çizilir, gelince değişir -->
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=Saira+Semi+Condensed:wght@500;600;700&display=swap" media="print" onload="this.media='all'">
-    <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=Saira+Semi+Condensed:wght@500;600;700&display=swap"></noscript>
+    <!-- Yazı tipleri sitenin kendi sunucusundan (fonts.css): ayrı Google bağlantısı yok; önce sistem yazısıyla çizilir, gelince değişir -->
+    <link rel="preload" href="fonts/ibm-plex-sans-latin-868a23.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="stylesheet" href="fonts.css">
     <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
     <link rel="preload" href="https://cdn.jsdelivr.net/npm/chart.js@4.6.3/dist/chart.umd.min.js" as="script" crossorigin>
     <link rel="preconnect" href="https://community.akamai.steamstatic.com">
@@ -59,6 +57,7 @@
     <link rel="stylesheet" href="vitrin.css">
     <link rel="stylesheet" href="telegram.css">
     <link rel="stylesheet" href="hesap.css">
+    <link rel="stylesheet" href="tradeup.css">
     <script src="i18n-dict.js"></script>
     <script src="i18n.js"></script>
     <script>
@@ -88,6 +87,7 @@
             <button class="nav-tab" data-tab="alerts">Alerts</button>
             <button class="nav-tab" data-tab="explorer">Explorer</button>
             <button class="nav-tab" data-tab="cases">Kasalar</button>
+            <button class="nav-tab" data-tab="tradeup">Trade-up</button>
             <button class="nav-tab" data-tab="pros">E-sporcular</button>
         </nav>
     </header>
@@ -617,6 +617,121 @@
                 <p class="ma-note" id="maBrotliNote" hidden>Skinport verisi için bir kez 'pip install brotli' çalıştırıp backend'i yeniden başlatın.</p>
                 <p class="ma-note">Fiyatlar Skinport satışlarından (USD) gelir, 15 dakikada bir güncellenir ve Steam fiyatından farklı olabilir. Tahminler istatistiksel tahmindir, yatırım tavsiyesi değildir. Kısayol: aramaya odaklanmak için <kbd class="ma-kbd">/</kbd></p>
 
+            </section>
+        </div>
+
+        <!-- TRADE-UP HESAPLAYICI (tradeup.js) -->
+        <div class="tab-content" id="tab-tradeup">
+            <section class="market-section terminal-panel ma-panel tu-panel" id="tradeupPanel">
+                <div class="terminal-section-heading">
+                    <div>
+                        <h2>Trade-up hesaplayıcı</h2>
+                    </div>
+                    <div class="ma-head-right">
+                        <button type="button" class="ma-btn-sm" id="tuClear">Temizle</button>
+                    </div>
+                </div>
+
+                <p class="section-description">
+                    Kontrata gireceğin skinleri ekle. Site her skinin koleksiyonuna göre çıkabilecek skinleri, çıkma ihtimallerini, çıkacak aşınmayı ve güncel fiyatlarla ortalama getiriyi hesaplar. Kontratın tarayıcında saklanır.
+                </p>
+
+                <div class="tu-controls">
+                    <div class="tu-seg" role="radiogroup" aria-label="Kontrat türü">
+                        <button type="button" role="radio" aria-checked="true" data-mode="normal">10 skin → üst nadirlik</button>
+                        <button type="button" role="radio" aria-checked="false" data-mode="knife">5 Gizli → bıçak / eldiven</button>
+                    </div>
+                    <label class="tu-check"><input type="checkbox" id="tuStatTrak"> StatTrak</label>
+                    <label class="tu-fee">Satış komisyonu
+                        <select id="tuFee">
+                            <option value="steam">Steam (%15)</option>
+                            <option value="skinport">Skinport (%8)</option>
+                            <option value="none">Yok</option>
+                        </select>
+                    </label>
+                </div>
+
+                <div class="tu-layout">
+                    <div class="tu-inputs">
+                        <div class="tu-add ma-search-host">
+                            <input type="search" id="tuSearch" placeholder="Kontrata skin ekle: ör. redline, phoenix, p250…" autocomplete="off" spellcheck="false"
+                                   role="combobox" aria-expanded="false" aria-controls="tuResults" aria-label="Kontrata skin ekle">
+                            <ul class="tu-results" id="tuResults" role="listbox" hidden></ul>
+                        </div>
+                        <div class="tu-slots-head">
+                            <span id="tuCount">0 / 10 skin</span>
+                            <span class="tu-avg" id="tuAvg"></span>
+                        </div>
+                        <ol class="tu-slots" id="tuSlots"></ol>
+                        <p class="tu-hint" id="tuHint">Önce bir skin ara ve ekle. Aynı skinden birden çok eklemek için satırdaki "+1" ya da "Kalanı doldur" düğmesini kullan.</p>
+                    </div>
+
+                    <div class="tu-result">
+                        <div class="mp-kpis tu-kpis">
+                            <div class="analytics-card">
+                                <span class="metric-label">Kontrat maliyeti</span>
+                                <p id="tuCost">--</p>
+                                <small class="ov-sub" id="tuCostSub">&nbsp;</small>
+                            </div>
+                            <div class="analytics-card">
+                                <span class="metric-label">Ortalama getiri</span>
+                                <p id="tuEv">--</p>
+                                <small class="ov-sub" id="tuEvSub">&nbsp;</small>
+                            </div>
+                            <div class="analytics-card">
+                                <span class="metric-label">Beklenen kâr / zarar</span>
+                                <p id="tuProfit">--</p>
+                                <small class="ov-sub" id="tuRoi">&nbsp;</small>
+                            </div>
+                            <div class="analytics-card">
+                                <span class="metric-label">Kâr ihtimali</span>
+                                <p id="tuChance">--</p>
+                                <small class="ov-sub" id="tuChanceSub">&nbsp;</small>
+                            </div>
+                        </div>
+                        <p class="tu-msg" id="tuMsg" hidden></p>
+                        <div class="tu-out-wrap">
+                            <table class="tu-out" id="tuOut">
+                                <thead>
+                                    <tr><th>Çıkabilecek skin</th><th class="num">İhtimal</th><th class="num">Aşınma</th><th class="num">Fiyat</th><th class="num">Kâr / Zarar</th></tr>
+                                </thead>
+                                <tbody id="tuOutBody">
+                                    <tr><td colspan="5" class="tu-empty">Kontrat dolunca çıkabilecek skinler burada listelenir.</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                        <p class="ma-note">Çıkış aşınması, Ekim 2025'ten beri geçerli kurala göre hesaplanır: her girdinin aşınması kendi aralığında 0-1'e çevrilir, ortalaması çıkan skinin aralığına uygulanır. Valve resmi oran yayımlamaz. Fiyatlar Skinport satışlarından gelir; kâr/zarar seçtiğin komisyon düşülerek hesaplanır. Yatırım tavsiyesi değildir.</p>
+                    </div>
+                </div>
+
+                <div class="tu-ideas">
+                    <div class="tu-ideas-head">
+                        <div>
+                            <h3>Kârlı görünen kontratlar</h3>
+                            <p>Her koleksiyon ve aşınma için en ucuz girdiden 10 tane (bıçak kontratında 5 tane) alındığı varsayılarak hesaplandı. Yukarıdaki kontrat türü, StatTrak ve komisyon seçimi burada da geçerli.</p>
+                        </div>
+                        <label class="tu-fee">En fazla maliyet
+                            <select id="tuIdeasMax">
+                                <option value="">Sınır yok</option>
+                                <option value="5">$5</option>
+                                <option value="20">$20</option>
+                                <option value="100">$100</option>
+                                <option value="500">$500</option>
+                            </select>
+                        </label>
+                    </div>
+                    <div class="tu-out-wrap">
+                        <table class="tu-out tu-ideas-table">
+                            <thead>
+                                <tr><th>Girdi</th><th class="num">Maliyet</th><th class="num">Ortalama getiri</th><th class="num">Getiri oranı</th><th class="num">Kâr ihtimali</th><th></th></tr>
+                            </thead>
+                            <tbody id="tuIdeasBody">
+                                <tr><td colspan="6" class="tu-empty">Liste yükleniyor…</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                    <p class="ma-note">Bu bir başlangıç listesidir: girdilerin o aşınmanın tipik değerinde (ör. Factory New için 0,035 civarı) alındığı varsayılır, son 30 günde az satılan sonuçlar elenir. Satın almadan önce "Hesaplayıcıya al" ile gerçek aşınmaları girip tekrar kontrol et; ucuz skinlerde fiyatlar hızlı değişir.</p>
+                </div>
             </section>
         </div>
 
@@ -1523,6 +1638,7 @@
     <script src="vitrin.js"></script>
     <script src="hesap.js"></script>
     <script src="telegram.js"></script>
+    <script src="tradeup.js"></script>
 
 </body>
 </html>

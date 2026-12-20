@@ -1,0 +1,497 @@
+/* =========================================================
+   SKINPULSE - TRADE-UP HESAPLAYICI (tradeup.js)
+   market.html "Trade-up" sekmesi. Hesap sunucuda yapılır
+   (POST /tradeup/calc, server/tradeup.py); bu dosya kontratı
+   kurar, tarayıcıda saklar (cs2Tradeup, hesapla senkron olur)
+   ve sonucu çizer.
+   Geri almak için: market.html'deki Trade-up sekme düğmesini,
+   #tab-tradeup bölümünü ve tradeup.js / tradeup.css satırlarını silin.
+========================================================= */
+
+(function () {
+    "use strict";
+
+    const panel = document.getElementById("tradeupPanel");
+    if (!panel || typeof API_URL === "undefined") return;
+
+    const $ = (id) => document.getElementById(id);
+    const T = (text) => (typeof window.t === "function" ? window.t(text) : text);
+    const STORE = "cs2Tradeup";
+    const NEED = { normal: 10, knife: 5 };
+    const WEAR_SHORT = { "Factory New": "FN", "Minimal Wear": "MW", "Field-Tested": "FT", "Well-Worn": "WW", "Battle-Scarred": "BS" };
+    const WEAR_LIMITS = [[0.07, "Factory New"], [0.15, "Minimal Wear"], [0.38, "Field-Tested"], [0.45, "Well-Worn"], [1.01, "Battle-Scarred"]];
+
+    let state = { mode: "normal", stattrak: false, fee: "steam", slots: [] };
+    let lastCalc = null;
+    let calcTimer = null;
+    let calcSeq = 0;
+
+    /* ---------- yardımcılar ---------- */
+
+    function esc(v) {
+        return String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    }
+    function money(v) {
+        if (v === null || v === undefined || !Number.isFinite(Number(v))) return "—";
+        if (typeof window.formatPrice === "function") return window.formatPrice(Number(v));
+        return "$" + Number(v).toFixed(2);
+    }
+    function signedMoney(v) {
+        if (v === null || v === undefined || !Number.isFinite(Number(v))) return "—";
+        return (v > 0 ? "+" : v < 0 ? "−" : "") + money(Math.abs(v));
+    }
+    const pctText = (p, d = 1) => (p === null || p === undefined ? "—" : `%${(p * 100).toFixed(d).replace(".", ",")}`);
+    const cls = (v) => (v > 0.004 ? "ma-up" : v < -0.004 ? "ma-down" : "ma-muted");
+    const safeImg = (u) => (typeof u === "string" && /^https:\/\//.test(u) ? u : "");
+    const okColor = (c) => (/^#[0-9a-f]{6}$/i.test(c || "") ? c : "transparent");
+    function wearFor(f) {
+        if (f === null || f === undefined || !Number.isFinite(f)) return null;
+        for (const [lim, name] of WEAR_LIMITS) if (f < lim) return name;
+        return "Battle-Scarred";
+    }
+
+    function save() {
+        try {
+            localStorage.setItem(STORE, JSON.stringify({
+                mode: state.mode, stattrak: state.stattrak, fee: state.fee,
+                slots: state.slots.map((s) => ({ name: s.name, float: s.float, price: s.price, info: s.info })),
+            }));
+        } catch (e) { /* kota */ }
+    }
+
+    function load() {
+        try {
+            const raw = JSON.parse(localStorage.getItem(STORE) || "null");
+            if (!raw || typeof raw !== "object") return;
+            state.mode = raw.mode === "knife" ? "knife" : "normal";
+            state.stattrak = Boolean(raw.stattrak);
+            state.fee = ["steam", "skinport", "none"].includes(raw.fee) ? raw.fee : "steam";
+            state.slots = Array.isArray(raw.slots) ? raw.slots.filter((s) => s && typeof s.name === "string" && s.info)
+                .slice(0, NEED[state.mode]) : [];
+        } catch (e) { /* bozuk kayıt */ }
+    }
+
+    const need = () => NEED[state.mode];
+
+    /* ---------- arama ---------- */
+
+    const search = $("tuSearch");
+    const list = $("tuResults");
+    let results = [];
+    let active = -1;
+    let searchCtrl = null;
+    let searchTimer = null;
+
+    function closeList() {
+        list.hidden = true;
+        search.setAttribute("aria-expanded", "false");
+        active = -1;
+    }
+
+    function renderList() {
+        if (!results.length) {
+            list.innerHTML = `<li class="tu-res-empty">${esc(T("Eşleşen skin yok."))}</li>`;
+        } else {
+            list.innerHTML = results.map((r, i) => {
+                const img = safeImg(r.image);
+                const where = state.mode === "knife" ? r.crate : r.collection;
+                return `<li role="option" id="tuRes${i}" data-i="${i}" aria-selected="false" aria-disabled="${r.ok ? "false" : "true"}" class="${r.ok ? "" : "off"}">
+                    <span class="tu-r-img">${img ? `<img src="${esc(img)}" alt="" loading="lazy">` : ""}</span>
+                    <span class="tu-r-name"><b data-no-i18n>${esc(r.base_name)}</b>
+                        <small><i style="background:${okColor(r.rarity_color)}"></i><span data-no-i18n>${esc(r.rarity || "")}</span>${where ? ` · <span data-no-i18n>${esc(where)}</span>` : ""}</small>
+                        ${r.ok ? "" : `<small class="tu-r-why">${esc(T(r.reason || "Bu kontrata girmez."))}</small>`}
+                    </span>
+                    <span class="tu-r-price">${r.price != null ? money(r.price) : ""}</span>
+                </li>`;
+            }).join("");
+        }
+        list.hidden = false;
+        search.setAttribute("aria-expanded", "true");
+    }
+
+    async function runSearch(q) {
+        if (searchCtrl) searchCtrl.abort();
+        searchCtrl = new AbortController();
+        const rarity = state.slots[0] && state.slots[0].info.rarity;
+        const qs = new URLSearchParams({ q, mode: state.mode, stattrak: state.stattrak ? "true" : "false", limit: "8" });
+        if (rarity) qs.set("rarity", rarity);
+        try {
+            const res = await fetch(`${API_URL}/tradeup/search?${qs}`, { signal: searchCtrl.signal });
+            if (!res.ok) throw new Error(res.status);
+            const data = await res.json();
+            if (search.value.trim() !== q) return;
+            results = data.results || [];
+            active = -1;
+            renderList();
+        } catch (e) {
+            if (e.name === "AbortError") return;
+            results = [];
+            list.innerHTML = `<li class="tu-res-empty">${esc(T("Arama şu an yapılamadı."))}</li>`;
+            list.hidden = false;
+        }
+    }
+
+    function defaultFloat(info) {
+        const lo = Number(info.min_float), hi = Number(info.max_float);
+        if (!Number.isFinite(lo) || !Number.isFinite(hi)) return null;
+        // Varsayılan: Field-Tested ortası (0.25), skinin aralığına sığdırılır.
+        return Math.round(Math.min(hi, Math.max(lo, 0.25)) * 1000) / 1000;
+    }
+
+    function addSkin(info, count = 1) {
+        const room = need() - state.slots.length;
+        if (room <= 0) { flash(T(`Kontrat dolu (${need()} skin).`)); return; }
+        const clean = {
+            base_name: info.base_name, rarity: info.rarity, rarity_color: info.rarity_color,
+            collection: info.collection, crate: info.crate, min_float: info.min_float, max_float: info.max_float,
+            image: safeImg(info.image), stattrak: info.stattrak,
+        };
+        for (let i = 0; i < Math.min(room, count); i++) {
+            state.slots.push({ name: info.base_name, float: defaultFloat(clean), price: null, info: clean });
+        }
+        changed();
+    }
+
+    function pick(i) {
+        const r = results[i];
+        if (!r) return;
+        if (!r.ok) { flash(T(r.reason || "Bu kontrata girmez.")); return; }
+        addSkin(r);
+        search.value = "";
+        closeList();
+        search.focus();
+    }
+
+    search.addEventListener("input", () => {
+        clearTimeout(searchTimer);
+        const q = search.value.trim();
+        if (q.length < 2) { closeList(); return; }
+        searchTimer = setTimeout(() => runSearch(q), 180);
+    });
+    search.addEventListener("keydown", (e) => {
+        if (list.hidden) return;
+        const n = results.length;
+        const set = (k) => {
+            active = k;
+            list.querySelectorAll("[role=option]").forEach((el, j) => el.setAttribute("aria-selected", j === k ? "true" : "false"));
+            const el = list.querySelector(`#tuRes${k}`);
+            if (el) { search.setAttribute("aria-activedescendant", el.id); el.scrollIntoView({ block: "nearest" }); }
+        };
+        if (e.key === "ArrowDown" && n) { e.preventDefault(); set((active + 1) % n); }
+        else if (e.key === "ArrowUp" && n) { e.preventDefault(); set((active - 1 + n) % n); }
+        else if (e.key === "Enter") { e.preventDefault(); pick(active >= 0 ? active : results.findIndex((r) => r.ok)); }
+        else if (e.key === "Escape") closeList();
+    });
+    list.addEventListener("mousedown", (e) => e.preventDefault());
+    list.addEventListener("click", (e) => {
+        const li = e.target.closest("[role=option]");
+        if (li) pick(Number(li.dataset.i));
+    });
+    search.addEventListener("blur", () => setTimeout(closeList, 120));
+
+    /* ---------- kontrat satırları ---------- */
+
+    const slotsEl = $("tuSlots");
+
+    function renderSlots() {
+        const n = need();
+        $("tuCount").textContent = T(`${state.slots.length} / ${n} skin`);
+        const calcIn = (lastCalc && lastCalc.inputs) || [];
+        if (!state.slots.length) {
+            slotsEl.innerHTML = "";
+        } else {
+            slotsEl.innerHTML = state.slots.map((s, i) => {
+                const info = s.info;
+                const lo = Number(info.min_float), hi = Number(info.max_float);
+                const hasRange = Number.isFinite(lo) && Number.isFinite(hi);
+                const wear = wearFor(s.float);
+                const market = calcIn[i] && calcIn[i].name === s.name ? calcIn[i].market_price : null;
+                const where = state.mode === "knife" ? info.crate : info.collection;
+                return `<li data-i="${i}">
+                    <span class="tu-s-img">${info.image ? `<img src="${esc(info.image)}" alt="" loading="lazy">` : ""}</span>
+                    <span class="tu-s-name"><b data-no-i18n>${state.stattrak ? '<em class="st">ST</em> ' : ""}${esc(s.name)}</b>
+                        <small><i style="background:${okColor(info.rarity_color)}"></i><span data-no-i18n>${esc(where || "")}</span></small></span>
+                    <label class="tu-s-float"><span class="tu-lbl">${esc(T("Aşınma"))}</span>
+                        <input type="number" inputmode="decimal" step="0.001" ${hasRange ? `min="${lo}" max="${hi}"` : "disabled"} value="${s.float ?? ""}" data-f="${i}" aria-label="${esc(T("Aşınma değeri"))}">
+                        <em>${wear ? WEAR_SHORT[wear] : ""}</em></label>
+                    <label class="tu-s-price"><span class="tu-lbl">${esc(T("Alış"))}</span>
+                        <input type="number" inputmode="decimal" step="0.01" min="0" value="${s.price ?? ""}" placeholder="${market != null ? Number(market).toFixed(2) : "piyasa"}" data-p="${i}" aria-label="${esc(T("Alış fiyatı (boşsa piyasa fiyatı)"))}"></label>
+                    <span class="tu-s-act">
+                        <button type="button" class="ma-btn-sm" data-dup="${i}" title="${esc(T("Aynısından bir tane daha ekle"))}">+1</button>
+                        <button type="button" class="ma-btn-sm tu-del" data-del="${i}" aria-label="${esc(T("Kaldır"))}">×</button>
+                    </span>
+                </li>`;
+            }).join("");
+        }
+        const left = n - state.slots.length;
+        const hint = $("tuHint");
+        if (!state.slots.length) {
+            hint.innerHTML = esc(state.mode === "knife"
+                ? T("Gizli (Covert) bir silah skini ara ve ekle. Kasadan çıkan Gizli skinler, o kasanın bıçak ya da eldiven havuzunu açar.")
+                : T("Önce bir skin ara ve ekle. Aynı skinden birden çok eklemek için satırdaki \"+1\" ya da \"Kalanı doldur\" düğmesini kullan."));
+        } else if (left > 0) {
+            hint.innerHTML = `${esc(T(`${left} skin daha ekle.`))} <button type="button" class="ma-btn-sm" id="tuFill">${esc(T("Kalanı sonuncuyla doldur"))}</button>`;
+        } else {
+            hint.textContent = T("Kontrat hazır. Aşınma ve alış fiyatını değiştirerek sonucu anında görebilirsin.");
+        }
+        // Ortalama normalleştirilmiş aşınma
+        const norms = state.slots.map((s) => {
+            const lo = Number(s.info.min_float), hi = Number(s.info.max_float);
+            return Number.isFinite(lo) && Number.isFinite(hi) && hi > lo && Number.isFinite(s.float) ? (s.float - lo) / (hi - lo) : 0;
+        });
+        $("tuAvg").textContent = norms.length
+            ? T(`Ortalama aşınma oranı: ${(norms.reduce((a, b) => a + b, 0) / norms.length).toFixed(3)}`) : "";
+    }
+
+    slotsEl.addEventListener("click", (e) => {
+        const dup = e.target.closest("[data-dup]");
+        const del = e.target.closest("[data-del]");
+        if (dup) {
+            const s = state.slots[Number(dup.dataset.dup)];
+            if (state.slots.length >= need()) { flash(T(`Kontrat dolu (${need()} skin).`)); return; }
+            state.slots.splice(Number(dup.dataset.dup) + 1, 0, { ...s });
+            changed();
+        } else if (del) {
+            state.slots.splice(Number(del.dataset.del), 1);
+            changed();
+        }
+    });
+
+    slotsEl.addEventListener("change", (e) => {
+        const f = e.target.dataset.f, p = e.target.dataset.p;
+        if (f !== undefined) {
+            const s = state.slots[Number(f)];
+            let v = parseFloat(String(e.target.value).replace(",", "."));
+            const lo = Number(s.info.min_float), hi = Number(s.info.max_float);
+            if (!Number.isFinite(v)) v = defaultFloat(s.info);
+            v = Math.min(hi, Math.max(lo, v));
+            s.float = Math.round(v * 1e6) / 1e6;
+            changed();
+        } else if (p !== undefined) {
+            const v = parseFloat(String(e.target.value).replace(",", "."));
+            state.slots[Number(p)].price = Number.isFinite(v) && v >= 0 ? v : null;
+            changed();
+        }
+    });
+
+    $("tuHint").addEventListener("click", (e) => {
+        if (e.target.id !== "tuFill" || !state.slots.length) return;
+        const last = state.slots[state.slots.length - 1];
+        while (state.slots.length < need()) state.slots.push({ ...last });
+        changed();
+    });
+
+    $("tuClear").addEventListener("click", () => {
+        state.slots = [];
+        changed();
+    });
+
+    /* ---------- seçenekler ---------- */
+
+    function renderControls() {
+        panel.querySelectorAll(".tu-seg [data-mode]").forEach((b) =>
+            b.setAttribute("aria-checked", b.dataset.mode === state.mode ? "true" : "false"));
+        $("tuStatTrak").checked = state.stattrak;
+        $("tuFee").value = state.fee;
+        $("tuSearch").placeholder = T(state.mode === "knife"
+            ? "Gizli skin ekle: ör. asiimov, hyper beast, neo-noir…"
+            : "Kontrata skin ekle: ör. redline, phoenix, p250…");
+    }
+
+    panel.querySelectorAll(".tu-seg [data-mode]").forEach((b) => b.addEventListener("click", () => {
+        if (state.mode === b.dataset.mode) return;
+        state.mode = b.dataset.mode;
+        state.slots = []; // nadirlik kuralları farklı: kontrat baştan kurulur
+        changed();
+    }));
+    $("tuStatTrak").addEventListener("change", (e) => {
+        state.stattrak = e.target.checked;
+        state.slots = state.slots.filter((s) => !state.stattrak || s.info.stattrak !== false);
+        changed();
+    });
+    $("tuFee").addEventListener("change", (e) => { state.fee = e.target.value; changed(); });
+
+    /* ---------- sonuç ---------- */
+
+    function flash(text) {
+        const m = $("tuMsg");
+        m.textContent = text;
+        m.hidden = false;
+        clearTimeout(flash.t);
+        flash.t = setTimeout(() => { m.hidden = true; }, 4500);
+    }
+
+    function resetResult(message) {
+        ["tuCost", "tuEv", "tuProfit", "tuChance"].forEach((id) => { $(id).textContent = "--"; $(id).className = ""; });
+        ["tuCostSub", "tuEvSub", "tuRoi", "tuChanceSub"].forEach((id) => { $(id).innerHTML = "&nbsp;"; });
+        $("tuOutBody").innerHTML = `<tr><td colspan="5" class="tu-empty">${esc(message)}</td></tr>`;
+    }
+
+    function renderResult(data) {
+        const s = data.summary;
+        $("tuCost").textContent = s.cost != null ? money(s.cost) : "—";
+        $("tuCostSub").textContent = T(`${need()} skin, ${s.input_rarity}`);
+        $("tuEv").textContent = money(s.ev_net);
+        $("tuEvSub").textContent = s.fee_rate ? T(`komisyon öncesi ${money(s.ev_gross)}`) : T("komisyonsuz");
+        const p = $("tuProfit");
+        p.textContent = signedMoney(s.expected_profit);
+        p.className = cls(s.expected_profit);
+        $("tuRoi").textContent = s.roi_percent != null ? T(`getiri oranı ${s.roi_percent > 0 ? "+" : ""}${s.roi_percent}%`) : "";
+        const c = $("tuChance");
+        c.textContent = pctText(s.profit_probability);
+        c.className = s.profit_probability >= 0.5 ? "ma-up" : s.profit_probability > 0 ? "" : "ma-down";
+        $("tuChanceSub").textContent = T(`${s.outcome_count} farklı sonuç`);
+        if (s.priced_probability < 0.999) {
+            flash(T(`Bazı sonuçların güncel fiyatı yok (ihtimallerin ${pctText(1 - s.priced_probability)} kadarı). Ortalama getiri bunlar hariç hesaplandı.`));
+        }
+        const maxP = Math.max(...data.outcomes.map((o) => o.probability));
+        $("tuOutBody").innerHTML = data.outcomes.map((o) => {
+            const img = safeImg(o.image);
+            const bar = Math.max(4, Math.round((o.probability / maxP) * 100));
+            return `<tr data-mhn="${esc(o.market_hash_name)}" tabindex="0">
+                <td><span class="tu-o-skin">
+                    <span class="tu-o-img">${img ? `<img src="${esc(img)}" alt="" loading="lazy">` : ""}</span>
+                    <span><b data-no-i18n>${state.stattrak ? '<em class="st">ST</em> ' : ""}${esc(o.name)}</b>
+                    <small><i style="background:${okColor(o.rarity_color)}"></i><span data-no-i18n>${esc(o.group || "")}</span></small></span>
+                </span></td>
+                <td class="num"><span class="tu-prob"><i style="width:${bar}%"></i></span>${pctText(o.probability, o.probability < 0.01 ? 2 : 1)}</td>
+                <td class="num">${o.float != null ? `${o.float.toFixed(4)} <small>${WEAR_SHORT[o.wear] || ""}</small>` : "—"}</td>
+                <td class="num">${o.price != null ? money(o.price) : `<span class="ma-muted">${esc(T("fiyat yok"))}</span>`}</td>
+                <td class="num ${cls(o.profit)}">${signedMoney(o.profit)}</td>
+            </tr>`;
+        }).join("");
+    }
+
+    $("tuOutBody").addEventListener("click", (e) => {
+        const tr = e.target.closest("tr[data-mhn]");
+        if (tr && window.MarketAll && typeof window.MarketAll.openSkin === "function") window.MarketAll.openSkin(tr.dataset.mhn);
+    });
+    $("tuOutBody").addEventListener("keydown", (e) => {
+        if (e.key === "Enter" && e.target.matches("tr[data-mhn]")) e.target.click();
+    });
+
+    async function calculate() {
+        const seq = ++calcSeq;
+        if (state.slots.length !== need()) {
+            lastCalc = null;
+            resetResult(T(state.slots.length
+                ? `Hesap için ${need() - state.slots.length} skin daha gerekiyor.`
+                : "Kontrat dolunca çıkabilecek skinler burada listelenir."));
+            return;
+        }
+        try {
+            const res = await fetch(`${API_URL}/tradeup/calc`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    mode: state.mode, stattrak: state.stattrak, fee: state.fee,
+                    inputs: state.slots.map((s) => ({ name: s.name, float: s.float, price: s.price })),
+                }),
+            });
+            const data = await res.json().catch(() => ({}));
+            if (seq !== calcSeq) return;
+            if (!res.ok) {
+                const d = data && data.detail;
+                const en = (document.documentElement.lang || "").startsWith("en");
+                lastCalc = null;
+                resetResult(d && typeof d === "object" ? (en ? d.en : d.tr) : T("Hesap yapılamadı, biraz sonra tekrar dene."));
+                return;
+            }
+            lastCalc = data;
+            renderResult(data);
+            renderSlots(); // piyasa fiyatı ipuçları
+        } catch (e) {
+            if (seq !== calcSeq) return;
+            resetResult(T("Sunucuya ulaşılamadı. Bağlantını kontrol edip tekrar dene."));
+        }
+    }
+
+
+    /* ---------- kârlı görünen kontratlar ---------- */
+
+    let ideasData = [];
+    let ideasSeq = 0;
+
+    async function loadIdeas() {
+        const seq = ++ideasSeq;
+        const body = $("tuIdeasBody");
+        body.innerHTML = `<tr><td colspan="6" class="tu-empty">${esc(T("Liste yükleniyor…"))}</td></tr>`;
+        const qs = new URLSearchParams({ mode: state.mode, stattrak: state.stattrak ? "true" : "false", fee: state.fee, limit: "15" });
+        const max = $("tuIdeasMax").value;
+        if (max) qs.set("max_cost", max);
+        try {
+            const res = await fetch(`${API_URL}/tradeup/ideas?${qs}`);
+            if (!res.ok) throw new Error(res.status);
+            const data = await res.json();
+            if (seq !== ideasSeq) return;
+            ideasData = data.ideas || [];
+            if (!ideasData.length) {
+                body.innerHTML = `<tr><td colspan="6" class="tu-empty">${esc(T("Bu seçimlerle hesaplanabilen kontrat bulunamadı."))}</td></tr>`;
+                return;
+            }
+            body.innerHTML = ideasData.map((r, i) => {
+                const img = safeImg(r.image);
+                const where = state.mode === "knife" ? r.crate : r.collection;
+                return `<tr>
+                    <td><span class="tu-o-skin">
+                        <span class="tu-o-img">${img ? `<img src="${esc(img)}" alt="" loading="lazy">` : ""}</span>
+                        <span><b data-no-i18n>${need()} × ${esc(r.input)} <small class="tu-w">${esc(WEAR_SHORT[r.input_wear] || "")}</small></b>
+                        <small><i style="background:${okColor(r.rarity_color)}"></i><span data-no-i18n>${esc(where || "")}</span></small></span>
+                    </span></td>
+                    <td class="num">${money(r.cost)}<br><small>${esc(T(`tanesi ${money(r.input_price)}`))}</small></td>
+                    <td class="num">${money(r.ev_net)}</td>
+                    <td class="num ${cls(r.roi_percent)}">${r.roi_percent > 0 ? "+" : ""}${r.roi_percent}%</td>
+                    <td class="num">${pctText(r.profit_probability, 0)}</td>
+                    <td class="num"><button type="button" class="ma-btn-sm" data-idea="${i}">${esc(T("Hesaplayıcıya al"))}</button></td>
+                </tr>`;
+            }).join("");
+        } catch (e) {
+            if (seq !== ideasSeq) return;
+            body.innerHTML = `<tr><td colspan="6" class="tu-empty">${esc(T("Liste şu an alınamadı."))}</td></tr>`;
+        }
+    }
+
+    $("tuIdeasBody").addEventListener("click", (e) => {
+        const btn = e.target.closest("[data-idea]");
+        if (!btn) return;
+        const r = ideasData[Number(btn.dataset.idea)];
+        if (!r) return;
+        const info = {
+            base_name: r.input, rarity: r.input_rarity, rarity_color: r.rarity_color,
+            collection: r.collection, crate: r.crate, min_float: r.min_float, max_float: r.max_float,
+            image: safeImg(r.image), stattrak: r.stattrak_ok,
+        };
+        state.slots = [];
+        for (let k = 0; k < need(); k++) state.slots.push({ name: r.input, float: r.input_float, price: null, info });
+        changed();
+        panel.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+    $("tuIdeasMax").addEventListener("change", loadIdeas);
+
+    let ideasKey = "";
+    function changed() {
+        save();
+        const key = `${state.mode}|${state.stattrak}|${state.fee}`;
+        if (started && key !== ideasKey) { ideasKey = key; loadIdeas(); }
+        renderControls();
+        renderSlots();
+        clearTimeout(calcTimer);
+        calcTimer = setTimeout(calculate, 250);
+    }
+
+    document.addEventListener("cs2:currency", () => { renderSlots(); if (lastCalc) renderResult(lastCalc); });
+
+    // Sekme ilk açıldığında hesapla (sayfa açılışını yavaşlatmasın).
+    let started = false;
+    function start() {
+        if (started) return;
+        started = true;
+        load();
+        changed();
+    }
+    const tabBtn = document.querySelector('[data-tab="tradeup"]');
+    if (tabBtn) tabBtn.addEventListener("click", start);
+    if (location.hash === "#tradeup") start();
+    window.addEventListener("hashchange", () => { if (location.hash === "#tradeup") start(); });
+    renderControls();
+})();

@@ -15,7 +15,7 @@
      POST, AI sohbeti, bildirim, Steam envanteri: asla önbelleğe alınmaz
 ========================================================= */
 
-const VERSION = "sp-pwa-1";
+const VERSION = "sp-pwa-2";
 const SHELL = `${VERSION}-shell`;
 const STATIC = `${VERSION}-static`;
 const API = `${VERSION}-api`;
@@ -55,6 +55,9 @@ self.addEventListener("install", (event) => {
                 const re = /\s(?:src|href)="((?:images\/)?[A-Za-z0-9_.\-]+\.(?:js|css|png|svg|webp)(?:\?v=[a-f0-9]+)?)"/g;
                 let m;
                 while ((m = re.exec(html))) assets.add("/" + m[1]);
+                // Birleştirilmiş stil paketi (sp-bundle.css?v=...&f=...)
+                const bundleRe = /href="(\/sp-bundle\.css\?[^"]+)"/g;
+                while ((m = bundleRe.exec(html))) assets.add(m[1].replace(/&amp;/g, "&"));
                 const staticCache = await caches.open(STATIC);
                 await Promise.all([...assets].slice(0, 80).map((url) =>
                     staticCache.add(url).catch(() => null)));
