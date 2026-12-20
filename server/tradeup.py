@@ -448,3 +448,90 @@ def ideas(mode: str = "normal", stattrak: bool = False, fee: str = "steam",
         _ideas_cache.clear()
     _ideas_cache[key] = result
     return result
+
+
+# --------------------------------------------------
+# Koleksiyonlar (kontrat kurarken hangi skinin nereye çıktığını görmek için)
+# --------------------------------------------------
+
+WEAR_ORDER = ["Factory New", "Minimal Wear", "Field-Tested", "Well-Worn", "Battle-Scarred"]
+
+
+def _wear_prices(base: str, variant: str, lo, hi) -> list[dict]:
+    out = []
+    for wear in WEAR_ORDER:
+        a, b = WEAR_RANGES[wear]
+        if lo is not None and hi is not None and (hi <= a or lo >= b):
+            continue   # bu aşınmada hiç yok
+        row = _row(base, wear, variant)
+        out.append({"wear": wear, "price": row.get("price") if row else None,
+                    "volume_30d": (row or {}).get("volume_30d") or 0})
+    return out
+
+
+def collections() -> list[dict]:
+    state = _load()
+    ma._load_index()
+    groups: dict = {}
+    for skin in state["skins"].values():
+        coll = skin.get("collection")
+        if coll in SKIP_COLLECTIONS or skin.get("rarity") not in RARITIES:
+            continue
+        groups.setdefault(coll, []).append(skin)
+    out = []
+    for name, skins in groups.items():
+        rarities = {}
+        top = max(skins, key=lambda s: RARITIES.index(s["rarity"]))
+        cheapest_total = 0.0
+        for s in skins:
+            rarities[s["rarity"]] = rarities.get(s["rarity"], 0) + 1
+            prices = [w["price"] for w in _wear_prices(s["base_name"], "normal", s.get("min_float"), s.get("max_float")) if w["price"]]
+            if prices:
+                cheapest_total += min(prices)
+        out.append({
+            "name": name,
+            "count": len(skins),
+            "rarities": rarities,
+            "top_rarity": top["rarity"],
+            "top_skin": top["base_name"],
+            "image": top.get("image"),
+            "crate": top.get("crate"),
+            "set_cost": round(cheapest_total, 2),
+            "stattrak": any(s.get("stattrak") for s in skins),
+        })
+    out.sort(key=lambda c: c["name"].lower())
+    return out
+
+
+def collection_detail(name: str, stattrak: bool = False) -> dict | None:
+    state = _load()
+    ma._load_index()
+    variant = "stattrak" if stattrak else "normal"
+    skins = [s for s in state["skins"].values() if s.get("collection") == name and s.get("rarity") in RARITIES]
+    if not skins:
+        return None
+    tiers = []
+    for rarity in reversed(RARITIES):
+        members = [s for s in skins if s["rarity"] == rarity]
+        if not members:
+            continue
+        rows = []
+        for s in sorted(members, key=lambda s: s["base_name"]):
+            wears = _wear_prices(s["base_name"], variant, s.get("min_float"), s.get("max_float"))
+            priced = [w["price"] for w in wears if w["price"]]
+            rows.append({
+                "base_name": s["base_name"],
+                "rarity_color": s.get("rarity_color"),
+                "image": s.get("image"),
+                "min_float": s.get("min_float"),
+                "max_float": s.get("max_float"),
+                "stattrak": bool(s.get("stattrak")),
+                "crate": s.get("crate"),
+                "wears": wears,
+                "min_price": min(priced) if priced else None,
+                "can_trade_up": rarity in NEXT and bool(state["pools"].get((name, NEXT[rarity]))),
+            })
+        tiers.append({"rarity": rarity, "color": members[0].get("rarity_color"),
+                      "odds_each": round(1 / len(members), 4), "skins": rows})
+    return {"name": name, "stattrak": stattrak, "tiers": tiers,
+            "crate": next((s.get("crate") for s in skins if s.get("crate")), None)}

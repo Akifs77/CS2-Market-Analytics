@@ -64,3 +64,20 @@ def tradeup_ideas(
     """Getiri oranına göre sıralı kontrat fikirleri (aynı skinden 10 / 5 adet, tipik aşınma)."""
     market_all.ensure_data(allow_fetch=False)
     return tradeup.ideas(mode=mode, stattrak=stattrak, fee=fee, max_cost=max_cost, limit=limit)
+
+
+@router.get("/tradeup/collections")
+def tradeup_collections():
+    """Tüm koleksiyonlar: skin sayısı, nadirlikler, en ucuz aşınmalarla set maliyeti."""
+    market_all.ensure_data(allow_fetch=False)
+    return {"collections": tradeup.collections()}
+
+
+@router.get("/tradeup/collection")
+def tradeup_collection(name: str = Query(..., min_length=2, max_length=200), stattrak: bool = False):
+    """Bir koleksiyonun skinleri nadirliğe göre; her aşınmanın güncel fiyatı."""
+    market_all.ensure_data(allow_fetch=False)
+    data = tradeup.collection_detail(name, stattrak=stattrak)
+    if data is None:
+        raise HTTPException(status_code=404, detail="Koleksiyon bulunamadı. / Collection not found.")
+    return data

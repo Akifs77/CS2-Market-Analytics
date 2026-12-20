@@ -166,3 +166,36 @@
     .tu-ideas-table th:nth-child(3), .tu-ideas-table td:nth-child(3),
     .tu-ideas-table th:nth-child(5), .tu-ideas-table td:nth-child(5) { display: none; }
 }
+
+/* Koleksiyonlar */
+.tu-colls { margin-top: 28px; padding-top: 20px; border-top: 1px solid var(--t-border); }
+.tu-coll-pick input {
+    width: 280px; max-width: 70vw; height: 36px; box-sizing: border-box; padding: 0 10px;
+    background: var(--t-panel-2); color: var(--t-text); border: 1px solid var(--t-border-2); border-radius: 4px; font: inherit;
+}
+.tu-coll-pick input:focus { outline: none; border-color: var(--t-yellow-2); }
+.tu-coll-body .tu-empty { margin: 0; }
+.tu-tier { margin-bottom: 14px; }
+.tu-tier h4 { display: flex; align-items: baseline; gap: 8px; margin: 0; padding: 8px 0; font-size: 15px; color: var(--t-text); border-bottom: 2px solid var(--t-border-2); }
+.tu-tier h4 i { width: 10px; height: 10px; border-radius: 2px; align-self: center; }
+.tu-tier h4 small { color: var(--t-muted); font-weight: 500; font-size: 13px; }
+.tu-tier ul { list-style: none; margin: 0; padding: 0; }
+.tu-tier li { display: grid; grid-template-columns: 48px minmax(160px, 260px) minmax(0, 1fr); gap: 12px; align-items: center; padding: 5px 0; border-bottom: 1px solid var(--t-border); }
+.tu-c-name b { display: block; font-size: 14px; color: var(--t-text); font-weight: 600; }
+.tu-c-name small { color: var(--t-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.tu-c-wears { display: flex; flex-wrap: wrap; gap: 6px; }
+.tu-wp {
+    display: inline-flex; align-items: baseline; gap: 6px;
+    padding: 5px 9px; border: 1px solid var(--t-border-2); border-radius: 4px;
+    background: transparent !important; color: var(--t-text) !important; font: 500 13px var(--t-font, inherit) !important;
+    font-variant-numeric: tabular-nums; cursor: pointer; box-shadow: none !important;
+    text-transform: none !important; letter-spacing: 0 !important; min-height: 0 !important; transform: none !important;
+}
+.tu-wp em { font-style: normal; color: var(--t-muted); font-size: 11px; }
+.tu-wp:hover:not(:disabled) { border-color: var(--t-yellow-2) !important; background: var(--t-panel-2) !important; }
+.tu-wp:disabled { cursor: default; opacity: .75; }
+.tu-wp.none { color: var(--t-muted) !important; }
+@media (max-width: 640px) {
+    .tu-tier li { grid-template-columns: 40px minmax(0, 1fr); }
+    .tu-c-wears { grid-column: 1 / -1; }
+}

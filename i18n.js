@@ -213,7 +213,8 @@
         "P2000 R8 HLTV NAVI G2 FAZE MOUZ").split(" "));
     const PROPER = { steam: "Steam", skinport: "Skinport", major: "Major", valve: "Valve",
         doppler: "Doppler", holt: "Holt", counter: "Counter", strike: "Strike" };
-    const WORD_RE = /[A-Za-z0-9ÇĞİÖŞÜçğıöşü][A-Za-z0-9ÇĞİÖŞÜçğıöşü\-]*/g;
+    // â/î/û da kelimenin parçası ("KÂR" -> "Kâr"; önceden "KÂr" oluyordu).
+    const WORD_RE = /[A-Za-z0-9ÇĞİÖŞÜçğıöşüÂÎÛâîû][A-Za-z0-9ÇĞİÖŞÜçğıöşüÂÎÛâîû\-]*/g;
 
     function soften(text) {
         if (document.documentElement.dataset.case === "upper") return text;

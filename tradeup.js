@@ -468,11 +468,97 @@
     });
     $("tuIdeasMax").addEventListener("change", loadIdeas);
 
+    /* ---------- koleksiyonlar ---------- */
+
+    let collList = null;
+    let collData = null;
+    const WEAR_MID = { "Factory New": 0.035, "Minimal Wear": 0.11, "Field-Tested": 0.265, "Well-Worn": 0.415, "Battle-Scarred": 0.6 };
+    const WEAR_RANGE = { "Factory New": [0, 0.07], "Minimal Wear": [0.07, 0.15], "Field-Tested": [0.15, 0.38], "Well-Worn": [0.38, 0.45], "Battle-Scarred": [0.45, 1] };
+
+    async function loadCollections() {
+        if (collList) return;
+        try {
+            const res = await fetch(`${API_URL}/tradeup/collections`);
+            if (!res.ok) throw new Error(res.status);
+            collList = (await res.json()).collections || [];
+            $("tuCollList").innerHTML = collList.map((c) => `<option value="${esc(c.name)}"></option>`).join("");
+            const firstName = state.slots[0] && state.slots[0].info.collection;
+            const start = collList.find((c) => c.name === firstName) || collList.find((c) => c.name === "The Phoenix Collection") || collList[0];
+            if (start) { $("tuCollInput").value = start.name; loadCollection(start.name); }
+        } catch (e) {
+            $("tuCollBody").innerHTML = `<p class="tu-empty">${esc(T("Koleksiyon listesi şu an alınamadı."))}</p>`;
+        }
+    }
+
+    async function loadCollection(name) {
+        const body = $("tuCollBody");
+        body.innerHTML = `<p class="tu-empty">${esc(T("Yükleniyor…"))}</p>`;
+        try {
+            const qs = new URLSearchParams({ name, stattrak: state.stattrak ? "true" : "false" });
+            const res = await fetch(`${API_URL}/tradeup/collection?${qs}`);
+            if (!res.ok) throw new Error(res.status);
+            collData = await res.json();
+            renderCollection();
+        } catch (e) {
+            body.innerHTML = `<p class="tu-empty">${esc(T("Bu koleksiyon bulunamadı."))}</p>`;
+        }
+    }
+
+    function renderCollection() {
+        const d = collData;
+        if (!d) return;
+        const tiers = d.tiers.map((t, ti) => `
+            <section class="tu-tier">
+                <h4><i style="background:${okColor(t.color)}"></i><span data-no-i18n>${esc(t.rarity)}</span>
+                    <small>${esc(T(`${t.skins.length} skin · her biri %${(t.odds_each * 100).toFixed(1).replace(".", ",")} ihtimalle çıkar`))}</small></h4>
+                <ul>${t.skins.map((s, si) => `
+                    <li>
+                        <span class="tu-o-img">${safeImg(s.image) ? `<img src="${esc(safeImg(s.image))}" alt="" loading="lazy">` : ""}</span>
+                        <span class="tu-c-name"><b data-no-i18n>${esc(s.base_name)}</b>
+                            <small>${s.min_float != null ? `${Number(s.min_float).toFixed(2)} – ${Number(s.max_float).toFixed(2)}` : ""}</small></span>
+                        <span class="tu-c-wears">${s.wears.map((w) => `<button type="button" class="tu-wp${w.price == null ? " none" : ""}" data-t="${ti}" data-s="${si}" data-w="${esc(w.wear)}"
+                            ${s.can_trade_up && state.mode === "normal" ? "" : "disabled"} title="${esc(T("Kontrata bu aşınmayla ekle"))}">
+                            <em>${esc(WEAR_SHORT[w.wear])}</em>${w.price != null ? money(w.price) : "—"}</button>`).join("")}</span>
+                    </li>`).join("")}</ul>
+            </section>`).join("");
+        $("tuCollBody").innerHTML = tiers;
+    }
+
+    $("tuCollInput").addEventListener("change", (e) => {
+        const name = e.target.value.trim();
+        if (collList && collList.some((c) => c.name === name)) loadCollection(name);
+    });
+    $("tuCollBody").addEventListener("click", (e) => {
+        const b = e.target.closest(".tu-wp");
+        if (!b || b.disabled || !collData) return;
+        const tier = collData.tiers[Number(b.dataset.t)];
+        const s = tier.skins[Number(b.dataset.s)];
+        const [a, z] = WEAR_RANGE[b.dataset.w];
+        const lo = Math.max(a, s.min_float ?? 0), hi = Math.min(z, s.max_float ?? 1);
+        const fl = Math.round(((lo + hi) / 2) * 1000) / 1000;
+        if (state.slots.length && state.slots[0].info.rarity !== tier.rarity) {
+            flash(T("Kontrattaki diğer skinlerle aynı nadirlikte değil.")); return;
+        }
+        if (state.slots.length >= need()) { flash(T(`Kontrat dolu (${need()} skin).`)); return; }
+        state.slots.push({ name: s.base_name, float: fl, price: null, info: {
+            base_name: s.base_name, rarity: tier.rarity, rarity_color: s.rarity_color, collection: collData.name,
+            crate: s.crate, min_float: s.min_float, max_float: s.max_float, image: safeImg(s.image), stattrak: s.stattrak } });
+        changed();
+        flash(T(`${s.base_name} kontrata eklendi.`));
+    });
+
     let ideasKey = "";
     function changed() {
         save();
         const key = `${state.mode}|${state.stattrak}|${state.fee}`;
-        if (started && key !== ideasKey) { ideasKey = key; loadIdeas(); }
+        if (started && key !== ideasKey) {
+            const stChanged = ideasKey && ideasKey.split("|")[1] !== String(state.stattrak);
+            ideasKey = key;
+            loadIdeas();
+            loadCollections();
+            if (stChanged && collData) loadCollection(collData.name);
+            else if (collData) renderCollection();
+        }
         renderControls();
         renderSlots();
         clearTimeout(calcTimer);

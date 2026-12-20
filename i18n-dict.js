@@ -743,7 +743,7 @@ window.I18N_PAIRS = [
 
     /* ---------- Tanıtım sayfası v2 (intro-v2) ---------- */
     ["Araçlar", "Tools"],
-    ["Sık sorulanlar", "FAQ"],
+    ["Sık sorulanlar", "Questions"],
     ["CS2 skin piyasasını veriyle oku.", "Read the CS2 skin market with data."],
     ["16.000'den fazla skinin güncel fiyatı, yıllara uzanan geçmişi ve geçmişte test edilmiş 30 günlük tahmini. Ücretsiz, üyelik gerekmez.", "Current prices for 16,000+ skins, years of history and a backtested 30-day forecast. Free, no sign-up needed."],
     ["Skin ara", "Search skins"],
@@ -880,6 +880,18 @@ window.I18N_PAIRS = [
     ["tanesi {x}", "{x} each"],
     ["Hesaplayıcıya al", "Open in calculator"],
     ["Bu bir başlangıç listesidir: girdilerin o aşınmanın tipik değerinde (ör. Factory New için 0,035 civarı) alındığı varsayılır, son 30 günde az satılan sonuçlar elenir. Satın almadan önce \"Hesaplayıcıya al\" ile gerçek aşınmaları girip tekrar kontrol et; ucuz skinlerde fiyatlar hızlı değişir.", "This is a starting list: inputs are assumed to have a typical float for their wear (about 0.035 for Factory New), and outcomes that rarely sold in the last 30 days are left out. Before buying, use \"Open in calculator\", enter the real floats and check again; cheap skin prices change fast."],
+
+    ["Koleksiyonlar", "Collections"],
+    ["Koleksiyon", "Collection"],
+    ["Koleksiyon ara…", "Search collections…"],
+    ["Bir koleksiyonun tüm skinleri nadirliğe göre, her aşınmanın güncel fiyatıyla. Bir fiyata tıklarsan o skin o aşınmayla kontrata eklenir.", "Every skin in a collection by rarity, with the current price of each wear. Click a price to add that skin with that wear to the contract."],
+    ["Bir koleksiyon seç.", "Pick a collection."],
+    ["Koleksiyon listesi şu an alınamadı.", "The collection list is unavailable right now."],
+    ["Bu koleksiyon bulunamadı.", "Collection not found."],
+    ["Yükleniyor…", "Loading…"],
+    ["{x} skin · her biri %{x2} ihtimalle çıkar", "{x} skins · each comes out {x2}% of the time"],
+    ["Kontrata bu aşınmayla ekle", "Add to the contract with this wear"],
+    ["{x} kontrata eklendi.", "{x} added to the contract."],
 
     /* ---------- CS2 AI asistanı ---------- */
     ["CS2 AI asistanını aç", "Open the CS2 AI assistant"],

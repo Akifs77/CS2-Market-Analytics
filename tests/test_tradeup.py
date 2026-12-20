@@ -177,3 +177,22 @@ def test_missing_outcome_price_is_reported(market):
     assert data["summary"]["priced_probability"] == pytest.approx(0.5)
     m4 = next(o for o in data["outcomes"] if o["name"] == "M4A4 | Ucuz")
     assert m4["price"] is None and m4["profit"] is None
+
+
+def test_collections(client, market):
+    cols = {c["name"]: c for c in tradeup.collections()}
+    assert set(cols) == {"Coll A", "Coll B"}
+    assert cols["Coll A"]["top_rarity"] == "Covert"
+    # set maliyeti: her skinin en ucuz aşınması (AK 1 + M4A4 2 + AWP Pahali 40 + AWP Gizli 10)
+    assert cols["Coll A"]["set_cost"] == pytest.approx(53.0)
+    d = tradeup.collection_detail("Coll A")
+    assert [t["rarity"] for t in d["tiers"]] == ["Covert", "Classified", "Restricted"]
+    classified = d["tiers"][1]
+    assert classified["odds_each"] == pytest.approx(0.5)
+    pahali = next(s for s in classified["skins"] if s["base_name"] == "AWP | Pahali")
+    # 0.1-0.5 aralığı: Factory New yok
+    assert [w["wear"] for w in pahali["wears"]] == ["Minimal Wear", "Field-Tested", "Well-Worn", "Battle-Scarred"]
+    assert d["tiers"][2]["skins"][0]["can_trade_up"] is True
+    assert tradeup.collection_detail("Yok") is None
+    assert client.get("/tradeup/collection", params={"name": "Yok"}).status_code == 404
+    assert client.get("/tradeup/collections").status_code == 200
