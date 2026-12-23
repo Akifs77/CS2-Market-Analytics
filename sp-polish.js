@@ -60,6 +60,17 @@
         });
     }
 
+    // Skin seçilmeden önce bütün kutuları "--" olan özet satırı gizlenir; ilk değerle açılır.
+    function hideEmptyGroups() {
+        document.querySelectorAll(".price-history-stats, .prediction-stats, #predictionAccuracySection .stats-grid, #predictionAccuracySection .lt-more").forEach(function (group) {
+            var values = group.querySelectorAll("p, strong");
+            var empty = values.length > 0 && Array.prototype.every.call(values, function (el) {
+                return PH.test(el.textContent);
+            });
+            if (group.classList.contains("sp-hepsi-bos") !== empty) group.classList.toggle("sp-hepsi-bos", empty);
+        });
+    }
+
     function colorChange() {
         ["itemChange", "forecastChange"].forEach(colorOne);
     }
@@ -78,6 +89,7 @@
         requestAnimationFrame(function () {
             queued = false;
             dimPlaceholders();
+            hideEmptyGroups();
             colorChange();
         });
     }

@@ -268,33 +268,38 @@ def _variant_prices(base, info, variant):
     return [(w / total, p) for w, p in pairs]
 
 
-def _best_name(base):
-    """Skin penceresinde açılacak varyant: en çok satılan normal sürüm."""
-    normals = [v for v in base["variants"] if v["variant"] == "normal"] or base["variants"]
+def _best_name(base, variant="normal"):
+    """Skin penceresinde açılacak varyant: en çok satılan normal (pakette hatıra) sürüm."""
+    normals = [v for v in base["variants"] if v["variant"] == variant] or base["variants"]
     if not normals:
         return None
     return max(normals, key=lambda v: (v.get("volume_30d") or 0, v.get("price") or 0))["market_hash_name"]
 
 
-def skin_value(base_name: str):
-    """İçerikteki bir skinin kasadan çıkınca ortalama değeri (aşınma + %10 StatTrak)."""
+def skin_value(base_name: str, souvenir: bool = False):
+    """İçerikteki bir skinin kasadan çıkınca ortalama değeri (aşınma + %10 StatTrak).
+
+    Hatıra paketinden yalnızca hatıra sürümü çıkar; fiyatı normal sürümden çok farklı olabilir
+    (PP-Bizon | Anolis: normal 0,09$, hatıra 0,02$)."""
     bases = ma._state.get("bases") or {}
     catalog = ma._state.get("catalog") or {}
     base = bases.get(base_name)
     if not base or not base.get("variants"):
         return None
     info = catalog.get(base_name, {})
-    normal_prices = _variant_prices(base, info, "normal")
-    stattrak_prices = _variant_prices(base, info, "stattrak")
+    normal_prices = _variant_prices(base, info, "souvenir" if souvenir else "normal")
+    stattrak_prices = [] if souvenir else _variant_prices(base, info, "stattrak")
     if not normal_prices and not stattrak_prices:
-        return None
+        # Hatıra sürümü satılmıyorsa fiyat uydurulmaz; skinin kendisi yine açılabilir.
+        return {"_prices": [], "value": None, "normal": None, "stattrak": None,
+                "open_name": _best_name(base)} if souvenir else None
     normal = sum(w * p for w, p in normal_prices) if normal_prices else None
     stattrak = sum(w * p for w, p in stattrak_prices) if stattrak_prices else None
     share = STATTRAK_SHARE if normal_prices and stattrak_prices else 1.0 if stattrak_prices else 0.0
     prices = [((1 - share) * w, p) for w, p in normal_prices] + [(share * w, p) for w, p in stattrak_prices]
     value = sum(w * p for w, p in prices)
     return {"_prices": prices, "value": round(value, 2), "normal": round(normal, 2) if normal else None,
-            "stattrak": round(stattrak, 2) if stattrak else None, "open_name": _best_name(base)}
+            "stattrak": round(stattrak, 2) if stattrak else None, "open_name": _best_name(base, "souvenir" if souvenir else "normal")}
 
 
 def _public(val):
@@ -594,7 +599,7 @@ def case_detail(name: str, with_history: bool = False, refresh: bool = False):
         ma._load_index()
         items = []
         for entry in contains:
-            val = _public(skin_value(entry["name"]))
+            val = _public(skin_value(entry["name"], souvenir=kind == "souvenir"))
             items.append({**entry, **val})
         opening = {"items": items, "rare_items": [], "expected_value": None}
 

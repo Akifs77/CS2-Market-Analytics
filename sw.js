@@ -16,7 +16,7 @@
      POST, AI sohbeti, bildirim, Steam envanteri: asla önbelleğe alınmaz
 ========================================================= */
 
-const VERSION = "sp-pwa-6";
+const VERSION = "sp-pwa-7";
 const SHELL = `${VERSION}-shell`;
 const STATIC = `${VERSION}-static`;
 const API = `${VERSION}-api`;

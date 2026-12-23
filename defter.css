@@ -752,3 +752,16 @@ html[data-theme="light"] .pr-note-actions .pr-save { background: var(--t-yellow-
 .yy-link { font-size: 13px; }
 .x-toast { border-radius: var(--sp-radius); font-size: 14px; }
 .x-toast-error { border-color: var(--t-red); }
+
+/* Skin seçilmeden önce: boş "--" kutuları yerine yalnızca ne yapılacağı görünür */
+.sp-hepsi-bos { display: none !important; }
+
+/* Küçük yazı ve dokunma alanları */
+.catalog-badge { font-size: 11px !important; }
+@media (max-width: 768px) {
+    .x-open-tracked { display: inline-flex !important; align-items: center; min-height: 36px; }
+}
+@media (max-width: 768px) {
+    #tradeupPanel .terminal-section-heading > div:first-child { flex: 1 1 0; }
+    #tradeupPanel .terminal-section-heading > .ma-head-right { flex: 0 0 auto; }
+}

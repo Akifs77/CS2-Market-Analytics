@@ -257,7 +257,7 @@ def _top_drops(name: str, n: int = 3):
         if not nm or nm in vals:
             continue
         try:
-            v = cases.skin_value(nm)
+            v = cases.skin_value(nm, souvenir=info.get("kind") == "souvenir")
         except Exception:
             v = None
         if v and v.get("value"):

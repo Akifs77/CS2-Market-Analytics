@@ -2506,7 +2506,7 @@ async function loadAccuracy() {
 
             setMessage(
                 "accuracyMessage",
-                `Backtesting completed. Best model: ${bestModel}. ${models.warning || ""}`,
+                `Backtesting completed. Best model: ${bestModel}. ${models.warning || ""}`.trim(),
                 "success"
             );
         } else {

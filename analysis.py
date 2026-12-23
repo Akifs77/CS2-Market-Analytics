@@ -314,7 +314,8 @@ def _market_of(data_source):
 def compute_metrics(series: list[dict], days: int, today: date | None = None,
                     data_source: str | None = None) -> dict:
     today = today or datetime.now(timezone.utc).date()
-    cutoff = today - timedelta(days=days - 1)
+    # "30 günlük değişim" 30 gün önceki fiyata göredir (piyasa tablosuyla aynı kural).
+    cutoff = today - timedelta(days=days)
 
     window = [p for p in series if cutoff <= p["date"] <= today]
 
@@ -501,7 +502,8 @@ def compute_metrics(series: list[dict], days: int, today: date | None = None,
         "first_price": _round(first_price),
         "last_price": _round(last_price),
         "change_percent": _round(
-            (last_price / first_price - 1) * 100 if first_price else None
+            # Tek kayıtla değişim bilinmez; %0 "fiyat oynamadı" demek olurdu.
+            (last_price / first_price - 1) * 100 if first_price and len(window) > 1 else None
         ),
         # Günlük getirilerin standart sapması (%).
         "volatility_percent": _round(

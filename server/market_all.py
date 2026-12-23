@@ -648,6 +648,37 @@ def _quick_confidence(vol30, periods, sigma, category, data_depth, low, high):
     return int(min(analysis.cap_score(score, level), analysis.band_score(low, high))), level, limited_by
 
 
+# n satışın en yüksek/en düşük log farkı, tek satışın sapmasının kaç katıdır (normal dağılım)
+_RANGE_STEPS = ((2, 1.128), (3, 1.693), (5, 2.326), (10, 3.078), (20, 3.735), (30, 4.086))
+SALE_SPREAD_PRIOR = 0.20      # az satışta varsayılan sapma: aynı skinin iki satışı ~%20 oynar
+SALE_SPREAD_WEIGHT = 5        # varsayım bu kadar satış kadar ağırlık taşır
+PRICE_NOISE = 3.0             # başlangıç fiyatındaki belirsizliğin katsayısı
+
+
+def _range_factor(n: int) -> float:
+    if n <= 2:
+        return _RANGE_STEPS[0][1]
+    for (a, x), (b, y) in zip(_RANGE_STEPS, _RANGE_STEPS[1:]):
+        if n <= b:
+            return x + (y - x) * math.log(n / a) / math.log(b / a)
+    return _RANGE_STEPS[-1][1]
+
+
+def _band_deviation(low, high, sales: int, price_sales: int, horizon: int) -> float:
+    """Hızlı tahminin log-sapması: fiyatın yürüyüşü + başlangıç fiyatının belirsizliği.
+
+    Eski hesap yalnızca yürüyüşü sayıyordu; fiyat tek satıştan geldiğinde "%90" denen
+    aralık 10 gün sonraki fiyatı ancak %45 tutuyordu. Katsayılar 13-23 Aralık 2026 arasında
+    10 bin skinle ölçüldü (iki rastgele yarıda da ~%90)."""
+    seen, weight = 0.0, 0
+    if low and high and high > low and sales >= 2:
+        seen = math.log(high / low) / _range_factor(sales)
+        weight = min(sales, 60) - 1
+    variance = ((SALE_SPREAD_WEIGHT * SALE_SPREAD_PRIOR ** 2 + weight * seen ** 2)
+                / (SALE_SPREAD_WEIGHT + weight))
+    return math.sqrt(variance * (horizon / 30 + PRICE_NOISE / max(price_sales, 1)))
+
+
 PERIOD_KEYS = ("h24", "d7", "d30", "d90")
 PHASE_PERIODS = ("d90", "d30", "d7", "h24")   # uzun dönemden kısaya
 
@@ -836,6 +867,8 @@ def _analyze_clean_row(r: dict) -> dict:
 
     forecast = None
     if price and slope is not None:
+        price_sales = {"sales_24h": h24_vol, "sales_7d": r.get("d7_vol"), "sales_30d": vol30,
+                       "sales_90d": r.get("d90_vol")}.get(price_basis) or 1      # ilan: tek satıcı
         damp = 0.5  # trendin yarısı devam eder varsayımı (aşırı iyimserliği önler)
         category = market_events.item_category(r.get("market_hash_name"))
         def project(h):
@@ -844,7 +877,7 @@ def _analyze_clean_row(r: dict) -> dict:
             ev_log, ev_sigma = _quick_event_factor(category, h)
             change = (1 + trend) * math.exp(ev_log) - 1
             mid = price * (1 + change)
-            spread = 1.645 * (sigma or 0.03) * math.sqrt(h) * ev_sigma
+            spread = 1.645 * _band_deviation(lo30, hi30, vol30, price_sales, h) * ev_sigma
             return {
                 "price": round(mid, 2),
                 "low": round(mid * math.exp(-spread), 2),
@@ -1972,9 +2005,9 @@ def quick_explanation(row: dict, market_hash_name: str, lang: str = "tr") -> dic
                        f"Events: {names}. Total event effect {pf(d30.get('event_change', 0))}."))
     else:
         basis.append(L("Olaylar: önümüzdeki 30 günde takvimde bilinen olay yok.", "Events: no known events in the next 30 days."))
-    basis.append(L("Aralık: 30 günlük min-maks aralığından tahmin edilen oynaklıkla %90 aralık"
+    basis.append(L("Aralık: son 30 gündeki en düşük ve en yüksek satış ile satış sayısından hesaplanan %90 aralık; az satılan skinde daha geniştir"
                    + (f"; olaylar yüzünden %{(up['sigma_mult'] - 1) * 100:.0f} genişletildi." if up["sigma_mult"] > 1.001 else "."),
-                   "Range: 90% band from volatility estimated from the 30-day min-max range"
+                   "Range: 90% band from the lowest and highest sale of the last 30 days and the number of sales; it is wider for skins that rarely sell"
                    + (f"; widened by {(up['sigma_mult'] - 1) * 100:.0f}% because of the events." if up["sigma_mult"] > 1.001 else ".")))
     if limited_by == "range":
         basis.append(L("Güven puanı, aralık geniş olduğu için sınırlandı.",
