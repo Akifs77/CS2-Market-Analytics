@@ -84,6 +84,10 @@ def _load():
         except Exception:
             crates = []
 
+    if not crates:
+        from . import cases      # bıçak kontratının havuzu kasa kataloğundan gelir
+        cases.ensure_catalog()
+
     pools: dict = {}
     for skin in skins.values():
         coll = skin.get("collection")

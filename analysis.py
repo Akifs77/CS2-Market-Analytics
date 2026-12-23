@@ -775,6 +775,16 @@ def _data_depth(series, result):
     return "high" if real >= 300 else "medium" if real >= 90 else "low"
 
 
+def _sale_sigma(series):
+    """Gerçek kayıtlar arasındaki günlük oynaklık (boşluklar √gün ile ölçeklenir)."""
+    returns = []
+    for prev, cur in zip(series, series[1:]):
+        gap = (cur["date"] - prev["date"]).days
+        if gap > 0:
+            returns.append(math.log(cur["price"] / prev["price"]) / math.sqrt(gap))
+    return _std(returns) or 0.0
+
+
 def _base_forecast(series: list[dict], horizon: int) -> dict:
     distinct_days = len(series)
 
@@ -792,12 +802,7 @@ def _base_forecast(series: list[dict], horizon: int) -> dict:
 
     if not bt["success"]:
         # Veri az: sabit fiyat + oynaklığa dayalı geniş aralık.
-        returns = []
-        for prev, cur in zip(series, series[1:]):
-            gap = (cur["date"] - prev["date"]).days
-            if gap > 0:
-                returns.append(math.log(cur["price"] / prev["price"]) / math.sqrt(gap))
-        sigma = _std(returns) or 0.0
+        sigma = _sale_sigma(series)
         predictions = []
         for h in range(1, horizon + 1):
             spread = BAND_Z_90 * sigma * math.sqrt(h)
@@ -843,11 +848,19 @@ def _base_forecast(series: list[dict], horizon: int) -> dict:
     preds = forecasters.predict(model, t, horizon)
     errors = bt["_errors"][model]
     one_step_sigma = _std(errors[1]) or 0.0
+    # Test döneminde neredeyse hiç satış yoksa (M4A4 Howl) taşınan fiyat kendisiyle karşılaştırılır:
+    # hata 0, aralık sıfır genişlikte çıkar. O zaman aralık gerçek satışların oynaklığından kurulur.
+    untested = all(abs(_quantile(errors[horizon], q)) < 1e-9 for q in (0.05, 0.95))
+    sale_sigma = _sale_sigma(series[-21:]) if untested else 0.0      # son 20 satış aralığı
     predictions = []
     prev_low = prev_high = 0.0
     for h, pred in enumerate(preds, start=1):
         errs = errors[h]
-        if len(errs) >= 30:
+        if untested:
+            high_q = BAND_Z_90 * sale_sigma * math.sqrt(h)
+            low_q = -high_q
+            method = "Günlük oynaklık × √gün (veri az olduğu için kaba)"
+        elif len(errs) >= 30:
             low_q = _quantile(errs, 0.05)
             high_q = _quantile(errs, 0.95)
             method = "Geri test hatalarının %5–%95 dilimleri"
@@ -874,6 +887,8 @@ def _base_forecast(series: list[dict], horizon: int) -> dict:
         })
 
     extras = _forecast_extras(bt, model, horizon)
+    if untested:
+        extras["band_check"] = None      # "%100 isabet" gerçek bir sınama değil
 
     if model == "naive":
         warning = (

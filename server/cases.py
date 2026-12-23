@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import threading
+import time
 from datetime import datetime, timezone, date
 
 import requests
@@ -61,7 +62,7 @@ WEAR_RANGES = [
     ("Battle-Scarred", 0.45, 1.00),
 ]
 
-_state = {"rows": None, "by_name": None, "stamp": None, "names": None}
+_state = {"rows": None, "by_name": None, "stamp": None, "names": None, "catalog_tried_at": 0.0}
 
 
 # --------------------------------------------------
@@ -145,6 +146,31 @@ def refresh_case_catalog(force: bool = False) -> int:
         ma._meta_set(conn, "case_catalog_fetched_at", datetime.now(timezone.utc).isoformat())
     _state["names"] = None
     return len(rows)
+
+
+CATALOG_RETRY_SECONDS = 5 * 60
+_catalog_lock = threading.Lock()
+
+
+def ensure_catalog() -> None:
+    """Kasa kataloğu boşsa arka planda indirir (isteği bekletmez).
+
+    Uyanan sunucuda fiyatlar kalıcı kayıttan hemen gelir, katalog ise ancak bir sonraki piyasa
+    yenilemesinde inerdi: 15 dakikaya kadar kasa açma değeri ve bıçak kontratı boş kalıyordu."""
+    if case_names() or time.time() - _state["catalog_tried_at"] < CATALOG_RETRY_SECONDS:
+        return
+    with _catalog_lock:
+        if time.time() - _state["catalog_tried_at"] < CATALOG_RETRY_SECONDS:
+            return
+        _state["catalog_tried_at"] = time.time()
+    threading.Thread(target=_try_catalog, daemon=True).start()
+
+
+def _try_catalog() -> None:
+    try:
+        refresh_case_catalog()
+    except Exception as error:
+        print(f"Kasa kataloğu yenilenemedi: {error}")
 
 
 def case_names() -> set:
@@ -433,6 +459,7 @@ def _build(stamp: str):
 
 def ensure_data():
     ma.ensure_data()
+    ensure_catalog()
     _load()
 
 

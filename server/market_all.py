@@ -25,6 +25,7 @@ import functools
 import math
 import re
 import sqlite3
+import statistics
 import threading
 import time
 import unicodedata
@@ -576,6 +577,22 @@ def _bucket(avg_long, vol_long, avg_short, vol_short):
     return value, rest
 
 
+MAX_AVG_OVER_MEDIAN = 1.5   # ortalama medyanın bu katını aşarsa tek tük aşırı satış onu bozmuştur
+
+
+def _period_buckets(r: dict) -> list[tuple]:
+    """Çakışmayan dönemler (fiyat, satış): son 24s, 1-7 gün, 7-30 gün, 30-90 gün önce.
+
+    Tahminin eğimi ve yaklaşık grafik bunları kullanır. Bir dönemin ortalaması medyanının çok
+    üstündeyse (47 $'lık skinde tek 5.347 $'lık satış) bütün dönemlerde medyan kullanılır."""
+    kind = "avg"
+    if any((r.get(f"{k}_avg") or 0) > MAX_AVG_OVER_MEDIAN * r[f"{k}_med"] for k in PERIOD_KEYS if r.get(f"{k}_med")):
+        kind = "med"
+    p = {k: (r.get(f"{k}_{kind}"), r.get(f"{k}_vol") or 0) for k in PERIOD_KEYS}
+    return [p["h24"] if p["h24"][1] else (None, 0),
+            *(_bucket(*p[long], *p[short]) for long, short in (("d7", "h24"), ("d30", "d7"), ("d90", "d30")))]
+
+
 def _gap_points(dev):
     """Ortalamaya uzaklık (%) -> -1..1 puan (+ = ucuz). Sınırlar skin sayfasıyla ortak."""
     size = 1.0 if abs(dev) >= analysis.AVG_GAP_STRONG else 0.5 if abs(dev) >= analysis.AVG_GAP_MILD else 0.0
@@ -754,17 +771,16 @@ def _analyze_clean_row(r: dict) -> dict:
             (r.get("d7_med"), "sales_7d"), (ask, ask_basis), (sold, sold_basis),
         ) if value), (None, None))
 
-    # Çakışmayan dönemler: [son 24s] [1-7 gün] [7-30 gün] [30-90 gün]
-    b0, v0 = (r.get("h24_avg"), h24_vol) if h24_vol else (None, 0)
-    b1, v1 = _bucket(r.get("d7_avg"), r.get("d7_vol"), r.get("h24_avg"), h24_vol)
-    b2, v2 = _bucket(r.get("d30_avg"), r.get("d30_vol"), r.get("d7_avg"), r.get("d7_vol"))
-    b3, v3 = _bucket(r.get("d90_avg"), r.get("d90_vol"), r.get("d30_avg"), r.get("d30_vol"))
+    # Çakışmayan dönemler: [1-7 gün] [7-30 gün] [30-90 gün]
+    b1, _ = _bucket(r.get("d7_avg"), r.get("d7_vol"), r.get("h24_avg"), h24_vol)
+    b2, _ = _bucket(r.get("d30_avg"), r.get("d30_vol"), r.get("d7_avg"), r.get("d7_vol"))
+    b3, _ = _bucket(r.get("d90_avg"), r.get("d90_vol"), r.get("d30_avg"), r.get("d30_vol"))
 
     change_7d = _pct(r.get("d7_avg"), b2) if r.get("d7_vol") else None
     # Ortalamalar tek tük aşırı satışlarla bozulabilir (ör. nadir desen, çıkartmalı ürün).
     # Medyanlarla bakılan değişim çok farklıysa medyana güven.
     change_7d_med = None
-    if r.get("d7_med") and r.get("d30_med") and (r.get("d7_vol") or 0) >= 2:
+    if r.get("d7_med") and r.get("d30_med") and (r.get("d30_vol") or 0) >= 3:
         change_7d_med = _pct(r["d7_med"], r["d30_med"])
     if change_7d is not None and change_7d_med is not None:
         if abs(change_7d - change_7d_med) > max(15.0, abs(change_7d_med) * 0.75):
@@ -772,12 +788,13 @@ def _analyze_clean_row(r: dict) -> dict:
     change_30d = _pct(r.get("d30_avg"), b3) if r.get("d30_vol") else None
     change_24h = _pct(r.get("h24_avg"), b1) if h24_vol else None
     # Aynı medyan kontrolü 24 saat ve 30 gün için de (ör. Redline: 24 saatte tek bir
-    # $58'lik satış ortalamayı şişirip -%5 gösteriyordu; medyanlar yatay).
-    if change_24h is not None and r.get("h24_med") and r.get("d7_med") and h24_vol >= 3:
+    # $58'lik satış ortalamayı şişirip -%5 gösteriyordu; medyanlar yatay). Kısa dönemde tek satış
+    # olsa da yapılır: bozuk olan çoğunlukla uzun dönemin ortalamasıdır.
+    if change_24h is not None and r.get("h24_med") and r.get("d7_med") and (r.get("d7_vol") or 0) >= 3:
         med = _pct(r["h24_med"], r["d7_med"])
         if med is not None and abs(change_24h - med) > max(10.0, abs(med) * 0.75):
             change_24h = med
-    if change_30d is not None and r.get("d30_med") and r.get("d90_med") and (r.get("d30_vol") or 0) >= 3:
+    if change_30d is not None and r.get("d30_med") and r.get("d90_med") and (r.get("d90_vol") or 0) >= 3:
         med = _pct(r["d30_med"], r["d90_med"])
         if med is not None and abs(change_30d - med) > max(15.0, abs(med) * 0.75):
             change_30d = med
@@ -802,9 +819,7 @@ def _analyze_clean_row(r: dict) -> dict:
         sigma = min(max(sigma, 0.004), 0.08)
 
     # Trend: dönem ortalamalarına hacim ağırlıklı log-doğrusal eğim.
-    points = [(p, a, v) for p, a, v in (
-        (b0, -0.5, v0), (b1, -4.0, v1), (b2, -18.5, v2), (b3, -60.0, v3)
-    ) if p and v]
+    points = [(p, a, v) for (p, v), a in zip(_period_buckets(r), (-0.5, -4.0, -18.5, -60.0)) if p and v]
     slope = None
     if len(points) >= 2:
         weights = [math.sqrt(v) for _, _, v in points]
@@ -1623,7 +1638,7 @@ def _weekly_build(_day):
     for x in weekly_pool:
         if x.get("category"):
             by_cat.setdefault(x["category"], []).append(x["change_7d"])
-    cat_meds = sorted(((sorted(v)[len(v) // 2], k, len(v)) for k, v in by_cat.items() if len(v) >= 15),
+    cat_meds = sorted(((round(statistics.median(v), 2), k, len(v)) for k, v in by_cat.items() if len(v) >= 15),
                       reverse=True)
     pulse = {
         "up": breadth["up"],
@@ -2000,12 +2015,7 @@ def _skinport_bucket_rows(market_hash_name: str, today: date | None = None):
                                           (market_hash_name,)))
     if not rows:
         return []
-    r = rows[0]
-    h24_vol = r.get("h24_vol") or 0
-    b0 = r.get("h24_avg") if h24_vol else None
-    b1, _ = _bucket(r.get("d7_avg"), r.get("d7_vol"), r.get("h24_avg"), h24_vol)
-    b2, _ = _bucket(r.get("d30_avg"), r.get("d30_vol"), r.get("d7_avg"), r.get("d7_vol"))
-    b3, _ = _bucket(r.get("d90_avg"), r.get("d90_vol"), r.get("d30_avg"), r.get("d30_vol"))
+    b0, b1, b2, b3 = (price for price, _ in _period_buckets(drop_inflated_sales(with_listing_age(rows[0]))[0]))
     rows = []
     for back, value in ((60, b3), (18, b2), (4, b1), (0, b0)):
         if value:
