@@ -1328,13 +1328,14 @@ def _search(query: str, limit: int = 8, wear: str | None = None, variant: str | 
     return {"query": query, "wear": wear, "variant": variant, "results": results}
 
 
+# Değeri bilinmeyenler (None) iki yönde de sona gider; "en ucuz" ya da "en çok düşen" sanılmaz.
 SORT_KEYS = {
     "importance": lambda r: r.get("importance") or 0,
     "volume": lambda r: r["volume_30d"],
-    "price": lambda r: r["price"] or 0,
-    "change_7d": lambda r: r["change_7d"] if r["change_7d"] is not None else -1e9,
-    "change_30d": lambda r: r["change_30d"] if r["change_30d"] is not None else -1e9,
-    "forecast": lambda r: (r["forecast"] or {}).get("d30", {}).get("change", -1e9) if r["forecast"] else -1e9,
+    "price": lambda r: r["price"] or None,
+    "change_7d": lambda r: r["change_7d"],
+    "change_30d": lambda r: r["change_30d"],
+    "forecast": lambda r: ((r["forecast"] or {}).get("d30") or {}).get("change"),
     "signal": lambda r: r["signal"]["score"],
     "name": lambda r: r["market_hash_name"].lower(),
 }
@@ -1376,9 +1377,11 @@ def _list_rows_build(q, wear, variant, category, rarity, min_price, max_price,
             return False
         if rarity and (r["rarity"] or "") != rarity:
             return False
-        if min_price is not None and (r["price"] or 0) < min_price:
+        if (min_price is not None or max_price is not None) and not r["price"]:
+            return False      # fiyatı bilinmeyen skin "en çok 5 $" listesine girmez
+        if min_price is not None and r["price"] < min_price:
             return False
-        if max_price is not None and (r["price"] or 0) > max_price:
+        if max_price is not None and r["price"] > max_price:
             return False
         if min_volume and r["volume_30d"] < min_volume:
             return False
@@ -1390,7 +1393,9 @@ def _list_rows_build(q, wear, variant, category, rarity, min_price, max_price,
 
     filtered = [r for r in rows if keep(r)]
     key = SORT_KEYS.get(sort, SORT_KEYS["importance"])
-    filtered.sort(key=key, reverse=(order != "asc"))
+    known = [r for r in filtered if key(r) is not None]
+    known.sort(key=key, reverse=(order != "asc"))
+    filtered = known + [r for r in filtered if key(r) is None]
 
     page_size = max(5, min(page_size, 100))
     total = len(filtered)

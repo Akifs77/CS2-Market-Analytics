@@ -1,0 +1,35 @@
+"""Fiyatı ya da değişimi bilinmeyen skinler listeyi bozmamalı."""
+import pytest
+
+from server import market_all as ma
+
+
+def _row(name, price, change):
+    return {"market_hash_name": name, "base_name": name, "wear": None, "variant": "normal", "category": None,
+            "rarity": None, "price": price, "change_7d": change, "change_30d": change, "volume_30d": 1,
+            "importance": 1, "trend": "flat", "signal": {"key": "hold", "score": 0},
+            "forecast": {"d30": {"change": change}} if change is not None else None}
+
+
+@pytest.fixture
+def rows(monkeypatch):
+    data = [_row("yok", None, None), _row("ucuz", 1.0, -9.0), _row("pahali", 50.0, 4.0)]
+    monkeypatch.setitem(ma._state, "rows", data)
+
+
+def _names(**kw):
+    args = dict(q="", wear=None, variant=None, category=None, rarity=None, min_price=None, max_price=None,
+                min_volume=0, signal=None, trend=None, sort="price", order="asc", page=1, page_size=25)
+    return [r["market_hash_name"] for r in ma._list_rows_build(**{**args, **kw})["rows"]]
+
+
+@pytest.mark.parametrize("sort", ["price", "change_7d", "change_30d", "forecast"])
+def test_unknown_values_come_last_both_ways(rows, sort):
+    assert _names(sort=sort, order="asc") == ["ucuz", "pahali", "yok"]
+    assert _names(sort=sort, order="desc") == ["pahali", "ucuz", "yok"]
+
+
+def test_price_filter_leaves_out_unknown_prices(rows):
+    assert _names(max_price=5) == ["ucuz"]
+    assert _names(min_price=0) == ["ucuz", "pahali"]
+    assert len(_names()) == 3
