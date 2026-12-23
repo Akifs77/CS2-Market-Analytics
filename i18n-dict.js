@@ -447,6 +447,7 @@ window.I18N_PAIRS = [
     ["DESEN İNDEKSİ: {x}", "PAINT INDEX: {x}"],
     ["DESEN İNDEKSİ: Mevcut değil", "PAINT INDEX: Unavailable"],
     ["DESEN: {x}", "PATTERN: {x}"],
+    ["FAZ: Yok", "PHASE: Not specified"],
     ["FAZ: {x}", "PHASE: {x}"],
     ["HATIRA: EVET", "SOUVENIR: YES"],
     ["HATIRA: HAYIR", "SOUVENIR: NO"],
