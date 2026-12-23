@@ -237,10 +237,14 @@ function initializeCharts() {
                 datasets: [
                     line(ipText("Steam fiyatı", "Steam price"), "price", { borderWidth: 2.25, pointHoverRadius: 6 }),
                     line(ipText("7 günlük ortalama", "7-day average"), "average7", { borderDash: [6, 5] }),
-                    line(ipText("30 günlük ortalama", "30-day average"), "average30")
+                    line(ipText("30 günlük ortalama", "30-day average"), "average30"),
+                    line(ipText("Tahmini (Skinport'tan)", "Estimated (from Skinport)"), "price",
+                        { borderWidth: 2, borderDash: [3, 4], spanGaps: false, segment: undefined, pointHoverRadius: 6 })
                 ]
             },
             options: chartOptions(value => formatPrice(value), {
+                // Tahmin çizgisi komşu gerçek günden başlar; o günün balonunda tahmin yazmasın.
+                filter: entry => entry.datasetIndex !== 3 || entry.chart.data.datasets[0].data[entry.dataIndex] === null,
                 callbacks: {
                     title: tooltipTitle,
                     label: context => `${context.dataset.label}: ${formatPrice(context.raw)}`
@@ -453,6 +457,20 @@ function buildDailySeries(records) {
         .map((value, index) => (prices[index] === null ? null : value));
 
     return { dates, prices, sma7: averages(7), sma30: averages(30), last };
+}
+
+// Skinport tahminlerini gerçek Steam çizgisinden ayırır. Hesaplar (prices) aynı kalır.
+function splitEstimates(records) {
+    if (!dailySeries) return;
+    const byDay = new Map(records.map(record => [dayKey(record.recorded_at), Number(record.price)]));
+    const { dates, prices } = dailySeries;
+    const real = dates.map((day, i) => (byDay.has(day) ? null : prices[i]));
+    const estimated = dates.map(day => (byDay.has(day) ? byDay.get(day) : null));
+    // Yan yana duran gerçek gün ile tahmin günü birleşsin; uzun boşluk boş kalsın.
+    dailySeries.estimated = estimated.map((price, i) =>
+        price === null && (byDay.has(dates[i - 1]) || byDay.has(dates[i + 1])) ? real[i] : price);
+    dailySeries.real = real;
+    dailySeries.estimateDays = [...byDay.keys()].sort();
 }
 
 // Dönemin başı: son kayıt tazeyse ondan, eskiyse bugünden geriye sayılır.
@@ -897,11 +915,11 @@ async function loadPriceHistory() {
 
         const history = await response.json();
 
-        allPriceHistory = getSortedHistory(
-            Array.isArray(history) ? history : []
-        );
+        const sorted = getSortedHistory(Array.isArray(history) ? history : []);
+        allPriceHistory = sorted.filter(record => record.in_series !== false);
 
         dailySeries = buildDailySeries(allPriceHistory);
+        splitEstimates(sorted.filter(record => record.source === "estimate"));
         renderHeroChanges();
 
         // 7 günde çizilecek kadar kayıt yoksa boş grafik yerine ilk dolu dönemi aç.
@@ -949,10 +967,15 @@ async function changeChart(days) {
     if (priceChart) {
         const datasets = priceChart.data.datasets;
         priceChart.data.labels = dates.map(day => formatDay(day, long ? "month" : "short"));
-        datasets[0].data = part("prices");
+        datasets[0].data = part("real");
         datasets[0].pointRadius = dates.length > 100 ? 0 : 2.5;
         datasets[1].data = part("sma7");
         datasets[2].data = part("sma30");
+        datasets[3].data = part("estimated");
+        datasets[3].pointRadius = dates.length > 100 ? 1.5 : 2.5;
+        // Bu dönemde tahmin yoksa açıklamada da yer tutmasın.
+        const estimateKey = getElement("priceChartLegend")?.children[3];
+        if (estimateKey) estimateKey.hidden = !(dailySeries && records.length && dailySeries.estimateDays.some(day => day >= dates[0]));
         // Olay işaretleri (extras.js) için her noktanın tarihi.
         priceChart.$eventDates = dates;
         priceChart.update();
@@ -1010,7 +1033,8 @@ function describePriceChart(records, dates) {
 
     // En uzun kayıtsız bölüm
     let gap = { days: 0 };
-    const days = records.map(record => dayKey(record.recorded_at));
+    const estimates = dailySeries.estimateDays.filter(day => day >= dates[0]);
+    const days = [...new Set([...records.map(record => dayKey(record.recorded_at)), ...estimates])].sort();
     const lastDay = dates[dates.length - 1];
     if (lastDay > days[days.length - 1]) days.push(shiftDay(lastDay, 1));
     for (let i = 1; i < days.length; i++) {
@@ -1020,6 +1044,9 @@ function describePriceChart(records, dates) {
     if (gap.days >= IP_GAP_DAYS) notes.push(ipText(
         `Kesik çizgi: kayıt olmayan günler (en uzunu ${formatDay(gap.from)} – ${formatDay(gap.to)}, ${gap.days} gün).`,
         `Dashed line: days without records (longest ${formatDay(gap.from)} – ${formatDay(gap.to)}, ${gap.days} days).`));
+    if (estimates.length) notes.push(ipText(
+        `Tahmini çizgi: Steam fiyatı alınamayan ${estimates.length} gün, Skinport fiyatından hesaplandı.`,
+        `Estimated line: ${estimates.length} ${estimates.length === 1 ? "day" : "days"} without a Steam price, worked out from Skinport.`));
     setText("priceChartNote", notes.join(" "));
 }
 

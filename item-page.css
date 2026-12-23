@@ -58,6 +58,7 @@
 .ip-legend { display: flex; flex-wrap: wrap; gap: 0 18px; margin-bottom: 6px; }
 .detail-page .ip-legend button { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 !important; background: none !important; border: 0 !important; box-shadow: none !important; font-size: 13px; font-weight: 400; color: var(--t-text) !important; }
 .ip-legend i { width: 20px; height: 0; }
+.detail-page .ip-legend button[hidden] { display: none; }
 .detail-page .ip-legend button[aria-pressed="false"] { color: var(--t-muted) !important; text-decoration: line-through; }
 .detail-page .main-chart-container, .detail-page .x-wear-chart { padding-top: 6px !important; }
 .detail-page canvas { touch-action: pan-y; }

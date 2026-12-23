@@ -10,7 +10,7 @@ import steam_history
 from .. import config
 from ..config import DISPLAY_STALE_MINUTES, KEEP_STEAM_HOURS, NO_MARKET_RECHECK_HOURS
 from .. import speed
-from ..db import get_connection, load_item_series
+from ..db import estimate_days, get_connection, load_item_series
 from .. import skinport_fallback
 from ..pricing import _hours_since, check_price_alerts, get_cached_steam_price, get_steam_price, one_fetch, parse_price, save_daily_price
 from ..schemas import CatalogItemCreate, ItemCreate, ItemId, PriceHistoryCreate
@@ -390,19 +390,30 @@ def delete_item(item_id: ItemId):
 @router.get("/items/{item_id}/history")
 @speed.cached()
 def get_price_history(item_id: ItemId):
-    """Grafik için birleşik günlük seri (Steam geçmişi + canlı kayıtlar)."""
+    """Grafik için birleşik günlük seri (Steam geçmişi + canlı kayıtlar).
+
+    source='estimate': Skinport'tan hesaplanan gün, grafikte ayrı çizilir.
+    in_series=False: yalnızca grafikte görünür, değişim ve ortalama hesaplarına girmez."""
 
     _, series = load_item_series(item_id)
+    estimates = estimate_days(item_id)
+    used = {point["date"].isoformat() for point in series}
 
-    return [
+    points = [
         {
             "recorded_at": point["date"].isoformat() + "T00:00:00+00:00",
             "price": round(point["price"], 2),
             "volume": point["volume"],
-            "source": point["source"],
+            "source": "estimate" if point["date"].isoformat() in estimates else point["source"],
+            "in_series": True,
         }
         for point in series
+    ] + [
+        {"recorded_at": f"{day}T00:00:00+00:00", "price": round(price, 2), "volume": None,
+         "source": "estimate", "in_series": False}
+        for day, price in estimates.items() if day not in used
     ]
+    return sorted(points, key=lambda p: p["recorded_at"])
 
 
 @router.get("/items/{item_id}/analytics")

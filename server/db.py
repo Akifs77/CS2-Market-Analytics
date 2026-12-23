@@ -295,6 +295,18 @@ def load_item_series(item_id: int):
     return item, series
 
 
+def estimate_days(item_id: int) -> dict:
+    """Steam fiyatı alınamayan günlerin Skinport tahminleri: {gün: fiyat}. Gerçek kaydı olan gün girmez."""
+    with get_connection() as conn:
+        rows = conn.execute("""
+            SELECT substr(recorded_at, 1, 10) AS day, price, source FROM price_history
+            WHERE item_id = ? AND price > 0 ORDER BY recorded_at, id
+        """, (item_id,)).fetchall()
+        real = {r["day"] for r in rows if not r["source"]} | {r["day"] for r in conn.execute(
+            "SELECT substr(date, 1, 10) AS day FROM price_daily WHERE item_id = ?", (item_id,))}
+    return {r["day"]: float(r["price"]) for r in rows if r["source"] and r["day"] not in real}
+
+
 def init_feature_tables():
     with get_connection() as conn:
         conn.execute("""
