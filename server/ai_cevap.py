@@ -24,6 +24,9 @@ usd, pc, cnt = ai_engine.usd, ai_engine.pc, ai_engine.cnt
 SKINPORT_FEE = 0.08      # sitedeki trade-up ve envanter hesaplayıcısıyla aynı
 
 
+LOADOUT_RE = re.compile(r"(\bload ?out\w*|\bset (kur|yap|olustur|hazirla)|\bskin seti|\b(full|komple|tam) set\b)")
+CASE_RE = re.compile(r"(\bkasa(?!da|ya)\w*|\bcases?\b)")
+
 # --------------------------------------------------
 # PLAN
 # --------------------------------------------------
@@ -390,6 +393,8 @@ def _money_text(t, seg):
 
 def _container_or_event(t, r, p):
     """Kasa, kapsül, envanter, trade-up, olay ve hafta günü soruları eski motorun hazır cevaplarına gider."""
+    if CASE_RE.search(t) and _names_a_case(t) and not re.search(r"(hangi|which|what case|\bcik|\bdus|drop|\bfrom\b)", t):
+        return "special"      # "revolution kasası": kasanın kendisi, Neon Revolution skini değil
     if ai_plus.CONTAINER_WORD_RE.search(r) and not (p.subjects and INFO_RE.search(r)):
         if not re.search(r"(kasa|case|kapsul|capsule|paket|kutu) ?(nedir|ne demek)", r) and not re.search(r"what('?s| is| are) (a )?(cases?|capsules?)\b$", r) \
                 and not re.search(r"(hangi kasa\w* cik|kasadan cik|which case|what case|case is)", r):
@@ -418,6 +423,8 @@ def _term(t, r, p, has_topic):
         return None
     if re.search(r"(bu|bunun|onun|this|the) (tahmin|sinyal|forecast|signal)", r):
         return None
+    if len(set(re.findall(r"\b(fn|mw|ft|ww|bs)\b", t))) >= 3 or re.search(r"(\basinmalar\b|\basinma (sinif|derece|seviye)|\bwears\b|wear (tiers|levels|conditions))", t):
+        return "wears"
     for key, rx, _tr, _en in TERMS:
         m = rx.search(t)
         if m:
@@ -1344,6 +1351,47 @@ class Writer:
             out.append(r)
         return out
 
+    def loadout(self, plan):
+        """Tek bütçeyle silah seti: Loadout sekmesiyle aynı hesap, toplam bütçeyi aşmaz."""
+        from . import loadout
+        T, budget = self.T, plan.money.high
+        for knife, gloves in ((True, True), (True, False), (False, False)):
+            res = loadout.build(budget, "both", knife, gloves)
+            if res["ok"]:
+                break
+        else:
+            low = res.get("minimum")
+            return self.out([T(f"{usd(budget)} altı silahlık bir sete yetmiyor" + (f"; en ucuz set {usd(low)} tutuyor." if low else "."),
+                               f"{usd(budget)} isn't enough for a six-weapon set" + (f"; the cheapest one costs {usd(low)}." if low else "."))], ["loadout_low"])
+        lines = [T(f"**{usd(budget)} bütçeyle set, toplam {usd(res['total'])}:**", f"**A set for {usd(budget)}, {usd(res['total'])} in total:**"),
+                 "\n".join(f"- {x['label_en' if self.en else 'label']}: {x['market_hash_name']}, **{usd(x['price'])}**" for x in res["picks"])]
+        if not gloves:
+            lines.append(T("Bu bütçeye " + ("eldiven" if knife else "bıçak ve eldiven") + " sığmadı.", "This budget doesn't fit " + ("gloves." if knife else "a knife or gloves.")))
+        lines.append(T("Parçaları **Loadout** sekmesinde değiştirebilirsin.", "You can swap pieces in the **Loadout** tab."))
+        return self.out(lines, ["loadout"])
+
+    def cases_within(self, plan):
+        """Fiyat sınırına uyan kasalar; sıralama açma değerinin maliyete oranı."""
+        from . import cases
+        T, m = self.T, plan.money
+        lo, hi = m.low, m.high
+        if m.no_rate or m.currency == "other" or (lo is None and hi is None):
+            return None
+        sort, order = ("price", "asc") if CHEAPEST_RE.search(plan.rest) else ("price", "desc") if PRICIEST_RE.search(plan.rest) else ("ev_ratio", "desc")
+        rows = [r for r in cases.list_cases("case", sort=sort, order=order)["rows"]
+                if r.get("price") and (lo is None or r["price"] >= lo) and (hi is None or r["price"] <= hi)]
+        limit = T(f"en fazla {usd(hi)}", f"up to {usd(hi)}") if lo is None else T(f"en az {usd(lo)}", f"at least {usd(lo)}") if hi is None else f"{usd(lo)} – {usd(hi)}"
+        if not rows:
+            return self.out([T(f"Bu sınıra uyan kasa yok ({limit}).", f"No case fits that limit ({limit}).")], ["cases_none"])
+        lines = []
+        for r in rows[:min(plan.count or 5, 20)]:
+            ratio = r.get("ev_ratio")
+            back = T(f", açınca ortalama geri dönüş: maliyetin %{ratio * 100:.0f} kadarı", f", returns {ratio * 100:.0f}% of the cost on average when opened") if ratio is not None else ""
+            lines.append(f"- {r['market_hash_name']}: **{usd(r['price'])}**{back}")
+        return self.out([T(f"Bu sınıra uyan kasalar ({limit}, anahtar hariç):", f"Cases within that limit ({limit}, key not included):"), "\n".join(lines),
+                         T("Oran %100'ün altındaysa ortalamada zarar edilir; tek açılışın sonucu şansa bağlıdır.",
+                           "Below 100% you lose on average; a single opening comes down to luck.")], ["cases_within"])
+
     def list(self, plan):
         T = self.T
         m = plan.money
@@ -1781,6 +1829,16 @@ def _advance(old, new):
     return old if old is not None and new.kind not in ("weapon", "market") else new if new.kind in ("weapon",) else old
 
 
+def _names_a_case(t):
+    """Soruda adı geçen kasa ("kilowatt kasası 3 dolardan ucuz mu" -> Kilowatt Case) ya da None."""
+    from . import cases
+    generic = {"case", "weapon", "operation", "cs", "go", "csgo", "the", "winter", "summer", "of", "esports"}
+    words = set(re.findall(r"[a-z]{3,}", t))
+    found = [(len(own), name) for name in cases.case_names()
+             if (own := set(re.findall(r"[a-z]{3,}", market_all.normalize(name))) - generic) and own <= words]
+    return max(found)[1] if found else None
+
+
 def unclear(message, lang="tr"):
     """Eski motorun da cevap bulamadığı sorular için kısa "anlayamadım" cevabı."""
     text = ai_anla.prep_numbers(ai_anla.clean(message))
@@ -1801,6 +1859,11 @@ def respond(message, lang="tr", focus=None, history=None, page_item=None, page_s
     k = plan.kind
     if private and not plan.subjects and k in ("whichskin", "unclear", "nocertain", "profit", "spread", "market"):
         return None      # sayfadaki öğe piyasada yok: kendi fiyat geçmişini eski motor yorumlar
+    if LOADOUT_RE.search(plan.rest) and plan.money and plan.money.high and not plan.subjects:
+        return w.loadout(plan)
+    if k == "special" and plan.money and plan.money.explicit and CASE_RE.search(plan.rest):
+        named = _names_a_case(plan.text)
+        return {"rephrase": named} if named else w.cases_within(plan)      # tutardaki sayı "Weapon Case 3" sanılmasın
     if k == "special" and ai_plus.CONTAINER_WORD_RE.search(plan.rest) and re.search(r"(\bkarli|kazandir|\bkar (et|bira)|profit|roi\b)", plan.rest):
         return {"rephrase": w.T("kasa açmak mantıklı mı", "is opening cases worth it")}
     if k in ("special", "market"):

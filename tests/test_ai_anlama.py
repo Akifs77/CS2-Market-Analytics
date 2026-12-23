@@ -160,3 +160,35 @@ def test_front_end_sends_focus_on_item_pages_and_picks_one_language():
     js = (Path(__file__).resolve().parent.parent / "ai.js").read_text(encoding="utf-8")
     assert "focus: currentFocus()" in js
     assert "oneLanguage(detail.detail)" in js
+
+
+def _case_rows(monkeypatch):
+    from server import cases
+    rows = [{"market_hash_name": n, "kind": "case", "price": p, "ev_ratio": e} for n, p, e in
+            (("CS:GO Weapon Case 3", 9.5, 0.7), ("Falchion Case", 0.9, 0.5), ("Revolution Case", 0.1, 0.3))]
+    monkeypatch.setattr(cases, "list_cases", lambda *a, **k: {"rows": rows})
+    monkeypatch.setattr(cases, "case_names", lambda: {r["market_hash_name"] for r in rows})
+
+
+@pytest.mark.parametrize("lang, text", [("en", "best case to open under $2"), ("tr", "2 dolar altı en iyi kasa")])
+def test_case_list_respects_the_limit(market_data, monkeypatch, lang, text):  # noqa: F811
+    from server import ai_cevap
+    _case_rows(monkeypatch)
+    out = ai_cevap.respond(text, lang)["text"]
+    assert "Falchion Case" in out and "Weapon Case 3" not in out
+
+
+def test_named_case_is_not_a_skin_or_a_number(market_data, monkeypatch):  # noqa: F811
+    from server import ai_cevap
+    _case_rows(monkeypatch)
+    assert ai_cevap.make("revolution kasası ne kadar").kind == "special"
+    assert ai_cevap.respond("revolution kasası 3 dolardan ucuz mu") == {"rephrase": "Revolution Case"}
+
+
+def test_all_wear_tiers_and_loadout(market_data, monkeypatch):  # noqa: F811
+    from server import ai_cevap, loadout
+    out = ai_cevap.respond("fn mw ft ww bs ne demek")["text"]
+    assert all(x in out for x in ("Factory New", "Minimal Wear", "Field-Tested", "Well-Worn", "Battle-Scarred"))
+    pick = {"label": "AK-47", "label_en": "AK-47", "market_hash_name": RED, "price": 12.0}
+    monkeypatch.setattr(loadout, "build", lambda budget, *a: {"ok": True, "total": 12.0, "picks": [pick]})
+    assert "$12.00" in ai_cevap.respond("20 dolara loadout yap")["text"]
