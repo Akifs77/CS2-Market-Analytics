@@ -277,3 +277,16 @@ def test_outlier_change_ignored_in_portfolio():
     assert pf["gainers_7d"][0]["market_hash_name"] == "B"
     assert 90 < pf["value"]["d7"] < 100
     assert 0 < pf["value"]["change_7d"] < 10
+
+
+def test_popular_skin_shows_the_price_range(monkeypatch):
+    """Biri Ruby, diğeri Faz 3 kullanıyorsa ilk oyuncunun fiyatı herkesinmiş gibi yazılmaz."""
+    from server import pros
+    prices = {"Ruby": 7000.0, "Phase 3": 1000.0}
+    monkeypatch.setattr(pros, "_ensure_prices", lambda: None)
+    monkeypatch.setattr(pros, "PROS", [{"id": n, "name": n, "team": "T", "country": "TR", "role": "awp",
+                                        "skins": [("K", "FN", note)]} for n, note in (("a", "Ruby"), ("b", "Phase 3"))])
+    monkeypatch.setattr(pros, "_skin_entry", lambda b, w, n: {
+        "base_name": b, "image": None, "rarity_color": None, "open_name": b, "slot": "knife", "price": prices[n], "change_7d": None})
+    top = pros.pro_list()["popular"][0]
+    assert (top["price_min"], top["price_max"]) == (1000.0, 7000.0)

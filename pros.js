@@ -134,7 +134,7 @@
                 ${u.image ? `<img src="${esc(u.image)}" alt="" loading="lazy">` : ""}
                 <span class="ws-chip-text">
                     <span data-no-i18n>${esc(u.base_name)}</span>
-                    <small>${u.pros.length} ${esc(T("pro"))} · ${money(u.price)}</small>
+                    <small>${u.pros.length} ${esc(T("pro"))} · ${u.price_max > u.price_min ? `${money(u.price_min)} – ${money(u.price_max)}` : money(u.price_min ?? u.price)}</small>
                     <small class="pr-pop-names" data-no-i18n>${esc(u.pros.join(", "))}</small>
                 </span>
             </button>`).join("") || `<span class="ma-muted">—</span>`;

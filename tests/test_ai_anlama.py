@@ -192,3 +192,9 @@ def test_all_wear_tiers_and_loadout(market_data, monkeypatch):  # noqa: F811
     pick = {"label": "AK-47", "label_en": "AK-47", "market_hash_name": RED, "price": 12.0}
     monkeypatch.setattr(loadout, "build", lambda budget, *a: {"ok": True, "total": 12.0, "picks": [pick]})
     assert "$12.00" in ai_cevap.respond("20 dolara loadout yap")["text"]
+
+
+@pytest.mark.parametrize("text", ["ak redline ft kaç satış yapmış bu ay", "how many sales does ak redline ft have"])
+def test_sales_count_question(market_data, text):  # noqa: F811
+    from server import ai_cevap
+    assert ai_cevap.make(text).kind == "volume"

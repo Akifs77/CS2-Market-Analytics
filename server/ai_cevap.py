@@ -94,7 +94,7 @@ RISK_RE = re.compile(r"(\brisk|volatil|oynak|dalgalan|tehlikeli|dangerous|\bstab
 SIGNAL_RE = re.compile(r"(\bal(inir|ayim|mali\w*|sam|ir mi\w*|mak)\b|\bsat(ayim|ilir mi|mali\w*|sam|mak)\b|\btut(ayim|mali)|\bshould i\b|\bbuy\b|\bsell\b|\bhold\b|mantikli|"
                        r"firsat|yatirim|invest|deger mi|worth (it|buying)|sinyal|signal|\bucuz mu|\bpahali mi|overpriced|undervalued|overvalued|kelepir|kazik|sisik|"
                        r"\biyi mi|good (buy|deal|investment)|alim yeri|\bsat mi\b|\btut mu\b|\bal mi\b|is it (cheap|expensive))")
-VOLUME_RE = re.compile(r"(hacim|hacmi|\bvolume|(kac|ne kadar) (tane |adet |kere |cok )?sat[iı]l|satis (adedi|sayisi|hizi)|gunluk satis|sat[iı]liyor|sat[iı]lmis|sat[iı]ldi|satiyor mu|"
+VOLUME_RE = re.compile(r"(kac satis|how many sales|sales count|number of sales|hacim|hacmi|\bvolume|(kac|ne kadar) (tane |adet |kere |cok )?sat[iı]l|satis (adedi|sayisi|hizi)|gunluk satis|sat[iı]liyor|sat[iı]lmis|sat[iı]ldi|satiyor mu|"
                        r"how many .*(sold|sell|sale)|sales\b|(sells?|sold) (per|a|each|every)|likidite|likit|liquid|kolay (mi )?sat|sat\w* (mi )?kolay|cabuk sat|satmasi (zor|kolay)|"
                        r"easy to sell|hard to sell|alicisi|elimde kalir|how (often|fast|well) does it sell|ne kadarda sat|kac gunde sat)")
 LISTING_RE = re.compile(r"(\bilan|listing|satici var|kac satici|sellers|satista (kac|ne kadar)|for sale|\barz\b|supply)")
@@ -1367,7 +1367,7 @@ class Writer:
                  "\n".join(f"- {x['label_en' if self.en else 'label']}: {x['market_hash_name']}, **{usd(x['price'])}**" for x in res["picks"])]
         if not gloves:
             lines.append(T("Bu bütçeye " + ("eldiven" if knife else "bıçak ve eldiven") + " sığmadı.", "This budget doesn't fit " + ("gloves." if knife else "a knife or gloves.")))
-        lines.append(T("Parçaları **Loadout** sekmesinde değiştirebilirsin.", "You can swap pieces in the **Loadout** tab."))
+        lines.append(T("Parçaları **Skinler → Keşfet** bölümünde değiştirebilirsin.", "You can swap pieces under **Skins → Explorer**."))
         return self.out(lines, ["loadout"])
 
     def cases_within(self, plan):
@@ -1859,7 +1859,7 @@ def respond(message, lang="tr", focus=None, history=None, page_item=None, page_s
     k = plan.kind
     if private and not plan.subjects and k in ("whichskin", "unclear", "nocertain", "profit", "spread", "market"):
         return None      # sayfadaki öğe piyasada yok: kendi fiyat geçmişini eski motor yorumlar
-    if LOADOUT_RE.search(plan.rest) and plan.money and plan.money.high and not plan.subjects:
+    if LOADOUT_RE.search(plan.rest) and plan.money and plan.money.high:
         return w.loadout(plan)
     if k == "special" and plan.money and plan.money.explicit and CASE_RE.search(plan.rest):
         named = _names_a_case(plan.text)

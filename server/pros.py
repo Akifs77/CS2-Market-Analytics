@@ -284,6 +284,10 @@ def pro_list():
             u = usage.setdefault(key, {"base_name": key, "image": s["image"], "rarity_color": s["rarity_color"],
                                        "open_name": s["open_name"], "price": s["price"], "pros": []})
             u["pros"].append(p["name"])
+            # Aynı skinin fazı/aşınması oyuncudan oyuncuya değişir: tek fiyat yerine aralık
+            if s["price"]:
+                u["price_min"] = min(u.get("price_min") or s["price"], s["price"])
+                u["price_max"] = max(u.get("price_max") or s["price"], s["price"])
     popular = sorted((u for u in usage.values() if len(u["pros"]) > 1),
                      key=lambda u: (-len(u["pros"]), -(u["price"] or 0)))[:8]
     teams = []
