@@ -2,10 +2,10 @@
 
 from typing import Literal
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, BackgroundTasks, Query
 from pydantic import BaseModel, Field
 
-from .. import assistant
+from .. import ai_anla, assistant
 from ..schemas import MAX_ID
 
 router = APIRouter()
@@ -37,11 +37,13 @@ def assistant_status(lang: str = "tr"):
 
 @router.get("/assistant/explain")
 def assistant_explain(
+    background: BackgroundTasks,
     item_id: int | None = Query(None, ge=-MAX_ID, le=MAX_ID),
     lang: str = "tr",
     skin: str | None = Query(None, max_length=200),
 ):
     """Ücretsiz, anında özet (kural motoru). Panel açılınca gösterilir."""
+    background.add_task(ai_anla.warm)      # soru okuyucunun dizini ilk soruyu bekletmesin
     return assistant.explain(item_id, lang, skin)
 
 

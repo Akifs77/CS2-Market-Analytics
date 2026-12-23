@@ -55,7 +55,7 @@ _Q_SUFFIXES = ("misiniz", "musunuz", "miyim", "muyum", "misin", "musun", "midir"
                "miydi", "muydu", "mi", "mu")
 # "mi/mu" ile biten gerçek kelimeler (ayrılmasın)
 _Q_KEEP = {
-    "kimi", "cami", "resmi", "ismi", "kismi", "hemi", "yemi", "tumu", "dumu", "tsunami", "origami",
+    "kimi", "cami", "hacmi", "cismi", "rakami", "takimi",  "resmi", "ismi", "kismi", "hemi", "yemi", "tumu", "dumu", "tsunami", "origami",
     "salami", "kami", "emmi", "nami", "rumi", "sumu", "kumu", "zemi", "hami", "ilmi", "elmi",
     "ikimi", "hangimi", "yazimi", "konumu", "durumu", "kurumu", "yorumu", "tutumu", "sonumu", "premium",
     "medium", "minimum", "maximum", "momentum", "forum", "album", "museum", "vacuum", "kudu",
@@ -94,6 +94,8 @@ KEYWORDS = [
     "kazandiran", "yukselen", "dusen", "satilan", "price", "forecast", "predict", "expensive",
     "cheap", "worth", "should", "trending", "recommend", "investment", "liquidity", "volume",
     "compare", "history", "today", "yesterday", "detailed", "analysis", "eldiven", "bicak",
+    "guncel", "guncellendi", "guncelleniyor", "dolandirici", "kesinti", "yukselenler", "dusenler", "satiliyor", "guvenli",
+    "benzer", "oynak", "ucuzlayan", "pahalanan", "kazandiranlar", "tahminler", "envanter", "commission", "volatile", "similar",
     "tabanca", "tufek", "dolara", "dolar", "bütce", "butce", "selam", "merhaba", "tesekkur",
 ]
 _KW_SET = set(KEYWORDS)
@@ -119,7 +121,7 @@ tane adet kez defa kisi para paralar dolar dolari lira euro kuru kur sahip sahib
 istiyorum isterim istersen lazim gerek gerekiyor biliyor biliyorsun bilmiyorum anladim anlamadim
 dedim dedin diyor soyledin sordum soruyorum cevap soru sorular konu konusu yeni eski ucuz pahali
 nasilsin naber selam merhaba tesekkurler sagol tamamdir oldu mu olur mu napiyon napiyorsun
-kasayi kasaya kasadan kasalar kasalari kasalardan kasada acayim acsam acmak acmali acilir
+ones cheaper pricier dearer safer riskier kaca kacar kacta kaci kasayi kasaya kasadan kasalar kasalari kasalardan kasada acayim acsam acmak acmali acilir
 butcem butcemle butceyle butcesi param
 liraya lirayi liralik lirayla lirasi lirasina tlye tllik tlden tlyi dolari dolardan dolarla dolarlik dolarim
 euro euroya euroluk eur sterlin
@@ -177,6 +179,8 @@ SKIN_PHRASES = [
     (r"siyah inci\w*", "black pearl"), (r"kara inci\w*", "black pearl"), (r"gamma dop\w*", "gamma doppler"),
     (r"oldurme onay\w*", "kill confirmed"), (r"vahsi lotus\w*", "wild lotus"), (r"altin bobin\w*", "golden coil"),
     (r"kelebek bicag\w*", "butterfly knife"), (r"kelebek\w*", "butterfly"),
+    (r"kod kirmizi\w*", "code red"), (r"n[ae]y[iı]?f\w*", "knife"), (r"imp[ae]rator\w*", "emperor"), (r"kan sporu\w*", "bloodsport"), (r"neon surucu\w*", "neon rider"),
+    (r"vahsi ates\w*", "wildfire"), (r"buz(lu)? komur\w*", "ice coaled"), (r"(kasa )?sertlestirilmis\w*", "case hardened"),
     (r"dlore", "dragon lore"), (r"ejder", "dragon"), (r"bfk", "butterfly knife"),
 ]
 _SKIN_PHRASES = [(re.compile(r"\b" + p + r"\b"), r) for p, r in SKIN_PHRASES]
