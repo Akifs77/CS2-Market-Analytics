@@ -54,7 +54,7 @@
 .fx-table th { text-align: left; font-size: 11px; font-weight: 600; color: var(--t-muted, #8a94a3); padding: 4px 8px; border-bottom: 1px solid var(--t-border, #2a2f38); }
 .fx-table td { padding: 9px 8px; border-bottom: 1px solid var(--t-border, #2a2f38); vertical-align: top; }
 .fx-table td small { display: block; color: var(--t-muted, #8a94a3); font-size: 12px; margin-top: 2px; }
-.fx-table td small.fx-src { font-style: italic; opacity: .85; }
+.fx-table td small.fx-src { font-style: italic; }
 .fx-num { white-space: nowrap; font-weight: 700; text-align: right; }
 .fx-weight { width: 150px; }
 .fx-weight span { font-size: 12px; color: var(--t-muted, #8a94a3); }

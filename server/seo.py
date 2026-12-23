@@ -407,7 +407,7 @@ CSS = """
 :root{--bg:#15171a;--panel:#1c1f23;--panel2:#1f2328;--line:#2a2f36;--text:#e9e7e2;--muted:#8f949c;
 --y:#f4c20d;--up:#3fb67a;--down:#e5564d;--disp:"IBM Plex Sans","Segoe UI",system-ui,sans-serif;
 --body:"IBM Plex Sans","Segoe UI",system-ui,sans-serif}
-html[data-theme=light]{--bg:#fbfbf9;--panel:#f1f1ed;--panel2:#f1f1ed;--line:#dedfda;--text:#16181b;--muted:#5a6069;--y:#8a6a00;--up:#1d8a52;--down:#c23b33}
+html[data-theme=light]{--bg:#fbfbf9;--panel:#f1f1ed;--panel2:#f1f1ed;--line:#dedfda;--text:#16181b;--muted:#5a6069;--y:#8a6a00;--up:#15814e;--down:#c23b33}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.55 var(--body)}
 a{color:inherit}a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid var(--y);outline-offset:2px}
 .top{display:flex;align-items:center;gap:20px;padding:12px max(16px,calc((100% - 1120px)/2));border-bottom:1px solid var(--line);background:var(--bg);position:sticky;top:0;z-index:5}
@@ -465,7 +465,7 @@ body{padding:0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-a
 form.s input{font-size:16px;min-width:0}form.s input,form.s button{min-height:44px}
 @media (pointer:coarse),(max-width:720px){.top nav a,.brand,.crumbs a,.btn,.jump a,footer a,.rel li a,.grid li a,.tbl td a,dl.facts a,main h2 a,.grid h3 a,main>p a{min-width:44px;display:inline-flex;align-items:center;min-height:44px}
 .top nav a,.crumbs a,footer a,.jump a,.tbl td a,dl.facts a{min-width:44px;justify-content:center}.rel li,.grid li{align-items:center;padding:0}.rel li a,.grid li a{flex:1}.tbl td:first-child a,dl.facts a{justify-content:flex-start}.tbl td{padding-top:0;padding-bottom:0;height:44px}dl.facts dt{align-self:center}.crumbs li{display:flex;align-items:center}}
-@media (max-width:720px){.hero{grid-template-columns:1fr}.hero img{max-width:320px}.top{gap:10px}.top nav{gap:12px;font-size:14px}.top nav .hide-sm{display:none}.brand{font-size:17px}.hist text{font-size:22px}}
+@media (max-width:720px){.hero{grid-template-columns:1fr}.hero img{max-width:320px}.top{gap:10px}.top nav{gap:12px;font-size:14px}.top nav .hide-sm{display:none}.hist+.wrap .tbl :is(th,td){padding-right:4px}.hist+.wrap .tbl :is(th,td)+:is(th,td){padding-left:4px}.brand{font-size:17px}.hist text{font-size:22px}}
 @media (max-width:480px){.brand{min-width:44px;justify-content:center}.brand b{display:none}.top nav{gap:10px}}
 @media (max-width:350px){.top{gap:4px}.top nav{gap:4px;font-size:13px}}
 """

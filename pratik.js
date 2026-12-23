@@ -187,7 +187,7 @@
                     ${[-15, -10, -5, 5, 10, 20].map(p => `<button type="button" data-pr-quick="${p}">${p > 0 ? "+" : ""}${p}%</button>`).join("")}
                 </div>` : ""}
                 ${isNum(price) ? `<small class="pr-note-src">${esc(T(`Hedef, Skinport fiyatıyla karşılaştırılır (şu an ${money(price)}).`))}</small>` : ""}
-                <textarea class="pr-text" maxlength="300" rows="2" placeholder="${esc(T("Notun (ör. float 0.15 altını ara, Major öncesi sat)"))}">${esc(note.note || "")}</textarea>
+                <textarea class="pr-text" maxlength="300" rows="2" aria-label="${esc(T("Notun (ör. float 0.15 altını ara, Major öncesi sat)"))}" placeholder="${esc(T("Notun (ör. float 0.15 altını ara, Major öncesi sat)"))}">${esc(note.note || "")}</textarea>
                 <div class="pr-note-actions">
                     <button type="button" class="kl-btn pr-save">${esc(T("Kaydet"))}</button>
                     ${note.target || note.note ? `<button type="button" class="kl-btn pr-del">${esc(T("Sil"))}</button>` : ""}

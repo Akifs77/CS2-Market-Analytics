@@ -663,7 +663,7 @@ input:focus {
 }
 
 .detail-stat-card small {
-    color: #737b87;
+    color: var(--t-muted, #8f949c);
     font-size: 11px;
 }
 

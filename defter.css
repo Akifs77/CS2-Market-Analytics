@@ -593,9 +593,49 @@ html[data-theme="light"] .vt-reading span { color: var(--t-muted) !important; }
 .catalog-image { background: none !important; }
 .terminal-main > .tab-content > .terminal-panel:first-child, .ov-center > .terminal-panel:first-child { margin-top: 0 !important; padding-top: 10px !important; }
 .catalog-modal-image { background: none !important; }
-.catalog-modal-close { font-size: 28px !important; line-height: 1 !important; }
+button.catalog-modal-close.catalog-modal-close { font-size: 28px !important; line-height: 1 !important; }
 .ma-modal .ma-empty { clear: both; }
 html[data-theme="light"] #createAlertButton { background: var(--t-yellow-2) !important; color: #17140a !important; }
 :is(.terminal-main, .ma-modal) :is(input, textarea)::placeholder { color: var(--t-muted); opacity: 1; }
 /* Envanter formu: "USD" okun altında kesilmesin */
 .x-input-row #invPriceCurrency { flex: 0 0 96px !important; width: 96px !important; min-width: 96px; }
+
+/* ---------- Son rötuşlar ---------- */
+
+/* Koyu temada tarih kutusunun takvim simgesi siyah kalıyordu */
+html:not([data-theme="light"]) input[type="date"] { color-scheme: dark; }
+/* Formdaki düğme yanındaki kutularla aynı boyda */
+.terminal-main .x-inv-form button[type="submit"], .terminal-main .history-filter-actions button { height: 45px !important; min-height: 45px !important; }
+/* Başlıkta üç parça varken durum yazısı ortada kalmasın, düğmelerin yanına gelsin */
+.terminal-section-heading > .ma-head-right { margin-left: auto; }
+/* Katalog kartı: ad iki satır olsa da seçim kutusu ve düğme aynı hizada */
+.catalog-card > .catalog-wear-control { margin-top: auto; }
+.catalog-card > .catalog-wear-control ~ button { margin-top: 0 !important; }
+.catalog-card > .x-open-tracked { order: 1; }
+.catalog-card > :is(.catalog-wear-control, button) { order: 2; }
+.ma-sib { font-family: inherit !important; }
+.ma-foot + .ma-note { margin-top: 12px; }
+.tu-wp em { color: var(--t-text) !important; }
+/* Açık temada koyu sarı zemin üstünde siyah yazı okunmuyordu */
+html[data-theme="light"] .pr-note-actions .pr-save { background: var(--t-yellow-2); border-color: var(--t-yellow-2); }
+
+/* Veri gelene kadar yer ayrılır: gelince alttaki bölümler zıplamasın */
+.ws-list[aria-busy="true"] { min-height: 482px; }
+.ws-pulse:empty:has(+ .ws-list[aria-busy="true"]) { display: flex !important; min-height: 68px; }
+.ws-list[aria-busy="true"] ~ .ws-strip { min-height: 276px; }
+@media (min-width: 1001px) { .site-header .sp-groups { margin-right: auto; } }
+.vt-wait .vt-readings { min-height: 61px; }
+.vt-wait .vt-comps { min-height: 227px; }
+.vt-wait .vt-mood-note { min-height: 32px; }
+.cs-highlights:empty { min-height: 217px; }
+@media (max-width: 1000px) {
+    .ws-pulse:empty:has(+ .ws-list[aria-busy="true"]) { min-height: 122px; }
+    .cs-highlights:empty { min-height: 443px; }
+}
+@media (max-width: 720px) {
+    .ws-list[aria-busy="true"] { min-height: 572px; }
+    .ws-pulse:empty:has(+ .ws-list[aria-busy="true"]) { min-height: 168px; }
+    .cs-highlights:empty { min-height: 774px; }
+    /* Skin penceresi: yıldız ve "Linki kopyala" görselin üstüne binmesin */
+    .ma-modal-card:has(.kl-modal-tools) .ma-hero-img { margin-top: 52px; }
+}

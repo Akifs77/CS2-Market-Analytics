@@ -173,6 +173,8 @@
             if (error.name === "AbortError") return;
             body.innerHTML = `<tr><td colspan="9" class="ma-empty">${esc(hint(error))}<br><button type="button" class="ma-btn-sm ma-retry" data-retry>${esc(L("Tekrar dene", "Try again"))}</button></td></tr>`;
             $("csCount").textContent = "";
+            if ($("csStatus") && !loadedOnce) $("csStatus").textContent = "";     // hata tabloda yazıyor
+            if ($("csHighlights") && !loadedOnce) $("csHighlights").hidden = true;
         } finally {
             if (controller === mine) $("casesPanel")?.classList.remove("ma-loading");
         }
