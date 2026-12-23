@@ -28,7 +28,7 @@ from datetime import date, datetime, timedelta, timezone
 import analysis
 import market_events
 
-from . import ai_engine, ai_plus, nlu, skin_profile
+from . import ai_cevap, ai_engine, ai_plus, nlu, skin_profile
 
 from .config import BASE_DIR, WEAR_ORDER, WEAR_SHORT, STEAM_SELLER_FEE_DIVISOR
 from .db import get_connection, load_item_series
@@ -1018,9 +1018,9 @@ def _rule_answer(ctx, message, lang, seen, rng) -> dict:
             eff = {"summary"} if len(words) < 2 and plain else {"fallback"}
         daily_q = eff == {"daily"}
         tl_budget = ai_engine.parse_tl_budget(message) if eff == {"budget"} else None
-        text, keys, sugg = ai_engine.compose(facts, eff, seen_counts, lang, rng, max_n=7 if daily_q else 5,
+        text, keys, sugg = ai_engine.compose(facts, eff, seen_counts, lang, rng, max_n=4 if daily_q else 3,
                                              suggest_map=ai_engine.SUGGEST_MARKET, page_kind="market",
-                                             max_lists=3 if daily_q else 2)
+                                             max_lists=1 if daily_q else 2)
         if not text and eff != {"fallback"} and message:
             text, keys, sugg = ai_engine.compose(facts, {"fallback"}, seen_counts, lang, rng, max_n=3,
                                                  suggest_map=ai_engine.SUGGEST_MARKET, page_kind="market")
@@ -1080,7 +1080,7 @@ def _rule_answer(ctx, message, lang, seen, rng) -> dict:
         eff = {"summary"}
     elif eff <= {"more"}:
         eff = set(ai_engine.TOPIC_TAGS) | {"summary", "price"} if eff else {"summary"}
-    max_n = 6 if eff == {"summary"} else 5 if "daily" in eff else 4 if len(eff) <= 2 else 5
+    max_n = 5 if eff == {"summary"} else 4 if "daily" in eff else 3
     text, keys, sugg = ai_engine.compose(facts, eff, seen_counts, lang, rng, max_n=max_n,
                                          allow_closer=bool(message),
                                          forced={k for k in forced if any(f.key == k for f in facts)})
@@ -1729,6 +1729,39 @@ def explain(item_id: int | None = None, lang: str = "tr", skin: str | None = Non
 _WEAR_SUFFIX_RE = re.compile(r"\b(fn|mw|ft|ww|bs|st)(si|sini|sinin|yi|ye|de|den|nin)\b", re.I)
 
 
+def _page_skin(item_id, skin):
+    """Sayfadaki skinin piyasa adı. Kayıtlı ama piyasada bulunmayan öğede (None, True) döner."""
+    if skin:
+        return skin, False
+    if item_id is None:
+        return None, False
+    with get_connection() as conn:
+        row = conn.execute("SELECT market_hash_name FROM items WHERE id = ?", (item_id,)).fetchone()
+    name = row["market_hash_name"] if row else None
+    known = bool(name and (skin_profile._state().get("by_name") or {}).get(name))
+    return (name, False) if known else (None, True)
+
+
+def _direct_answer(message, item_id, skin, focus, history, lang, seen, seen_map) -> dict | None:
+    """Kural motorunun ilk adımı (server/ai_cevap.py). None: soruyu aşağıdaki eski motor cevaplar."""
+    try:
+        page, private = _page_skin(item_id, skin)
+        counts = Counter(k for keys in seen_map.values() for k in keys) if seen_map is not None else Counter(seen or [])
+        ans = ai_cevap.respond(message, lang, focus=focus, history=history, page_item=item_id, page_skin=page,
+                               private=private, rate=_usdtry_cached(), seen=counts)
+    except Exception as error:      # yeni katman bozulursa asistan sussun değil, eski motor cevaplasın
+        print(f"Doğrudan cevap üretilemedi: {type(error).__name__}: {error}")
+        return None
+    if ans is None or ans.get("legacy") or ans.get("rephrase"):
+        return ans
+    if lang == "tr":
+        ans["text"] = ai_engine.tr_numbers(ans["text"])
+        ans["suggestions"] = [ai_engine.tr_numbers(x) for x in ans["suggestions"]]
+    name = ans["skin"]
+    return {"reply": ans["text"], "source": "rules", "facts": ans["facts"], "suggestions": ans["suggestions"], "skin": name,
+            "skin_label": ans["label"], "switched": bool(name) and name != (focus or page), "ctx_key": name or "@market"}
+
+
 def chat(message: str, item_id: int | None = None, history=None, mode: str = "auto", lang: str = "tr",
          skin: str | None = None, focus: str | None = None, seen=None, seen_map=None) -> dict:
     lang = norm_lang(lang)
@@ -1736,7 +1769,21 @@ def chat(message: str, item_id: int | None = None, history=None, mode: str = "au
     if not message:
         return {**explain(item_id, lang, skin), "notice": None}
 
-    ctx, switched = resolve_context(message, item_id, skin, focus)
+    use_claude = mode != "rules" and status(lang)["claude_enabled"]
+    forced_skin = None
+    if not use_claude:
+        direct = _direct_answer(message, item_id, skin, focus, history, lang, seen, seen_map)
+        if direct is not None and direct.get("rephrase"):
+            message, direct = direct["rephrase"], None
+        if direct is not None and not direct.get("legacy"):
+            st = status(lang) if mode != "rules" and _api_key() else None
+            return {**direct, "notice": st["reason"] if st else None}
+        forced_skin = (direct or {}).get("legacy")
+
+    if forced_skin:
+        ctx, switched = skin_context(forced_skin), forced_skin != focus
+    else:
+        ctx, switched = resolve_context(message, item_id, skin, focus)
     mhn, label = _skin_info(ctx)
     key = ctx_key(ctx)
     if seen_map is not None:
@@ -1761,6 +1808,11 @@ def chat(message: str, item_id: int | None = None, history=None, mode: str = "au
 
     ans = rule_answer(ctx, message, lang, seen)
     text = ans["text"]
+    if message and ctx.get("type") == "market" and any(o in text for pair in ai_engine.OPENERS["fallback"] for o in pair):
+        # Soru anlaşılmadıysa ilgisiz piyasa özeti yerine bunu söyle ve yakın sorular öner
+        ans = ai_cevap.unclear(message, lang)
+        text = ans["text"]
+        extra.update(skin=None, skin_label=None, switched=False, ctx_key="@market")
     if switched and ctx.get("type") == "item" and mhn != focus:
         text = pick(lang, f"_{label} hakkında konuşuyorum._\n\n", f"_Talking about {label}._\n\n") + text
     elif switched and ctx.get("type") == "market" and (item_id or skin):

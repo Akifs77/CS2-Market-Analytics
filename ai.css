@@ -24,7 +24,7 @@
     letter-spacing: 0.04em;
     cursor: pointer;
     box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45), 0 0 0 4px var(--t-yellow-soft);
-    transition: transform 0.15s, box-shadow 0.15s;
+    transition: transform 0.15s, opacity 0.15s, box-shadow 0.15s;
 }
 
 .ai-fab:hover { transform: translateY(-2px); box-shadow: 0 14px 36px rgba(0, 0, 0, 0.5), 0 0 0 6px var(--t-yellow-soft); }
@@ -43,6 +43,9 @@
 }
 
 .ai-fab-hidden { opacity: 0; pointer-events: none; transform: scale(0.9); }
+
+/* Aşağı kaydırırken içerik görünsün (ai.js placeFab). visibility kullanılmaz: Tab ile ulaşılabilir kalır. */
+.ai-fab-away:not(:focus-visible) { opacity: 0 !important; pointer-events: none; transform: translateY(16px); }
 
 .ai-panel {
     position: fixed;

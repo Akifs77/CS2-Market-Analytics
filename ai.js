@@ -87,6 +87,17 @@
 
     let state = { messages: [], status: null, busy: false, opened: false, focus: null, suggestions: [] };
 
+    // Skin sayfasında ya da açık skin penceresinde başka bir skine geçildiyse ("peki awp asiimov?")
+    // devam soruları onu izlesin. Yalnızca o sayfa/pencere için geçerlidir.
+    let pageFocus = null;   // { page, skin }
+    const pageKey = () => (ITEM_ID !== null ? `item:${ITEM_ID}` : currentSkin());
+
+    function currentFocus() {
+        const page = pageKey();
+        if (page === null) return state.focus;
+        return pageFocus && pageFocus.page === page ? pageFocus.skin : null;
+    }
+
     function loadFocus() {
         try { return sessionStorage.getItem(FOCUS_KEY) || null; } catch (_) { return null; }
     }
@@ -156,6 +167,12 @@
         }
         if (inList) html += "</ul>";
         return html;
+    }
+
+    // Sunucunun bazı hataları iki dillidir ("Türkçe cümle. / English sentence."): seçili dildeki yarısı gösterilir.
+    function oneLanguage(text) {
+        const parts = String(text).split(/(?<=[.!?…])\s+\/\s+/);
+        return parts.length === 2 ? parts[LANG === "en" ? 1 : 0] : String(text);
     }
 
     function save() {
@@ -258,7 +275,8 @@
         } else {
             badge.textContent = "kural motoru";
             badge.className = "ai-mode ai-mode-rules";
-            badge.title = st.reason || "Claude kapalı";
+            badge.title = L("Cevapları sitenin kendi verisinden, ücretsiz kural motoru yazar.",
+                "Answers come from the site's own data, written by its free rule engine.");
         }
     }
 
@@ -266,7 +284,7 @@
         // Mesaj metni sözlükle çevrilmez: sunucu zaten seçili dilde cevap verir.
         const node = el("div", { class: `ai-msg ai-${msg.role}`, "data-no-i18n": "" });
         node.innerHTML = msg.role === "user" ? `<p>${esc(msg.content)}</p>` : render(msg.content);
-        if (msg.role === "assistant" && (msg.source || msg.notice)) {
+        if (msg.role === "assistant" && !msg.error && (msg.source || msg.notice)) {
             const meta = el("div", { class: "ai-meta" });
             const src = msg.source === "claude" ? "Claude" : tr("kural motoru · ücretsiz");
             meta.innerHTML = esc(src) + (msg.notice ? ` · <span class="ai-notice">${esc(msg.notice)}</span>` : "");
@@ -459,6 +477,7 @@
         autosize();
         setBusy(true);
         if (window.spTrack) window.spTrack("ai-soru");
+        const askedOn = pageKey();
 
         try {
             const r = await postChat({
@@ -468,13 +487,13 @@
                     history,
                     lang: LANG,
                     skin: currentSkin(),
-                    focus: ITEM_ID === null ? state.focus : null,
+                    focus: currentFocus(),
                     seen: seenFacts(),
                     seen_map: seenMap()
             });
             if (!r.ok) {
                 const detail = await r.json().catch(() => ({}));
-                throw new Error(typeof detail.detail === "string" ? detail.detail : `HTTP ${r.status}`);
+                throw new Error(typeof detail.detail === "string" ? oneLanguage(detail.detail) : `HTTP ${r.status}`);
             }
             const data = await r.json();
             state.messages.push({
@@ -485,7 +504,9 @@
                 facts: data.facts || [],
                 ctxKey: data.ctx_key || null
             });
-            if (ITEM_ID === null && !currentSkin()) {
+            if (askedOn !== null) {
+                if (data.skin) pageFocus = { page: askedOn, skin: data.skin };
+            } else if (!currentSkin()) {
                 // Piyasa sayfasında adı geçen skin hatırlanır: "peki riskleri?" gibi devam soruları için.
                 if (data.skin) state.focus = data.skin;
                 saveFocus();
@@ -500,7 +521,9 @@
         } catch (error) {
             state.messages.push({
                 role: "assistant",
-                content: tr("Cevap alınamadı: {x}").replace("{x}", error.message),
+                content: tr("Cevap alınamadı: {x}").replace("{x}", error instanceof TypeError
+                    ? L("sunucuya bağlanılamadı. İnternetini kontrol edip tekrar dene.", "couldn't reach the server. Check your connection and try again.")
+                    : error.message),
                 source: "rules",
                 error: true
             });
@@ -536,6 +559,24 @@
         vv.addEventListener("scroll", fitViewport);
     }
 
+    // Düğme tablo satırlarını ve fiyatları örtmesin: aşağı kaydırırken çekilir, yukarı kaydırınca
+    // ve sayfanın başında/sonunda geri gelir. Klavye odağı üzerindeyken ya da panel açıkken çekilmez.
+    let lastY = window.scrollY;
+    function placeFab() {
+        const y = Math.max(0, window.scrollY);
+        const end = document.documentElement.scrollHeight - window.innerHeight;
+        if (y < 80 || y > end - 24 || !panel.hidden || document.activeElement === fab) {
+            fab.classList.remove("ai-fab-away");
+        } else if (Math.abs(y - lastY) < 8) {
+            return;   // parmak titremesi yön sayılmaz
+        } else {
+            fab.classList.toggle("ai-fab-away", y > lastY);
+        }
+        lastY = y;
+    }
+    window.addEventListener("scroll", placeFab, { passive: true });
+    fab.addEventListener("focus", placeFab);
+
     let returnTo = null;
 
     async function open() {
@@ -567,7 +608,7 @@
         if (consentDone) consentDone(null);
         panel.hidden = true;
         document.documentElement.classList.remove("ai-open");
-        fab.classList.remove("ai-fab-hidden");
+        fab.classList.remove("ai-fab-hidden", "ai-fab-away");
         fab.tabIndex = 0;
         (returnTo && returnTo.isConnected ? returnTo : fab).focus({ preventScroll: true });
         returnTo = null;
@@ -600,6 +641,7 @@
         if (consentDone) consentDone(null);
         state.messages = [];
         state.focus = null;
+        pageFocus = null;
         state.suggestions = [];
         saveFocus();
         save();

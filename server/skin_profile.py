@@ -322,6 +322,23 @@ def _skin_part_tokens(base_name: str):
     return market_all.normalize(part).split()
 
 
+def _parsed_skin(text, default_wear):
+    """Asistanın soru okuyucusu (ai_anla) skini kesin bulduysa onu kullan: yazım ve okunuş hatalarını daha iyi çözer."""
+    from . import ai_anla
+    sub = ai_anla.parse_segment(ai_anla.prep_numbers(ai_anla.clean(text))).subject
+    if sub is None or sub.score < 8:
+        return None
+    variants = ((_state().get("bases") or {}).get(sub.base) or {}).get("variants") or []
+    variant, wear = sub.variant or "normal", sub.wear or default_wear
+    pool = [v for v in variants if v["variant"] == variant]
+    if not pool:
+        return None
+    exact = next((v for v in pool if v.get("wear") == wear), None) if wear else None
+    row = exact or max(pool, key=lambda v: (v["volume_30d"], v["price"] or 0))
+    return {"base_name": sub.base, "market_hash_name": row["market_hash_name"], "wear": row.get("wear"), "variant": row["variant"],
+            "weapon_only": False, "tracked_id": row.get("tracked_id"), "explicit_wear": bool(sub.wear)}
+
+
 def find_skin_in_text(text: str, default_wear: str | None = None):
     """Mesajda bir skin adı geçiyorsa onu döndürür.
 
@@ -330,6 +347,9 @@ def find_skin_in_text(text: str, default_wear: str | None = None):
     """
     if not text or not has_market_data():
         return None
+    hit = _parsed_skin(text, default_wear)
+    if hit is not None:
+        return hit
     words, wear, variant = market_all.parse_query(nlu.skin_phrases(text))
     tokens = _token_universe()
     weapon_hint = any(w in _weapon_tokens() for w in words)

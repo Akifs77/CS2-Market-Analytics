@@ -217,7 +217,7 @@ RANGE_RE = re.compile(
     rf"(?<![\w.,])[$₺]?\s*{_NUM}\s*(?:{_USD}|{_TL})?\s*(?:-|–|ile|to|and|ve)\s*[$₺]?\s*{_NUM}", re.I)
 OTHER_CURRENCY_RE = re.compile(
     r"(?:[€£]\s*\d|\d\s*(?:k|bin)?\s*(?:€|£|euro?|eur\b|gbp|pounds?|sterlin|ruble|rub\b|yuan|cny|rmb))", re.I)
-BOUGHT_WORD_RE = re.compile(r"\b(aldim|almistim|aldik|almistik|odedim|odedik|bought|paid)\b")
+BOUGHT_WORD_RE = re.compile(r"\b(aldim|aldigim\w*|almistim|aldik|almistik|odedim|odedik|bought|paid)\b")
 CERTAIN_RE = re.compile(
     r"(\bkesin(likle|mi|dir)?\b|\bgaranti\w*|\bguarante\w*|for sure|definitely|sure thing|\bcertain(ly)?\b|"
     r"100 ?%|% ?100|yuzde yuz|risksiz|risk.free|\byarin\b|tomorrow)")
