@@ -38,6 +38,18 @@ function offlineHint(localText) {
     return IS_LOCAL_SITE ? localText : PUBLIC_OFFLINE_TEXT;
 }
 
+// Ziyaretçiye gösterilen hata metni: "Failed to fetch" gibi ham tarayıcı/sunucu
+// mesajları yerine sade cümle. Metinler i18n-dict.js ile çevrilir.
+const SERVER_BUSY_TEXT = "Sunucu şu an cevap veremiyor. Biraz sonra tekrar dene.";
+function errorText(error) {
+    if (error instanceof TypeError) return "Sunucuya ulaşılamadı. Bağlantını kontrol edip tekrar dene.";
+    return error?.message || "Bir hata oluştu.";
+}
+function httpErrorText(status, detail) {
+    if (typeof detail === "string" && detail && detail !== "Internal Server Error") return detail;
+    return status >= 500 ? SERVER_BUSY_TEXT : `API hatası: ${status}`;
+}
+
 // Veritabanında image_url olmayan skinler için yerel görseller.
 const SKIN_IMAGES = {
     // Yerel PNG yok: ByMykel CSGO-API kataloğundaki Steam CDN görseli

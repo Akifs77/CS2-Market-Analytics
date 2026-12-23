@@ -207,14 +207,22 @@
         return reply({ success: true, message: "Fiyat alarmı silindi." });
     }
 
+    // Tarih kutuları ziyaretçinin saatine göredir; kayıtlar ise UTC tutulur.
+    function localDay(iso) {
+        const d = new Date(iso);
+        if (Number.isNaN(d.getTime())) return String(iso || "").slice(0, 10);
+        const two = (n) => String(n).padStart(2, "0");
+        return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+    }
+
     async function notificationList(url) {
         await checkActiveAlerts(false);
         const limit = Math.min(500, Math.max(1, Number(url.searchParams.get("limit")) || 100));
         const start = url.searchParams.get("start_date");
         const end = url.searchParams.get("end_date");
         let list = load(KEYS.notifs);
-        if (start) list = list.filter((n) => String(n.triggered_at).slice(0, 10) >= start);
-        if (end) list = list.filter((n) => String(n.triggered_at).slice(0, 10) <= end);
+        if (start) list = list.filter((n) => localDay(n.triggered_at) >= start);
+        if (end) list = list.filter((n) => localDay(n.triggered_at) <= end);
         list = list
             .sort((a, b) => String(b.triggered_at).localeCompare(String(a.triggered_at)))
             .slice(0, limit);

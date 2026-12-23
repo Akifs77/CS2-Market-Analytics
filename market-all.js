@@ -233,7 +233,7 @@
 
     // Takip listesi kartlarını da akıllı filtrele (aşınma kısaltması, tire, sıra farkı).
     const WEAR_WORD = { fn: "Factory New", mw: "Minimal Wear", ft: "Field-Tested", ww: "Well-Worn", bs: "Battle-Scarred" };
-    const norm = text => String(text || "").toLowerCase().replace(/[™★|()]/g, " ").replace(/-/g, "").replace(/\s+/g, " ").trim();
+    const norm = text => String(text || "").replace(/[İIı]/g, "i").toLowerCase().replace(/[™★|()]/g, " ").replace(/-/g, "").replace(/\s+/g, " ").trim();
 
     function filterTrackedCards(query) {
         if (typeof allItems === "undefined" || typeof displayItems !== "function") return;
@@ -1457,7 +1457,7 @@
             case "gloves":
                 return fill("30 günde {x} satış", num(c.volume_30d));
             case "hype":
-                return fill("Satış hızı normalin {x} katı", `x${Number(c.value).toFixed(1)}`);
+                return fill("Satış hızı normalin {x} katı", Number(c.value).toFixed(1) + L("", "x"));
             case "premium":
                 return T("Bu hafta satılan en pahalı skin");
             case "month":

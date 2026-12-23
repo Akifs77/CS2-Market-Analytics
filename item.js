@@ -1391,7 +1391,7 @@ async function importSteamHistory() {
         setText("dqNotes", `${result.days} günlük Steam geçmişi aktarıldı.`);
 
     } catch (error) {
-        setText("dqNotes", error.message);
+        setText("dqNotes", errorText(error));
     } finally {
         if (button) {
             button.disabled = false;
@@ -1467,8 +1467,8 @@ async function loadPrediction(forecastDays = 30) {
 
         // Yetersiz veri kalıcıdır; bağlantı hatası için tekrar denenebilir.
         const retry = error.noData ? null : () => loadPrediction(currentForecastDays);
-        setChartMessage("forecastMessage", error.message, retry);
-        if (currentForecastDays === 30) renderMainForecast(null, error.message);
+        setChartMessage("forecastMessage", errorText(error), retry);
+        if (currentForecastDays === 30) renderMainForecast(null, errorText(error));
 
         if (forecastChart) {
             forecastChart.data.labels = [];
@@ -1775,7 +1775,7 @@ async function loadPredictionAccuracy() {
         }
 
         if (warning) {
-            warning.textContent = error.message;
+            warning.textContent = errorText(error);
         }
 
     } finally {

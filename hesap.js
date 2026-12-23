@@ -509,10 +509,14 @@
         updateButton();
     }
 
+    let shownUser = null;
     function updateButton() {
+        const acc = account();
+        const user = acc ? acc.username : "";
+        if (shownUser !== null && shownUser !== user) document.dispatchEvent(new CustomEvent("cs2:account-changed"));     // yayin.js
+        shownUser = user;
         const btn = document.getElementById("hsAccountBtn");
         if (!btn) return;
-        const acc = account();
         btn.classList.toggle("hs-in", !!acc);
         btn.dataset.state = acc ? badge : "";
         const label = acc ? acc.username : T("Giriş yap");

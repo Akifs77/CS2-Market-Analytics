@@ -210,7 +210,7 @@ function setText(id, value) {
 
 function showError(error, fallback = "An error occurred.") {
     console.error(error);
-    return error?.message || fallback;
+    return error ? errorText(error) : fallback;
 }
 
 async function apiRequest(endpoint, options = {}) {
@@ -231,9 +231,7 @@ async function apiRequest(endpoint, options = {}) {
     }
 
     if (!response.ok) {
-        throw new Error(
-            data?.detail || `API error: ${response.status}`
-        );
+        throw new Error(httpErrorText(response.status, data?.detail));
     }
 
     return data;
@@ -535,7 +533,8 @@ function initializeTabs() {
 
             if (selectedTab === "alerts") {
                 populateAlertSelect();
-                loadAlerts();
+                // Alarm kontrolü yeni bildirim üretebilir: geçmiş ondan sonra okunur.
+                loadAlerts().then(loadNotificationHistory);
             }
 
             if (selectedTab === "explorer") {
@@ -2044,7 +2043,7 @@ async function compareCatalogSkins() {
 
         if (message) {
             message.textContent =
-                error.message || "Comparison failed.";
+                errorText(error);
         }
 
         result.innerHTML = "";
@@ -2768,6 +2767,7 @@ async function createAlert() {
         $("alertTargetPrice").value = "";
 
         await loadAlerts();
+        await loadNotificationHistory();
 
     } catch (error) {
         setMessage(
@@ -3065,14 +3065,11 @@ function displayNotificationHistory(history) {
             <h3>${escapeHTML(record.item_name)}</h3>
 
             <p>
-                Condition:
-                <strong>
-                    ${record.condition === "below" ? "Below" : "Above"}
-                </strong>
-            </p>
-
-            <p>
-                Target:
+                ${
+                    record.condition === "below"
+                        ? "Price falls below"
+                        : "Price rises above"
+                }
                 <strong>${formatPrice(record.target_price)}</strong>
             </p>
 
@@ -3350,7 +3347,7 @@ async function loadExplorer() {
         container.innerHTML = `
             <p class="error-message">
                 Skin catalog could not be loaded.
-                ${escapeHTML(error.message)}
+                ${escapeHTML(errorText(error))}
             </p>
         `;
 

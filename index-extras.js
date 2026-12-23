@@ -23,7 +23,7 @@
             headers: { "Content-Type": "application/json", ...(options.headers || {}) }
         });
         const data = await response.json().catch(() => null);
-        if (!response.ok) throw new Error(data?.detail || `API hatası: ${response.status}`);
+        if (!response.ok) throw new Error(httpErrorText(response.status, data?.detail));
         return data;
     }
 
@@ -213,7 +213,7 @@
             renderInventory();
         } catch (error) {
             document.getElementById("invBody").innerHTML =
-                `<tr><td colspan="8" class="x-muted">Envanter yüklenemedi: ${esc(String(error.message).replace(/\.+$/, ""))}. ` +
+                `<tr><td colspan="8" class="x-muted">${esc(errorText(error))} ` +
                 `${IS_LOCAL_SITE ? "Backend'i yeniden başlattın mı?" : ""}</td></tr>`;
         }
     }
@@ -334,7 +334,7 @@
             resetForm();
             loadInventory();
         } catch (error) {
-            setMessage("invMessage", error.message, "error");
+            setMessage("invMessage", errorText(error), "error");
         }
         if (message) message.scrollIntoView({ block: "nearest", behavior: "smooth" });
     }
@@ -373,7 +373,7 @@
             setMessage("invMessage", `${entry.item_name} envanterden silindi.`, "success");
             loadInventory();
         } catch (error) {
-            setMessage("invMessage", error.message, "error");
+            setMessage("invMessage", errorText(error), "error");
         }
     }
 

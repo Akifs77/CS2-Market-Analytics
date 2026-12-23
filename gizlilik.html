@@ -92,7 +92,8 @@
 
             <h2>Verinin gittiği hizmetler</h2>
             <ul>
-                <li><b>Render</b> (Frankfurt, Almanya): sitenin sunucusu. Hesap verileri, ayarlandıysa Neon'un Postgres veritabanında durur.</li>
+                <li><b>Render</b> (Frankfurt, Almanya): sitenin sunucusu.</li>
+                <li><b>Neon</b> (Frankfurt, Almanya): hesap bilgilerinin, oturumların ve eşitlenen kayıtların kalıcı olarak durduğu Postgres veritabanı.</li>
                 <li><b>Cloudflare:</b> Render'ın önündeki ağ; istekler üzerinden geçer.</li>
                 <li><b>Steam görsel sunucuları ve GitHub:</b> skin görselleri ve skin kataloğu doğrudan buralardan yüklenir. Web sitesi grafik kodunu jsDelivr'den alır. Bu şirketler isteği yapan IP adresini görür.</li>
                 <li><b>Anthropic:</b> yalnızca yapay zeka izni verdiysen.</li>
@@ -152,7 +153,8 @@
 
             <h2>Services that receive data</h2>
             <ul>
-                <li><b>Render</b> (Frankfurt, Germany): hosts the server. When configured, account data is stored in a Postgres database at Neon.</li>
+                <li><b>Render</b> (Frankfurt, Germany): hosts the server.</li>
+                <li><b>Neon</b> (Frankfurt, Germany): the permanent Postgres database that holds account details, sessions and synced records.</li>
                 <li><b>Cloudflare:</b> the network in front of Render that requests pass through.</li>
                 <li><b>Steam image servers and GitHub:</b> skin images and the skin catalogue load directly from them. The website loads its chart code from jsDelivr. These companies see the IP address that makes the request.</li>
                 <li><b>Anthropic:</b> only if you have allowed AI.</li>
@@ -160,7 +162,7 @@
             </ul>
             <p>Some of these services are outside your country.</p>
 
-            <h2>Deleting your data</h2>
+            <h2 id="delete">Deleting your data</h2>
             <ul>
                 <li><b>Account:</b> tap the account button, choose "Delete account" and enter your password. Your account, sessions and synced records are removed from the server right away.</li>
                 <li><b>Records on your device:</b> delete the app, or clear the site's data in your browser.</li>

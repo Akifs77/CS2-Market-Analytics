@@ -59,7 +59,9 @@
 
         const note = el("p", { class: "yy-note", id: "yyNote" });
         if (store && store.browserMode) {
-            note.textContent = T("Favorilerin, alarmların ve envanterin sadece bu tarayıcıda saklanır. Başka cihaza taşımak için “Verilerimi indir” ile yedek al.");
+            paintNote(note);
+            // Giriş/çıkış yapılınca (hesap.js) cümle de değişsin.
+            document.addEventListener("cs2:account-changed", () => paintNote(note));
         }
 
         footer.append(left, mid, right, note);
@@ -72,6 +74,14 @@
             if (file.files && file.files[0]) importData(file.files[0]);
             file.value = "";
         });
+    }
+
+    // Hesapla girildiyse kayıtlar sunucuda da durur: "sadece bu tarayıcıda" denmez.
+    function paintNote(note) {
+        note.classList.remove("yy-bad");
+        note.textContent = window.CS2Account?.account()
+            ? T("Favorilerin, alarmların ve envanterin bu tarayıcıda ve hesabında saklanır; giriş yaptığın cihazlarda aynıdır.")
+            : T("Favorilerin, alarmların ve envanterin bu tarayıcıda saklanır. Başka cihaza taşımak için hesap aç ya da “Verilerimi indir” ile yedek al.");
     }
 
     function say(text, bad) {
@@ -115,9 +125,11 @@
             const response = await fetch(`${API_URL}/market/status`);
             if (!response.ok) throw new Error(String(response.status));
             const s = await response.json();
-            const fresh = s.age_minutes != null && s.age_minutes < 90;
+            // Çevrimdışıyken cevap önbellekten gelir: yaş, kaydedildiği an değil şimdiye göre hesaplanır.
+            const age = s.fetched_at ? Math.max(0, (Date.now() - new Date(s.fetched_at).getTime()) / 60000) : s.age_minutes;
+            const fresh = age != null && age < 90;
             box.textContent = s.count
-                ? T("{n} skin · son güncelleme {x}").replace("{n}", Number(s.count).toLocaleString(document.documentElement.lang === "en" ? "en-US" : "tr-TR")).replace("{x}", ago(s.age_minutes))
+                ? T("{n} skin · son güncelleme {x}").replace("{n}", Number(s.count).toLocaleString(document.documentElement.lang === "en" ? "en-US" : "tr-TR")).replace("{x}", ago(age))
                 : (s.loading ? T("Piyasa verisi yükleniyor...") : T("Piyasa verisi henüz yok"));
             dot.classList.toggle("yy-ok", Boolean(s.count) && fresh);
             dot.classList.toggle("yy-warn", Boolean(s.count) && !fresh);

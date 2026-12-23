@@ -4,7 +4,7 @@ Notable changes to SkinPulse, newest first. The project has no version numbers y
 
 Önemli değişiklikler, en yeni en üstte. Henüz sürüm numarası olmadığı için kayıtlar tarihe göre gruplanır.
 
-## Unreleased / Yayımlanmadı
+## 2026-12-23
 
 - Shorter README with screenshots; the details moved to `docs/`. / README kısaldı ve ekran görüntüleri eklendi, ayrıntılar `docs/` klasörüne taşındı.
 - Tests run automatically on every pull request and every push to `main`. / Testler her pull request'te ve `main` dalına her gönderimde kendiliğinden çalışır.
