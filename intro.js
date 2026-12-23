@@ -54,7 +54,8 @@
 
     function pct(v, digits = 1) {
         if (v === null || v === undefined || !isFinite(v)) return "--";
-        return (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v).toFixed(digits) + "%";
+        const n = Number(Number(v).toFixed(digits));     // önce yuvarla: "−0.0%" yazmasın
+        return (n > 0 ? "+" : n < 0 ? "−" : "") + Math.abs(n).toFixed(digits) + "%";
     }
 
     const int = (v) => Number(v || 0).toLocaleString(isEn() ? "en-US" : "tr-TR");
@@ -313,10 +314,12 @@
             renderBoard();
             renderBreadth(movers);
             const fresh = freshness(movers.fetched_at);
+            // Sayıya fiyatı olmayan sürümler de girer; bu yüzden "fiyat" denmez.
+            const countText = T(`${int(movers.total)} skin sürümü`);
             // Gecikme varsa yalnızca o söylenir (telefonda tek satırda kalsın).
             $("ivStatusText").textContent = fresh.state === "late" ? fresh.text : fresh.text
-                ? `${fresh.text} · ${T(`${int(movers.total)} fiyat`)}`
-                : T(`${int(movers.total)} fiyat`);
+                ? `${fresh.text} · ${countText}`
+                : countText;
             $("ivStatus").classList.toggle("live", fresh.state === "live");
             $("ivStatus").classList.toggle("late", fresh.state === "late");
         } catch (err) {

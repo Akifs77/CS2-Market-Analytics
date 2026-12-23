@@ -74,8 +74,8 @@ T = {
         "hub_desc": "{n} CS2 skininin güncel fiyatı tek listede: bıçaklar, eldivenler, tüfekler, "
                     "tabancalar. Her skin için aşınmaya göre fiyat, değişim ve tahmin.",
         "hub_h1": "Tüm CS2 skin fiyatları",
-        "hub_lead": "{n} skin, silaha göre sıralı. Fiyatlar en ucuz aşınmanın güncel "
-                    "Skinport fiyatıdır (USD). Bir skine tıklayınca aşınma, StatTrak ve "
+        "hub_lead": "{n} skin, silaha göre sıralı. Fiyatlar normal sürümün (StatTrak ve Souvenir "
+                    "hariç) en ucuz aşınmasının güncel Skinport fiyatıdır (USD). Bir skine tıklayınca aşınma, StatTrak ve "
                     "Souvenir fiyatlarını, son 30 günü ve tahmini görürsün.",
         "search": "Skin ara", "search_ph": "ör. ak redline, kelebek fade",
         "search_go": "Ara", "results": "\"{q}\" için sonuçlar", "no_results": "Sonuç bulunamadı.",
@@ -84,6 +84,8 @@ T = {
         "wear": "Aşınma", "variant_h": "Çeşit", "price": "Fiyat", "ch7": "7 gün",
         "ch30": "30 gün", "vol30": "30 gün satış", "fc30": "30 gün tahmin",
         "chart": "Grafik", "open": "Aç",
+        "ask": "ilan", "ask_note": "Fiyatlar Skinport satış fiyatıdır. \"ilan\" yazanlarda yakın zamanda satış yoktur; "
+                                   "yazan tutar en ucuz ilanın fiyatıdır.",
         "prices_h": "Aşınmaya göre fiyatlar", "summary_h": "Kısa özet",
         "faq_h": "Sık sorulan sorular", "related_h": "Diğer {weapon} skinleri",
         "cta": "Grafik, fiyat geçmişi ve yapay zeka analizi",
@@ -143,7 +145,7 @@ T = {
                     "pistols. Prices by wear, change and forecast for every skin.",
         "hub_h1": "All CS2 skin prices",
         "hub_lead": "{n} skins grouped by weapon. Prices are the current Skinport price of the "
-                    "cheapest wear (USD). Open a skin to see wear, StatTrak and Souvenir prices, "
+                    "cheapest wear of the normal version, without StatTrak or Souvenir (USD). Open a skin to see wear, StatTrak and Souvenir prices, "
                     "the last 30 days and a forecast.",
         "search": "Search skins", "search_ph": "e.g. ak redline, butterfly fade",
         "search_go": "Search", "results": "Results for \"{q}\"", "no_results": "No results.",
@@ -152,6 +154,8 @@ T = {
         "wear": "Wear", "variant_h": "Variant", "price": "Price", "ch7": "7d",
         "ch30": "30d", "vol30": "30d sales", "fc30": "30d forecast",
         "chart": "Chart", "open": "Open",
+        "ask": "asking", "ask_note": "Prices are Skinport sale prices. Rows marked \"asking\" have no recent sales; "
+                                     "they show the cheapest listing.",
         "prices_h": "Prices by wear", "summary_h": "Summary",
         "faq_h": "Frequently asked questions", "related_h": "More {weapon} skins",
         "cta": "Charts, price history and AI analysis",
@@ -227,7 +231,8 @@ def _count(n: int, lang: str) -> str:
 def pct(value) -> str:
     if value is None:
         return "–"
-    return f"{round(value, 1) + 0.0:+.1f}%"      # "-0.0%" yazmasın
+    value = round(value, 1)
+    return f"{value:+.1f}%" if value else "0.0%"      # "-0.0%" ya da "+0.0%" yazmasın
 
 
 def _cls(value) -> str:
@@ -809,12 +814,12 @@ def render_skin(slug: str, lang: str = "tr") -> str | None:
         var = "" if cheapest.get("variant") == "normal" else ", " + t["variant"].get(cheapest["variant"], "")
         summary.append(t["s_cheapest"].format(name=name, price=usd(cheapest["price"]) + _tl(cheapest["price"], rate),
                                               wear=cheapest.get("wear") or "–", variant=var))
-    if len(normal) >= 2:
+    if normal and min(normal) != max(normal):
         summary.append(t["s_range"].format(lo=usd(min(normal)), hi=usd(max(normal))))
     top_label = ""
     if top:
         top_label = top["market_hash_name"]
-        summary.append(t["s_popular"].format(top=top_label, vol=top.get("volume_30d") or 0,
+        summary.append(t["s_popular"].format(top=top_label, vol=_count(int(top.get("volume_30d") or 0), lang),
                                              ch7=pct(top.get("change_7d"))))
         fc = (top.get("forecast") or {}).get("d30")
         if fc:
@@ -826,7 +831,8 @@ def render_skin(slug: str, lang: str = "tr") -> str | None:
     if not priced:
         summary.append(t["not_listed"])
 
-    # Tablo
+    # Tablo. Satışı olmayan sürümde fiyat bir ilandır; piyasa sayfasındaki gibi öyle yazılır.
+    ask = f' <small class="muted">{t["ask"]}</small>'
     trs = []
     for v in rows:
         fc = (v.get("forecast") or {}).get("d30") or {}
@@ -834,10 +840,10 @@ def render_skin(slug: str, lang: str = "tr") -> str | None:
             "<tr>"
             f"<td>{esc(v.get('wear') or '–')}</td>"
             f"<td>{esc(t['variant'].get(v.get('variant'), v.get('variant') or ''))}</td>"
-            f"<td>{usd(v.get('price'))}</td>"
+            f"<td>{usd(v.get('price'))}{ask if v.get('price_basis') == 'listing' else ''}</td>"
             f"<td class=\"{_cls(v.get('change_7d'))}\">{pct(v.get('change_7d'))}</td>"
             f"<td class=\"{_cls(v.get('change_30d'))}\">{pct(v.get('change_30d'))}</td>"
-            f"<td>{int(v.get('volume_30d') or 0):,}</td>"
+            f"<td>{_count(int(v.get('volume_30d') or 0), lang)}</td>"
             f"<td class=\"{_cls(fc.get('change'))}\">{pct(fc.get('change'))}</td>"
             + (f"<td><a href=\"{esc(_market_link(v, base))}\" aria-label=\"{esc(t['chart'])}: {esc(v['market_hash_name'])}\">{t['chart']}</a></td>"
                if v.get("price") else "<td></td>")
@@ -851,6 +857,8 @@ def render_skin(slug: str, lang: str = "tr") -> str | None:
                  f'<th scope="col">{t["ch30"]}</th><th scope="col">{t["vol30"]}</th>'
                  f'<th scope="col">{t["fc30"]}</th><th scope="col"><span class="muted">{t["chart"]}</span></th>'
                  f'</tr></thead><tbody>{"".join(trs)}</tbody></table></div>')
+        if any(v.get("price_basis") == "listing" for v in priced):
+            table += f'<p class="muted note">{t["ask_note"]}</p>'
 
     # Bilgi kutusu
     facts = [(t["weapon"], weapon), (t["type"], t["cat"].get(category, t["cat"][None]))]

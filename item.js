@@ -34,7 +34,8 @@ function formatPrice(value) {
         return "--";
     }
 
-    return "$" + number.toFixed(2);
+    // Piyasa sayfasıyla (script.js) aynı biçim: $3,695.51
+    return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(number);
 }
 
 function formatPercent(value) {

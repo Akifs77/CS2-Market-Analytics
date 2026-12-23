@@ -378,6 +378,7 @@ window.I18N_PAIRS = [
     ["{x} envanterden silindi.", "{x} removed from inventory."],
     ["{n} kalem · {n2} adet", "{n} entries · {n2} units"],
     ["{n} kalemin fiyatı yok", "{n} entries have no price"],
+    ["{n} skin sürümü", "{n} skin versions"],
     ["Kesinti sonrası K/Z: {x}", "P/L after fees: {x}"],
     ["Kur alınamadı; alış fiyatını USD olarak gir.", "Exchange rate unavailable; enter the buy price in USD."],
     ["Sil?", "Delete?"],

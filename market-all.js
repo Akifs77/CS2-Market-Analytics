@@ -49,7 +49,7 @@
 
     function pct(value, digits = 1) {
         if (value === null || value === undefined || !Number.isFinite(Number(value))) return "—";
-        const n = Number(value);
+        const n = Number(Number(value).toFixed(digits)) || 0;     // önce yuvarla: "-0.0%" yazmasın
         return `${n > 0 ? "+" : ""}${n.toFixed(digits)}%`;
     }
 

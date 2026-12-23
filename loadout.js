@@ -31,7 +31,11 @@
     }
     const safeImg = (u) => (typeof u === "string" && /^https:\/\//.test(u) ? u : "");
     const okColor = (c) => (/^#[0-9a-f]{6}$/i.test(c || "") ? c : "transparent");
-    const pct = (v) => (v === null || v === undefined ? "" : `${v > 0 ? "+" : ""}${Number(v).toFixed(1)}%`);
+    const pct = (v) => {
+        if (v === null || v === undefined) return "";
+        const n = Number(Number(v).toFixed(1)) || 0;     // önce yuvarla: "-0.0%" yazmasın
+        return `${n > 0 ? "+" : ""}${n.toFixed(1)}%`;
+    };
 
     function settings() {
         return {
