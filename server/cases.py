@@ -463,16 +463,17 @@ def ensure_data():
     _load()
 
 
+# None = bilinmiyor; iki yönde de sona gider (market_all.py ile aynı kural).
 SORT_KEYS = {
     "importance": lambda r: r.get("importance") or 0,
-    "price": lambda r: r.get("price") or 0,
-    "change_7d": lambda r: r.get("change_7d") if r.get("change_7d") is not None else -9e9,
-    "change_30d": lambda r: r.get("change_30d") if r.get("change_30d") is not None else -9e9,
+    "price": lambda r: r.get("price") or None,
+    "change_7d": lambda r: r.get("change_7d"),
+    "change_30d": lambda r: r.get("change_30d"),
     "volume": lambda r: r.get("volume_30d") or 0,
-    "forecast": lambda r: ((r.get("forecast") or {}).get("d30") or {}).get("change", -9e9),
-    "signal": lambda r: (r.get("signal") or {}).get("score", -9e9),
-    "ev_ratio": lambda r: r.get("ev_ratio") if r.get("ev_ratio") is not None else -9e9,
-    "age": lambda r: r.get("age_years") or 0,
+    "forecast": lambda r: ((r.get("forecast") or {}).get("d30") or {}).get("change"),
+    "signal": lambda r: (r.get("signal") or {}).get("score"),
+    "ev_ratio": lambda r: r.get("ev_ratio"),
+    "age": lambda r: r.get("age_years"),
     "name": lambda r: r["market_hash_name"].lower(),
 }
 
@@ -545,7 +546,8 @@ def list_cases(kind: str | None = "case", q: str = "", sort: str = "importance",
         tokens = norm_q.split()
         rows = [r for r in rows if all(t in ma.normalize(r["market_hash_name"]) for t in tokens)]
     keyfn = SORT_KEYS.get(sort, SORT_KEYS["importance"])
-    rows = sorted(rows, key=keyfn, reverse=(order == "desc"))
+    known = sorted((r for r in rows if keyfn(r) is not None), key=keyfn, reverse=(order == "desc"))
+    rows = known + [r for r in rows if keyfn(r) is None]
     return {
         "rows": rows,
         "total": len(rows),

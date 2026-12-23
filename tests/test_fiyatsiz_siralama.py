@@ -33,3 +33,17 @@ def test_price_filter_leaves_out_unknown_prices(rows):
     assert _names(max_price=5) == ["ucuz"]
     assert _names(min_price=0) == ["ucuz", "pahali"]
     assert len(_names()) == 3
+
+
+@pytest.mark.parametrize("sort", ["price", "change_7d", "change_30d", "ev_ratio", "age"])
+def test_cases_follow_the_same_rule(monkeypatch, sort):
+    from server import cases
+    values = {"yok": None, "az": 1.0, "cok": 9.0}
+    data = [{"market_hash_name": n, "kind": "case", "price": v, "change_7d": v, "change_30d": v,
+             "ev_ratio": v, "age_years": v} for n, v in values.items()]
+    monkeypatch.setattr(cases, "_load", lambda: None)
+    monkeypatch.setattr(cases, "status", lambda: {})
+    monkeypatch.setitem(cases._state, "rows", data)
+    names = lambda order: [r["market_hash_name"] for r in cases.list_cases("case", sort=sort, order=order)["rows"]]  # noqa: E731
+    assert names("asc") == ["az", "cok", "yok"]
+    assert names("desc") == ["cok", "az", "yok"]
