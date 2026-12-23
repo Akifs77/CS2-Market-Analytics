@@ -122,7 +122,7 @@ def get_steam_price(market_hash_name: str):
 
         data = response.json()
 
-        if not data.get("success"):
+        if not isinstance(data, dict) or not data.get("success"):
             raise HTTPException(
                 status_code=502,
                 detail="Steam fiyat verisi alınamadı."
@@ -368,6 +368,17 @@ def check_price_alerts(item_id: int, current_price: float):
 # --------------------------------------------------
 
 
+def _skinport_has_price(item_id: int) -> bool:
+    from . import skinport_fallback      # döngüsel içe aktarmayı önlemek için burada
+
+    with get_connection() as conn:
+        item = conn.execute("SELECT name, market_hash_name FROM items WHERE id = ?", (item_id,)).fetchone()
+    if item is None:
+        return False
+    row = skinport_fallback._market_row(item["market_hash_name"] or f"{item['name']} (Field-Tested)")
+    return bool(row and row.get("price"))
+
+
 def get_cached_steam_price(item_id: int):
 
     with get_connection() as conn:
@@ -408,6 +419,10 @@ def get_cached_steam_price(item_id: int):
         if has_price
         else timedelta(hours=NO_MARKET_RECHECK_HOURS)
     )
+
+    # "Steam'de yok" kaydı, Skinport fiyatı sonradan geldiyse 6 saat beklemesin.
+    if not has_price and _skinport_has_price(item_id):
+        return None
 
     if age < cache_duration:
         extra = {}

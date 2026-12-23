@@ -2,6 +2,7 @@
 
 from fastapi import HTTPException
 from contextlib import contextmanager
+from datetime import date
 import sqlite3
 
 import analysis
@@ -223,6 +224,30 @@ def ensure_history_table():
         steam_history.ensure_table(conn)
 
 
+ESTIMATE_GAP_DAYS = 21      # son gerçek fiyat bundan eskiyse tahminler seriyi sürdürür
+
+
+def drop_past_estimates(daily_days, live_rows) -> list:
+    """Geçmiş günlerdeki Skinport tahminlerini seriden ayıklar.
+
+    Tahmin gerçek Steam kaydı değildir: yalnızca en son gün (gösterilen fiyat) ya da
+    yakında hiç gerçek fiyat yokken (ör. Howl) seride kalır."""
+    def day(text):
+        return date.fromisoformat(str(text)[:10])
+
+    real = sorted({day(d) for d in daily_days} | {day(r["recorded_at"]) for r in live_rows if not r["source"]})
+    last = max((day(r["recorded_at"]) for r in live_rows), default=None)
+    kept = []
+    for row in live_rows:
+        at = day(row["recorded_at"])
+        if row["source"] and at != last:
+            before = [d for d in real if d <= at]
+            if before and (at - before[-1]).days <= ESTIMATE_GAP_DAYS:
+                continue
+        kept.append(row)
+    return kept
+
+
 def load_item_series(item_id: int):
     """Skini ve birleşik günlük fiyat serisini döndürür; yoksa 404."""
 
@@ -246,12 +271,13 @@ def load_item_series(item_id: int):
         """, (item_id,)).fetchall()
 
         live_rows = conn.execute("""
-            SELECT recorded_at, price
+            SELECT recorded_at, price, source
             FROM price_history
             WHERE item_id = ?
             ORDER BY recorded_at ASC, id ASC
         """, (item_id,)).fetchall()
 
+    live_rows = drop_past_estimates([row["date"] for row in daily_rows[-400:]], live_rows)
     series = analysis.build_series(
         [(row["date"], row["price"], row["volume"]) for row in daily_rows],
         [(row["recorded_at"], row["price"]) for row in live_rows]

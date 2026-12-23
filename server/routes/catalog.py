@@ -57,13 +57,14 @@ def load_catalog(force: bool = False) -> dict:
         try:
             response = requests.get(CATALOG_URL, timeout=60, headers={"User-Agent": HEADERS["User-Agent"]})
             response.raise_for_status()
+            data = response.json()
         except Exception:
             _state["failed_at"] = time.time()
             if _state["skins"] is not None:
                 return _state["skins"]          # eski katalog hâlâ işe yarar
             raise
         skins: dict = {}
-        for skin in response.json():
+        for skin in data:
             key = (skin.get("name") or "").strip().lower()
             if key and key not in skins:   # Doppler fazları aynı adla tekrar eder
                 skins[key] = _slim(skin)

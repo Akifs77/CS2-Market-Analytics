@@ -229,7 +229,9 @@ def get_market_overview(days: int = 30):
                 items.name,
                 items.wear,
                 items.image_url,
-                steam_cache.lowest_price
+                steam_cache.lowest_price,
+                (SELECT recorded_at || '|' || price FROM price_history
+                 WHERE item_id = items.id ORDER BY recorded_at DESC, id DESC LIMIT 1) AS last_record
             FROM items
             LEFT JOIN steam_cache
                 ON items.id = steam_cache.item_id
@@ -333,6 +335,12 @@ def get_market_overview(days: int = 30):
             listing_price = parse_price(item["lowest_price"]) if item["lowest_price"] else None
         except HTTPException:
             listing_price = None
+        # Sunucu yeni açıldıysa önbellek boştur: kartta görünen son kayıtlı ilan fiyatı
+        # kullanılır (günlük geçmiş, o günün satış ortalamasıdır; farklı bir ölçü).
+        if listing_price is None and item["last_record"]:
+            recorded_at, _, recorded = item["last_record"].partition("|")
+            if recorded_at[:10] >= last_day.isoformat():
+                listing_price = float(recorded)
 
         results.append({
             "item_id": item["id"],

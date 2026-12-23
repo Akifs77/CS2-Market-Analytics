@@ -316,6 +316,8 @@ def refresh_catalog(force: bool = False) -> int:
             crates[0]["name"] if crates else None,
         )
 
+    if not rows:      # boş cevap eldeki kataloğu silmesin (o zaman çıkartmalar da skin sayılırdı)
+        return count
     with get_connection() as conn:
         conn.execute("DELETE FROM skin_catalog")
         conn.executemany("""
