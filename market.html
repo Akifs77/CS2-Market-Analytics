@@ -428,7 +428,10 @@
                     <ul class="kl-list" id="klAlertList"><li class="kl-empty">Yükleniyor...</li></ul>
                     <form class="kl-qalert" id="klQuickAlert" autocomplete="off">
                         <span class="kl-mini-title">Hızlı alarm</span>
-                        <select id="klQaItem" aria-label="Skin"></select>
+                        <div class="skin-picker" data-picker="quick">
+                                <input type="text" id="klQaItemSearch" class="sp-input" aria-label="Skin">
+                                <input type="hidden" id="klQaItem">
+                            </div>
                         <div class="kl-qa-row">
                             <select id="klQaCond" aria-label="Koşul">
                                 <option value="below">Altına düşünce</option>
@@ -1244,10 +1247,11 @@
                 <div class="alert-form">
 
                     <div class="alert-input-group">
-                        <label for="alertItem">SKİN SEÇİMİ</label>
-                        <select id="alertItem">
-                            <option value="">Bir skin seç</option>
-                        </select>
+                        <label for="alertItemSearch">SKİN SEÇİMİ</label>
+                        <div class="skin-picker" data-picker="alert">
+                                <input type="text" id="alertItemSearch" class="sp-input">
+                                <input type="hidden" id="alertItem">
+                            </div>
                     </div>
 
                     <div class="alert-input-group">
@@ -1274,6 +1278,8 @@
                     </button>
 
                 </div>
+
+                <p id="alertNow" class="alert-now">Takip edilen skinlerde Steam fiyatı ya da tahmini, diğerlerinde Skinport fiyatı izlenir.</p>
 
                 <p id="alertMessage" class="alert-message"></p>
 
@@ -1365,21 +1371,24 @@
 
                 <p class="section-description">
                     Sahip olduğun skinleri ve alış fiyatını gir, güncel değer ve kâr/zarar otomatik hesaplansın.
-                    Listede sitenin takip ettiği skinler var; bütün envanterinin değeri için E-sporcular sekmesinde Steam profilini analiz et.
+                    Her skini arayıp ekleyebilirsin; takip edilmeyenlerin fiyatı Skinport'tan gelir. Bütün envanterini tek seferde görmek için E-sporcular sekmesinde Steam profilini analiz et.
                 </p>
 
                 <div class="x-inv-summary" id="invSummary">
                     <div class="x-kpi"><span>TOPLAM MALİYET</span><strong id="invCost">--</strong><small id="invUnits">&nbsp;</small></div>
                     <div class="x-kpi"><span>GÜNCEL DEĞER</span><strong id="invValue">--</strong><small data-en="Steam price, or a Skinport estimate" data-no-i18n>Steam fiyatı ya da Skinport tahmini</small></div>
                     <div class="x-kpi"><span>KÂR / ZARAR</span><strong id="invPnl">--</strong><small id="invPnlPct">&nbsp;</small></div>
-                    <div class="x-kpi"><span>SATARSAN ELİNE GEÇEN</span><strong id="invNet">--</strong><small id="invNetPnl" data-en="After the Steam fee (price ÷ 1.15)">Steam kesintisi sonrası (fiyat ÷ 1,15)</small></div>
+                    <div class="x-kpi"><span>SATARSAN ELİNE GEÇEN</span><strong id="invNet">--</strong><small id="invNetPnl" data-en="After fees (Steam ÷ 1.15, Skinport −8%)">Kesintilerden sonra (Steam ÷ 1,15, Skinport −%8)</small></div>
                 </div>
 
                 <form class="x-inv-form" id="invForm" autocomplete="off">
                     <input type="hidden" id="invEditId">
                     <div class="alert-input-group">
-                        <label for="invItem">SKİN</label>
-                        <select id="invItem" required></select>
+                        <label for="invItemSearch">SKİN</label>
+                        <div class="skin-picker" data-picker="inventory">
+                                <input type="text" id="invItemSearch" class="sp-input">
+                                <input type="hidden" id="invItem">
+                            </div>
                     </div>
                     <div class="alert-input-group x-narrow">
                         <label for="invQty">ADET</label>

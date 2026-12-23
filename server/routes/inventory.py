@@ -8,6 +8,7 @@ from ..config import STEAM_SELLER_FEE_DIVISOR
 from ..db import get_connection
 from ..pricing import current_item_price
 from ..schemas import InventoryCreate, ItemId
+from ..skin_prices import SKINPORT_FEE
 
 router = APIRouter()
 
@@ -36,19 +37,25 @@ def get_inventory():
 
 def evaluate_inventory(rows):
     """Envanter satırlarını güncel fiyatla değerlendirir.
-    Herkese açık modda satırlar ziyaretçinin tarayıcısından gelir."""
+    Herkese açık modda satırlar ziyaretçinin tarayıcısından gelir.
+    Takip edilmeyen skinin fiyatı satırda hazırdır (skinport_price) ve
+    satış kesintisi de Skinport'unkidir."""
 
     price_cache = {}
     entries = []
-    total_cost = total_value = 0.0
+    total_cost = total_value = net_total = 0.0
     priced_cost = 0.0
     missing_prices = 0
 
     for row in rows:
         item_id = row["item_id"]
-        if item_id not in price_cache:
-            price_cache[item_id] = current_item_price(item_id)
-        current = price_cache[item_id]
+        on_skinport = "skinport_price" in row
+        if on_skinport:
+            current = row["skinport_price"]
+        else:
+            if item_id not in price_cache:
+                price_cache[item_id] = current_item_price(item_id)
+            current = price_cache[item_id]
 
         qty = int(row["quantity"])
         cost = float(row["buy_price"]) * qty
@@ -62,10 +69,14 @@ def evaluate_inventory(rows):
             missing_prices += 1
 
         pnl = value - cost if value is not None else None
-        net_value = value / STEAM_SELLER_FEE_DIVISOR if value is not None else None
+        net_value = None
+        if value is not None:
+            net_value = value * (1 - SKINPORT_FEE) if on_skinport else value / STEAM_SELLER_FEE_DIVISOR
+            net_total += net_value
 
         entries.append({
-            **row,
+            **{key: val for key, val in row.items() if key != "skinport_price"},
+            "price_source": "skinport" if on_skinport else "tracked",
             "current_price": round(current, 2) if current else None,
             "cost": round(cost, 2),
             "value": round(value, 2) if value is not None else None,
@@ -76,7 +87,6 @@ def evaluate_inventory(rows):
         })
 
     total_pnl = total_value - priced_cost
-    net_total = total_value / STEAM_SELLER_FEE_DIVISOR
 
     return {
         "entries": entries,
@@ -90,7 +100,7 @@ def evaluate_inventory(rows):
             "net_value_after_fee": round(net_total, 2),
             "net_pnl_after_fee": round(net_total - priced_cost, 2),
             "missing_prices": missing_prices,
-            "fee_note": "Steam satışta yaklaşık %15 kesinti alır; 'net' değerler bunu düşer.",
+            "fee_note": "Steam fiyat ÷ 1,15 öder, Skinport %8 kesinti alır; 'net' değerler bunu düşer.",
         },
     }
 

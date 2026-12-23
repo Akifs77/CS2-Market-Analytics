@@ -954,6 +954,7 @@
                 const mk = data.market || {}, inf = data.info || {};
                 document.dispatchEvent(new CustomEvent("cs2:skin-rendered", { detail: {
                     name: data.market_hash_name || name, image: mk.image || inf.image || "",
+                    tracked_id: data.tracked_id || mk.tracked_id || null,
                     price: mk.price, change: mk.change_7d, color: mk.rarity_color || inf.rarity_color || ""
                 } }));
             } catch (e) { /* olay gönderilemezse sorun değil */ }

@@ -532,7 +532,6 @@ function initializeTabs() {
             }
 
             if (selectedTab === "alerts") {
-                populateAlertSelect();
                 // Alarm kontrolü yeni bildirim üretebilir: geçmiş ondan sonra okunur.
                 loadAlerts().then(loadNotificationHistory);
             }
@@ -561,7 +560,6 @@ async function loadItems() {
         populateComparisonSelects();
         populateHistorySelect();
         populatePredictionSelects();
-        populateAlertSelect();
 
         updateExplorerCount();
 
@@ -2710,32 +2708,29 @@ function renderDirectionAccuracyChart(metrics, predictions) {
    PRICE ALERTS
 ========================================================= */
 
-function populateAlertSelect() {
-    const select = $("alertItem");
+// Seçilen skinin bugünkü fiyatı ve alarmın hangi fiyata bakacağı.
+document.addEventListener("cs2:skin-picked", event => {
+    const { kind, item } = event.detail || {};
+    const note = $("alertNow");
+    if (kind !== "alert" || !note) return;
 
-    if (!select) return;
-
-    const previous = select.value;
-
-    select.innerHTML = `
-        <option value="">Select a skin</option>
-        ${allItems.map(item => `
-            <option value="${Number(item.id)}">
-                ${escapeHTML(item.name)}
-            </option>
-        `).join("")}
-    `;
-
-    if (previous) select.value = previous;
-}
+    if (!item) {
+        note.textContent = "Takip edilen skinlerde Steam fiyatı ya da tahmini, diğerlerinde Skinport fiyatı izlenir.";
+        return;
+    }
+    const now = item.price ? `$${Number(item.price).toFixed(2)}` : "--";
+    note.textContent = item.ref.startsWith("id:")
+        ? `Şu anki fiyat: ${now}. Alarm Steam fiyatına ya da tahminine bakar.`
+        : `Şu anki fiyat: ${now}. Alarm Skinport fiyatına bakar.`;
+});
 
 async function createAlert() {
-    const itemId = Number($("alertItem")?.value);
+    const skin = window.SkinRef?.body($("alertItem")?.value);
     const condition = $("alertCondition")?.value;
     const targetPrice = Number($("alertTargetPrice")?.value);
 
     if (
-        !itemId ||
+        !skin ||
         !condition ||
         !Number.isFinite(targetPrice) ||
         targetPrice <= 0
@@ -2752,7 +2747,7 @@ async function createAlert() {
         await apiRequest("/alerts", {
             method: "POST",
             body: JSON.stringify({
-                item_id: itemId,
+                ...skin,
                 condition,
                 target_price: targetPrice
             })
@@ -2805,7 +2800,7 @@ function displayAlerts(alerts) {
         <div class="alert-card">
 
             <div>
-                <h3>${escapeHTML(alert.item_name)}</h3>
+                <h3><a class="alert-skin-link" href="${escapeHTML(window.SkinRef.href(alert))}" data-no-i18n>${escapeHTML(alert.item_name || alert.market_hash_name)}</a></h3>
 
                 <p>
                     ${
@@ -2822,6 +2817,14 @@ function displayAlerts(alerts) {
                         ${alert.is_active ? "Active" : "Triggered"}
                     </strong>
                 </p>
+
+                ${
+                    alert.is_active && alert.current_price
+                        ? `<p>${alert.market_hash_name
+                            ? `Şu anki Skinport fiyatı: ${formatPrice(alert.current_price)}`
+                            : `Şu anki fiyat: ${formatPrice(alert.current_price)}`}</p>`
+                        : ""
+                }
 
                 ${
                     alert.triggered_price != null

@@ -108,6 +108,14 @@
         try { return JSON.parse(init?.body || "{}"); } catch { return {}; }
     }
 
+    // Kayıttaki skin: takip numarası ya da (takip edilmeyen skin için) tam adı.
+    function skinOf(body) {
+        const id = Number(body.item_id);
+        if (id > 0) return { item_id: id, market_hash_name: null };
+        const name = String(body.market_hash_name || "").trim().slice(0, 120);
+        return name ? { item_id: null, market_hash_name: name } : null;
+    }
+
     // ---------- alarmlar ----------
 
     async function evaluateAlerts(list) {
@@ -128,6 +136,7 @@
                     id: newId(),
                     alert_id: a.id,
                     item_id: a.item_id,
+                    market_hash_name: a.market_hash_name || null,
                     item_name: a.item_name,
                     condition: a.condition,
                     target_price: a.target_price,
@@ -163,15 +172,15 @@
 
     async function alertCreate(init) {
         const body = readBody(init);
-        const itemId = Number(body.item_id);
+        const skin = skinOf(body);
         const target = Number(body.target_price);
         if (!["below", "above"].includes(body.condition)) return fail("Koşul below veya above olmalı.");
         if (!(target > 0)) return fail("Hedef fiyat sıfırdan büyük olmalı.");
-        if (!(itemId > 0)) return fail("Skin bulunamadı.", 404);
+        if (!skin) return fail("Skin bulunamadı.", 404);
 
         const alert = {
             id: newId(),
-            item_id: itemId,
+            ...skin,
             condition: body.condition,
             target_price: target,
             is_active: 1,
@@ -245,7 +254,7 @@
     function inventoryRow(body, base = {}) {
         return {
             ...base,
-            item_id: Number(body.item_id),
+            ...skinOf(body),
             quantity: Math.max(1, Math.floor(Number(body.quantity) || 1)),
             buy_price: Number(body.buy_price),
             buy_date: body.buy_date || null,
@@ -264,7 +273,7 @@
 
     function inventorySave(init, id) {
         const body = readBody(init);
-        if (!(Number(body.item_id) > 0)) return fail("Skin bulunamadı.", 404);
+        if (!skinOf(body)) return fail("Skin bulunamadı.", 404);
         if (!(Number(body.buy_price) > 0)) return fail("Alış fiyatı sıfırdan büyük olmalı.");
         const all = load(KEYS.inventory);
         if (id == null) {

@@ -4,7 +4,8 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from .. import deploy, push
-from ..schemas import MAX_ID, Price
+from ..schemas import Price
+from .public import SkinRef
 
 router = APIRouter()
 
@@ -22,9 +23,8 @@ class Subscription(BaseModel):
     keys: SubscriptionKeys
 
 
-class PushAlert(BaseModel):
+class PushAlert(SkinRef):
     id: int | str
-    item_id: int = Field(gt=0, le=MAX_ID)
     condition: str = Field(pattern="^(above|below)$")
     target_price: Price
     is_active: int = 1

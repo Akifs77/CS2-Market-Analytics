@@ -486,8 +486,11 @@
             const title = T(`Fiyat alarmı: ${entry.item_name}`);
             const body = T(`Fiyat ${direction}. Hedef ${target}, şu an ${now}.`);
 
+            const page = entry.item_id ? `item.html?id=${Number(entry.item_id)}`
+                : entry.market_hash_name ? `market.html#skin=${encodeURIComponent(entry.market_hash_name)}` : "";
+
             toast(`<b>${esc(title)}</b><br>${esc(body)}` +
-                (entry.item_id ? `<br><a href="item.html?id=${Number(entry.item_id)}">Skine git →</a>` : ""),
+                (page ? `<br><a href="${esc(page)}">Skine git →</a>` : ""),
                 entry.condition === "below" ? "success" : "warn", 12000);
 
             if (this.permission() === "granted") {
@@ -498,7 +501,7 @@
                     });
                     notification.onclick = () => {
                         window.focus();
-                        if (entry.item_id) window.location.href = `item.html?id=${Number(entry.item_id)}`;
+                        if (page) window.location.href = page;
                         notification.close();
                     };
                 } catch (error) {

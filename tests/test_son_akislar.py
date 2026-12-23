@@ -115,7 +115,7 @@ def test_ziyaretciye_yapamayacagi_is_onerilmez():
     # Takip listesine yalnızca yönetici skin ekleyebilir.
     page = read("market.html")
     assert "Keşfet'ten takip listesine ekle" not in page
-    hint = "Listede sitenin takip ettiği skinler var; bütün envanterinin değeri için E-sporcular sekmesinde Steam profilini analiz et."
+    hint = "Her skini arayıp ekleyebilirsin; takip edilmeyenlerin fiyatı Skinport'tan gelir."
     assert hint in page and hint in read("i18n-dict.js")
 
 

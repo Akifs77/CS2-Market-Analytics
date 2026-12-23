@@ -264,9 +264,10 @@
         try {
             const list = JSON.parse(read(LS.alerts) || "[]");
             return Array.isArray(list) ? list.slice(0, 200).map((a) => ({
-                id: a.id, item_id: Number(a.item_id), condition: a.condition,
+                id: a.id, item_id: Number(a.item_id) || null, market_hash_name: a.market_hash_name || null,
+                condition: a.condition,
                 target_price: Number(a.target_price), is_active: a.is_active ? 1 : 0,
-            })).filter((a) => a.item_id > 0 && a.target_price > 0) : [];
+            })).filter((a) => (a.item_id > 0 || a.market_hash_name) && a.target_price > 0) : [];
         } catch { return []; }
     }
 
@@ -361,6 +362,7 @@
                     id: Date.now() * 100 + Math.floor(Math.random() * 100),
                     alert_id: alert ? alert.id : entry.alert_id,
                     item_id: entry.item_id,
+                    market_hash_name: entry.market_hash_name || null,
                     item_name: entry.item_name,
                     condition: entry.condition,
                     target_price: entry.target_price,

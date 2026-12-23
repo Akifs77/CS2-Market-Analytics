@@ -1,6 +1,7 @@
 /* =========================================================
    SKINPULSE - SKİN SEÇİCİ (arama çubuklu)
-   Fiyat Geçmişi ve Karşılaştır sekmelerindeki seçiciler.
+   Fiyat Geçmişi, Karşılaştır, Fiyat Alarmları, Hızlı alarm ve
+   Envanterim formlarındaki seçiciler.
    Takip edilen skinler + tüm skinler (Skinport, ~16 bin) içinden
    arama yapılır; aşınma (FN/MW/FT...) çiplerinden biri seçilebilir.
 
@@ -70,9 +71,25 @@
         };
     }
 
+    // Kayıtlarda (alarm, envanter) skin ya takip numarasıyla ya da tam adıyla durur.
+    window.SkinRef = {
+        // seçici değeri -> sunucuya giden alan
+        body(ref) {
+            if (!ref) return null;
+            return ref.startsWith("id:") ? { item_id: Number(ref.slice(3)) } : { market_hash_name: ref };
+        },
+        // kayıt -> seçici değeri
+        of: rec => rec.item_id ? `id:${Number(rec.item_id)}` : (rec.market_hash_name || ""),
+        // kayıt -> skinin sayfası
+        href: rec => rec.item_id ? `item.html?id=${Number(rec.item_id)}`
+            : `market.html#skin=${encodeURIComponent(rec.market_hash_name || "")}`
+    };
+
     class SkinPicker {
-        constructor(host, onPick) {
+        constructor(host, onPick, trackedOnly) {
             this.host = host;
+            this.trackedOnly = Boolean(trackedOnly);
+            this.picked = null;          // seçili skin (fiyatıyla)
             this.input = host.querySelector(".sp-input");
             this.hidden = host.querySelector("input[type=hidden]");
             this.onPick = onPick;
@@ -140,6 +157,7 @@
 
             this.clear.addEventListener("click", () => {
                 this.set("", "");
+                if (this.onPick) this.onPick(null);
                 this.input.focus();
                 this.render("");
             });
@@ -148,7 +166,7 @@
             this.box.addEventListener("click", event => {
                 const chip = event.target.closest(".ma-chip[data-ref]");
                 if (chip) {
-                    this.choose({ ref: chip.dataset.ref, label: chip.dataset.label });
+                    this.choose({ ref: chip.dataset.ref, label: chip.dataset.label, price: Number(chip.dataset.price) || null });
                     return;
                 }
                 const button = event.target.closest(".ma-dd-item");
@@ -160,7 +178,8 @@
             });
         }
 
-        set(ref, label) {
+        set(ref, label, price) {
+            this.picked = ref ? { ref, label, price: price ?? null } : null;
             this.hidden.value = ref || "";
             this.label = label || "";
             this.input.value = this.label;
@@ -169,7 +188,7 @@
 
         choose(item) {
             if (!item) return;
-            this.set(item.ref, item.label);
+            this.set(item.ref, item.label, item.price);
             this.close();
             this.input.blur();
             if (this.onPick) this.onPick(item);
@@ -236,7 +255,10 @@
                 html += `<div class="ma-dd-group">${esc(T("Takip edilenler"))}</div>`;
                 html += tracked.map((item, i) => this.rowHTML(item, i)).join("");
             }
-            if (query) {
+            if (this.trackedOnly) {
+                if (!tracked.length) html += `<div class="ma-dd-empty">${esc(T("Sonuç yok."))}</div>`;
+                html += `<div class="ma-dd-hint">${esc(T("Yerelde yalnızca takip edilen skinler seçilebilir. Başka bir skin için önce onu takip listesine ekle."))}</div>`;
+            } else if (query) {
                 html += `<div class="ma-dd-group">${esc(T("Tüm skinler"))}</div>`;
                 if (remote === undefined) {
                     html += `<div class="ma-dd-empty">${esc(T("Aranıyor..."))}</div>`;
@@ -254,7 +276,7 @@
             this.box.innerHTML = html;
             this.box.hidden = false;
 
-            if (query && remote === undefined) this.fetchRemote(query);
+            if (query && remote === undefined && !this.trackedOnly) this.fetchRemote(query);
         }
 
         rowHTML(item, index) {
@@ -264,7 +286,7 @@
             const chips = (item.wears || []).length > 1
                 ? `<div class="ma-dd-chips">${item.wears.map(w => `
                     <span class="ma-chip${w.market_hash_name === item.current ? " active" : ""}"
-                          data-ref="${esc(w.market_hash_name)}" data-label="${esc(w.market_hash_name)}"
+                          data-ref="${esc(w.market_hash_name)}" data-label="${esc(w.market_hash_name)}" data-price="${esc(w.price ?? "")}"
                           title="${esc(w.wear)}${w.price ? " · " + esc(money(w.price)) : ""}">${esc(w.short || w.wear)}</span>`).join("")}</div>`
                 : "";
             const sub = item.type === "tracked" ? "" : item.sub;
@@ -299,7 +321,14 @@
         const pickers = {};
         document.querySelectorAll(".skin-picker[data-picker]").forEach(host => {
             const kind = host.dataset.picker;
-            pickers[kind] = new SkinPicker(host, () => {
+            // Alarm ve envanter yerelde market.db'ye yazılır; orada yalnızca takip edilenler var.
+            const stored = ["alert", "quick", "inventory"].includes(kind);
+            pickers[kind] = new SkinPicker(host, item => {
+                if (stored) {
+                    document.dispatchEvent(new CustomEvent("cs2:skin-picked", { detail: { kind, item } }));
+                    return;
+                }
+                if (!item) return;
                 if (kind === "history" && typeof loadPriceHistory === "function") {
                     loadPriceHistory();
                 }
@@ -308,7 +337,7 @@
                     typeof compareItems === "function") {
                     compareItems();
                 }
-            });
+            }, stored && !(window.CS2Store && window.CS2Store.browserMode));
         });
         window.SkinPickers = pickers;
     }

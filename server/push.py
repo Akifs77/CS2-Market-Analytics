@@ -37,7 +37,7 @@ import struct
 import threading
 import time
 from datetime import datetime, timezone
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 from .db import get_connection
 
@@ -334,19 +334,27 @@ def _loads(text, default):
 
 
 def _clean_alerts(alerts) -> list[dict]:
+    from . import skin_prices
+
     out = []
     for alert in (alerts or [])[:MAX_ALERTS]:
         try:
+            name = None if alert.get("item_id") else str(alert.get("market_hash_name") or "")[:skin_prices.MAX_NAME]
+            skin = {"market_hash_name": name} if name else {"item_id": int(alert["item_id"])}
             out.append({
                 "id": str(alert["id"])[:40],
-                "item_id": int(alert["item_id"]),
+                **skin,
                 "condition": "below" if alert["condition"] == "below" else "above",
                 "target_price": float(alert["target_price"]),
                 "is_active": 1 if alert.get("is_active", 1) else 0,
             })
         except (KeyError, TypeError, ValueError, OverflowError):
             continue
-    return [a for a in out if 0 < a["item_id"] <= MAX_ITEM_ID
+    names = {a["market_hash_name"] for a in out if "market_hash_name" in a}
+    if names and skin_prices.ready():
+        known = skin_prices.rows(names)          # uydurma adlar saklanmaz
+        out = [a for a in out if "market_hash_name" not in a or a["market_hash_name"] in known]
+    return [a for a in out if ("market_hash_name" in a or 0 < a["item_id"] <= MAX_ITEM_ID)
             and a["target_price"] > 0 and math.isfinite(a["target_price"])]
 
 
@@ -449,11 +457,13 @@ def alert_message(entry: dict, lang: str = "tr") -> dict:
         body = (f"Fiyat hedefin altına düştü. Hedef {target}, şu an {now}." if below
                 else f"Fiyat hedefin üstüne çıktı. Hedef {target}, şu an {now}.")
     item_id = int(entry.get("item_id") or 0)
+    skin = entry.get("market_hash_name")
     return {
         "title": title,
         "body": body,
         "tag": f"cs2-alert-{entry.get('alert_id') or entry.get('id')}",
-        "url": f"/item.html?id={item_id}" if item_id else "/market.html#alerts",
+        "url": (f"/item.html?id={item_id}" if item_id else
+                f"/market.html#skin={quote(skin, safe='')}" if skin else "/market.html#alerts"),
         "kind": "alert",
         "alert": entry,
     }
@@ -502,8 +512,14 @@ def check_browser_alerts(price_of=None) -> int:
     if not subs:
         return 0
 
-    ids = {a["item_id"] for s in subs for a in _loads(s["alerts"], []) if a.get("is_active")}
-    names = _item_names(ids)
+    from . import skin_prices
+
+    active = [a for s in subs for a in _loads(s["alerts"], []) if a.get("is_active")]
+    names = _item_names({a["item_id"] for a in active if a.get("item_id")})
+    # Takip edilmeyen skinler: Skinport tablosu (bayatsa hiçbiri tetiklenmez).
+    skins = skin_prices.rows({a.get("market_hash_name") for a in active})
+    if skins and not skin_prices.fresh():
+        skins = {}
     prices = {}
     sent = 0
     stamp = now_iso()
@@ -513,14 +529,20 @@ def check_browser_alerts(price_of=None) -> int:
         fired = _loads(sub["fired"], {})
         new = []
         for alert in alerts:
-            if not alert.get("is_active") or alert["item_id"] not in names:
+            if not alert.get("is_active"):
                 continue
-            if alert["item_id"] not in prices:
-                try:
-                    prices[alert["item_id"]] = price_of(alert["item_id"])
-                except Exception:
-                    prices[alert["item_id"]] = None
-            price = prices[alert["item_id"]]
+            item_id, skin = alert.get("item_id"), alert.get("market_hash_name")
+            if skin:
+                price = skin_prices.price(skins.get(skin))
+            elif item_id not in names:
+                continue
+            else:
+                if item_id not in prices:
+                    try:
+                        prices[item_id] = price_of(item_id)
+                    except Exception:
+                        prices[item_id] = None
+                price = prices[item_id]
             if not price:
                 continue
             hit = ((alert["condition"] == "below" and price <= alert["target_price"]) or
@@ -529,8 +551,8 @@ def check_browser_alerts(price_of=None) -> int:
                 continue
             alert["is_active"] = 0
             entry = {
-                "alert_id": alert["id"], "item_id": alert["item_id"],
-                "item_name": names[alert["item_id"]], "condition": alert["condition"],
+                "alert_id": alert["id"], "item_id": item_id, "market_hash_name": skin,
+                "item_name": skin or names[item_id], "condition": alert["condition"],
                 "target_price": alert["target_price"], "triggered_price": round(float(price), 2),
                 "triggered_at": stamp,
             }

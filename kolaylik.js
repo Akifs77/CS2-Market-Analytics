@@ -547,11 +547,10 @@ window.SPPageUrl = function () {
                 items = Array.isArray(data) ? data : [];
             } catch (e) { items = items || []; }
             renderFavs();
-            fillQaSelect();
             renderAlerts();
         }
         // USD/TL değişince kenar panellerindeki fiyatlar da yenilensin.
-        document.addEventListener("cs2:currency", () => { renderFavs(); fillQaSelect(); renderAlerts(); });
+        document.addEventListener("cs2:currency", () => { renderFavs(); renderAlerts(); });
 
         // --- favoriler ---
         const skinCache = new Map(); // name -> {data, at}
@@ -703,7 +702,29 @@ window.SPPageUrl = function () {
                 tools.querySelector("#klModalShare").addEventListener("click", copyLink);
             }
             syncModalStar();
+            addFormButtons(d);
         });
+
+        // Skin penceresinden alarm / envanter formuna: skin seçili gelir.
+        function addFormButtons(d) {
+            const actions = document.querySelector("#skinAnalysisModal .ma-hero-actions");
+            const ref = d.tracked_id ? `id:${Number(d.tracked_id)}` : d.name;
+            if (!actions || !ref || !(d.tracked_id || window.CS2Store?.browserMode)) return;
+            [["alert", "alerts", "alertTargetPrice", "Alarm kur"],
+             ["inventory", "inventory", "invQty", "Envantere ekle"]].forEach(([kind, tab, field, label]) => {
+                const button = document.createElement("button");
+                button.type = "button";
+                button.className = "ma-btn ma-btn-ghost";
+                button.textContent = T(label);
+                button.addEventListener("click", () => {
+                    window.SPDialog?.closeAll();
+                    openTab(tab);
+                    window.SkinPickers?.[kind]?.choose({ ref, label: d.name, price: d.price });
+                    focusLater($(field));
+                });
+                actions.appendChild(button);
+            });
+        }
 
         function syncModalStar() {
             const star = $("klModalStar");
@@ -741,7 +762,7 @@ window.SPPageUrl = function () {
             }
             list.innerHTML = active.slice(0, 6).map(a => {
                 const it = items.find(i => Number(i.id) === Number(a.item_id));
-                const cur = it ? num(it.price) : NaN;
+                const cur = num(it ? it.price : a.current_price);
                 const target = num(a.target_price);
                 let dist = "";
                 if (Number.isFinite(cur) && cur > 0) {
@@ -749,9 +770,9 @@ window.SPPageUrl = function () {
                     dist = `<small class="kl-dist">${esc(T("hedefe"))} ${Math.abs(d).toFixed(1)}%</small>`;
                 }
                 return `
-                    <li class="kl-row kl-row-sm kl-alert-row" data-kl-open="item" data-key="${esc(a.item_id)}" tabindex="0" role="button">
+                    <li class="kl-row kl-row-sm kl-alert-row" data-kl-open="${a.item_id ? "item" : "skin"}" data-key="${esc(a.item_id || a.market_hash_name)}" tabindex="0" role="button">
                         <span class="kl-alert-ic ${a.condition === "below" ? "kl-down" : "kl-up"}">${a.condition === "below" ? "▼" : "▲"}</span>
-                        <span class="kl-row-main"><b data-no-i18n>${esc(a.item_name || (it && it.name) || "#" + a.item_id)}</b>${dist}</span>
+                        <span class="kl-row-main"><b data-no-i18n>${esc(a.item_name || (it && it.name) || a.market_hash_name || "#" + a.item_id)}</b>${dist}</span>
                         <span class="kl-row-end"><b>${money(target)}</b><small>${esc(Number.isFinite(cur) ? T("şu an") + " " + money(cur) : "")}</small></span>
                         <button type="button" class="kl-x kl-x-sm" data-kl-del-alert="${esc(a.id)}" title="${esc(T("Alarmı sil"))}">×</button>
                     </li>`;
@@ -770,33 +791,16 @@ window.SPPageUrl = function () {
         }
 
         // --- hızlı alarm ---
-        function fillQaSelect() {
-            const sel = $("klQaItem");
-            if (!sel) return;
-            const prev = sel.value;
-            const favs = getItemFavs();
-            const sorted = [...items].sort((a, b) => String(a.name).localeCompare(String(b.name)));
-            const opt = i => `<option value="${esc(i.id)}" data-no-i18n>${esc(i.name)}${i.wear ? " (" + esc(i.wear) + ")" : ""} · ${money(i.price)}</option>`;
-            const favItems = sorted.filter(i => favs.includes(Number(i.id)));
-            const rest = sorted.filter(i => !favs.includes(Number(i.id)));
-            sel.innerHTML = `<option value="">${esc(T("Skin seç..."))}</option>` +
-                (favItems.length
-                    ? `<optgroup label="${esc(T("Favorilerim"))}">${favItems.map(opt).join("")}</optgroup><optgroup label="${esc(T("Diğer takip edilenler"))}">${rest.map(opt).join("")}</optgroup>`
-                    : rest.map(opt).join(""));
-            if (prev && sorted.some(i => String(i.id) === prev)) sel.value = prev;
-        }
-
         function qaCurrent() {
-            const it = items.find(i => String(i.id) === $("klQaItem")?.value);
-            return it ? num(it.price) : NaN;
+            const price = window.SkinPickers?.quick?.picked?.price;
+            return price ? Number(price) : NaN;
         }
 
-        $("klQaItem")?.addEventListener("change", () => {
+        document.addEventListener("cs2:skin-picked", e => {
+            if (e.detail?.kind !== "quick") return;
             const cur = qaCurrent();
-            if (Number.isFinite(cur) && cur > 0) {
-                const cond = $("klQaCond").value;
-                $("klQaPrice").value = (cur * (cond === "below" ? 0.95 : 1.05)).toFixed(2);
-            }
+            const cond = $("klQaCond").value;
+            $("klQaPrice").value = cur > 0 ? (cur * (cond === "below" ? 0.95 : 1.05)).toFixed(2) : "";
         });
 
         $("klQaChips")?.addEventListener("click", e => {
@@ -818,16 +822,16 @@ window.SPPageUrl = function () {
 
         $("klQuickAlert")?.addEventListener("submit", async e => {
             e.preventDefault();
-            const itemId = Number($("klQaItem").value);
+            const skin = window.SkinRef.body($("klQaItem").value);
             const target = Number($("klQaPrice").value);
             const condition = $("klQaCond").value;
-            if (!itemId) { setQaMsg(T("Önce bir skin seç."), "error"); return; }
+            if (!skin) { setQaMsg(T("Önce bir skin seç."), "error"); return; }
             if (!(target > 0)) { setQaMsg(T("Geçerli bir hedef fiyat gir."), "error"); return; }
             try {
                 await api("/alerts", {
                     method: "POST",
                     headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ item_id: itemId, condition, target_price: target })
+                    body: JSON.stringify({ ...skin, condition, target_price: target })
                 });
                 setQaMsg(T("Alarm kuruldu ✓"), "ok");
                 $("klQaPrice").value = "";
@@ -886,14 +890,14 @@ window.SPPageUrl = function () {
                     break;
                 }
                 case "alert": {
-                    const qa = $("klQaItem");
+                    const qa = $("klQaItemSearch");
                     if (qa && qa.offsetParent) focusLater(qa);
-                    else { openTab("alerts"); focusLater($("alertItem")); }
+                    else { openTab("alerts"); focusLater($("alertItemSearch")); }
                     break;
                 }
                 case "inventory": {
                     openTab("inventory");
-                    focusLater(document.querySelector("#inventory select, #inventory input"));
+                    focusLater($("invItemSearch"));
                     break;
                 }
                 case "compare": openTab("compare"); window.scrollTo({ top: 0, behavior: "smooth" }); break;

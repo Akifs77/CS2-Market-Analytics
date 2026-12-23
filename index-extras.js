@@ -193,18 +193,7 @@
         return value > 0 ? "x-pos" : value < 0 ? "x-neg" : "x-flat";
     }
 
-    function populateInventorySelect() {
-        const select = document.getElementById("invItem");
-        if (!select || typeof allItems === "undefined") return;
-        const current = select.value;
-        select.innerHTML = `<option value="">Skin seç</option>` + allItems.map(item =>
-            `<option value="${Number(item.id)}">${esc(item.market_hash_name || item.name)}</option>`
-        ).join("");
-        if (current) select.value = current;
-    }
-
     async function loadInventory() {
-        populateInventorySelect();
         try {
             const data = await api("/inventory");
             INV.entries = data.entries || [];
@@ -259,14 +248,14 @@
         body.innerHTML = INV.entries.map(entry => `
             <tr>
                 <td data-label="Skin">
-                    <a href="item.html?id=${Number(entry.item_id)}" class="x-inv-name">
+                    <a href="${esc(window.SkinRef.href(entry))}" class="x-inv-name" data-no-i18n>
                         ${esc(entry.item_name)}${entry.wear ? ` <small>(${esc(entry.wear)})</small>` : ""}
                     </a>
                     ${entry.buy_date || entry.note ? `<small class="x-muted">${esc(entry.buy_date || "")}${entry.buy_date && entry.note ? " · " : ""}${esc(entry.note || "")}</small>` : ""}
                 </td>
                 <td data-label="Adet">${Number(entry.quantity)}</td>
                 <td data-label="Alış">${money(entry.buy_price)}</td>
-                <td data-label="Güncel">${money(entry.current_price)}</td>
+                <td data-label="Güncel">${money(entry.current_price)}${entry.price_source === "skinport" && entry.current_price ? ` <small class="x-muted">Skinport</small>` : ""}</td>
                 <td data-label="Maliyet">${money(entry.cost)}</td>
                 <td data-label="Değer">${money(entry.value)}</td>
                 <td data-label="Kâr / Zarar" class="${pnlClass(entry.pnl)}">
@@ -283,6 +272,7 @@
 
     function resetForm() {
         document.getElementById("invForm").reset();
+        window.SkinPickers?.inventory?.set("", "");
         document.getElementById("invEditId").value = "";
         document.getElementById("invSubmit").textContent = "EKLE";
         document.getElementById("invCancel").hidden = true;
@@ -293,12 +283,12 @@
     async function submitInventory(event) {
         event.preventDefault();
         const message = document.getElementById("invMessage");
-        const itemId = Number(document.getElementById("invItem").value);
+        const skin = window.SkinRef.body(document.getElementById("invItem").value);
         const quantity = Number(document.getElementById("invQty").value);
         let price = Number(document.getElementById("invPrice").value);
         const currency = document.getElementById("invPriceCurrency").value;
 
-        if (!itemId || !(quantity >= 1) || !(price > 0)) {
+        if (!skin || !(quantity >= 1) || !(price > 0)) {
             setMessage("invMessage", "Skin, adet ve alış fiyatını doldur.", "error");
             return;
         }
@@ -313,7 +303,7 @@
         }
 
         const payload = {
-            item_id: itemId,
+            ...skin,
             quantity: Math.floor(quantity),
             buy_price: price,
             buy_date: document.getElementById("invDate").value || null,
@@ -342,9 +332,8 @@
     function startEdit(id) {
         const entry = INV.entries.find(row => Number(row.id) === Number(id));
         if (!entry) return;
-        populateInventorySelect();
         document.getElementById("invEditId").value = entry.id;
-        document.getElementById("invItem").value = entry.item_id;
+        window.SkinPickers?.inventory?.set(window.SkinRef.of(entry), entry.item_name, entry.current_price);
         document.getElementById("invQty").value = entry.quantity;
         document.getElementById("invPrice").value = entry.buy_price;
         document.getElementById("invPriceCurrency").value = "USD";
@@ -397,12 +386,11 @@
         resetForm();
     }
 
-    // Skin listesi yenilenince formdaki seçenekleri de güncelle.
+    // Skin listesi yenilenince Keşfet kartlarını da güncelle.
     if (typeof window.loadItems === "function") {
         const originalLoadItems = window.loadItems;
         window.loadItems = async function (...args) {
             const result = await originalLoadItems.apply(this, args);
-            populateInventorySelect();
             refreshExplorerCards();
             return result;
         };

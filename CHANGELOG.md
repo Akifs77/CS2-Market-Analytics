@@ -6,6 +6,7 @@ Notable changes to SkinPulse, newest first. The project has no version numbers y
 
 ## 2026-12-23
 
+- Price alerts and the manual inventory work with every skin, not only the tracked ones. / Fiyat alarmı ve elle girilen envanter yalnızca takip edilenlerle değil, bütün skinlerle çalışır.
 - Shorter README with screenshots; the details moved to `docs/`. / README kısaldı ve ekran görüntüleri eklendi, ayrıntılar `docs/` klasörüne taşındı.
 - Tests run automatically on every pull request and every push to `main`. / Testler her pull request'te ve `main` dalına her gönderimde kendiliğinden çalışır.
 - English home page and separate pages for weapons and cases. / İngilizce ana sayfa, silahlar ve kasalar için ayrı sayfalar.
