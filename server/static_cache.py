@@ -11,6 +11,11 @@ stil dosyası yüklüyordu. Sayfa gönderilirken art arda gelen yerel stil
 dosyaları tek bir adrese (sp-bundle.css?v=...&f=a~b~c) toplanır: tarayıcı
 sayfayı çizmeden önce 20+ yerine tek dosya bekler. Sıra korunur; dosya
 içerikleri aynıdır. Kapatmak için: CS2_NO_CSS_BUNDLE=1.
+
+Hazır kopyalar: en iyi sıkıştırma yavaştır; ücretsiz sunucu yeni açılınca ilk
+ziyaretçi bunu beklerdi. Dockerfile, tools/hazirla.py ile kopyaları kurulumda
+.hazir/ klasörüne yazar. Dosya adı içeriğin özetidir: içerik değişirse eski
+kopya kullanılmaz. Klasör yoksa (yerelde) ilk istekte sıkıştırılır.
 """
 
 from __future__ import annotations
@@ -43,6 +48,8 @@ BUNDLE_NAME = "sp-bundle.css"
 _NAME_RE = re.compile(r"^[A-Za-z0-9_.-]{1,60}\.css$")
 MAX_BUNDLE_FILES = 40
 _MAX_CACHE = 400
+READY_DIR = Path(__file__).resolve().parent.parent / ".hazir"
+_READY_EXT = {"gzip": ".gz", "br": ".br"}
 
 _lock = threading.Lock()
 _cache: dict = {}
@@ -60,13 +67,38 @@ def _compress(raw: bytes) -> dict:
     return variants
 
 
+def _ready(raw: bytes) -> dict | None:
+    """Kurulumda hazırlanan kopyalar; biri bile eksikse None."""
+    name = hashlib.sha256(raw).hexdigest()
+    variants = {"identity": raw}
+    try:
+        for encoding, ext in _READY_EXT.items():
+            if encoding == "br" and brotli is None:
+                continue
+            variants[encoding] = (READY_DIR / (name + ext)).read_bytes()
+    except OSError:
+        return None
+    return variants
+
+
+def _save_ready(raw: bytes) -> bool:
+    if len(raw) < 512:
+        return False
+    READY_DIR.mkdir(exist_ok=True)
+    name = hashlib.sha256(raw).hexdigest()
+    for encoding, data in _compress(raw).items():
+        if encoding in _READY_EXT:
+            (READY_DIR / (name + _READY_EXT[encoding])).write_bytes(data)
+    return True
+
+
 def _entry(key, build):
     with _lock:
         hit = _cache.get(key)
     if hit is not None:
         return hit
     raw = build()
-    entry = {"variants": _compress(raw), "etag": '"' + hashlib.sha1(raw).hexdigest()[:16] + '"'}
+    entry = {"variants": _ready(raw) or _compress(raw), "etag": '"' + hashlib.sha1(raw).hexdigest()[:16] + '"'}
     with _lock:
         if len(_cache) >= _MAX_CACHE:
             _cache.clear()
@@ -143,18 +175,36 @@ def bundle_entry(root: Path, names: list[str]) -> dict | None:
     if files is None:
         return None
     stamp = tuple((p.name, p.stat().st_mtime_ns, p.stat().st_size) for p in files)
+    return _entry(("b", str(root), stamp), lambda: _join_css(files))
 
-    def build():
-        parts = []
-        for path in files:
-            parts.append(f"/* ---- {path.name} ---- */\n".encode())
-            parts.append(path.read_bytes().rstrip() + b"\n")
-        return b"".join(parts)
 
-    return _entry(("b", str(root), stamp), build)
+def _join_css(files: list[Path]) -> bytes:
+    parts = []
+    for path in files:
+        parts.append(f"/* ---- {path.name} ---- */\n".encode())
+        parts.append(path.read_bytes().rstrip() + b"\n")
+    return b"".join(parts)
+
+
+def prepare(root: Path, pages: list[str]) -> int:
+    """Kurulumda çağrılır: tek dosyaları ve sayfalardaki CSS paketlerini sıkıştırıp yazar.
+
+    pages: site.version_assets'ten geçmiş sayfa metinleri (paket adresleri içlerinde)."""
+    count = 0
+    for folder in (root, root / "images"):
+        for path in sorted(folder.glob("*")):
+            if path.is_file() and not path.name.startswith(".") and is_compressible(path):
+                count += _save_ready(path.read_bytes())
+    bundles = {names for page in pages for names in _BUNDLE_HREF_RE.findall(page)}
+    for names in sorted(bundles):
+        files = _bundle_files(root, parse_bundle_names(names))
+        if files:
+            count += _save_ready(_join_css(files))
+    return count
 
 
 _LINK_RE = re.compile(r'<link rel="stylesheet" href="/?([A-Za-z0-9_.-]+\.css)">')
+_BUNDLE_HREF_RE = re.compile(re.escape(BUNDLE_NAME) + r'\?v=[0-9a-f]+&amp;f=([A-Za-z0-9_.~-]+)"')
 _GAP_RE = re.compile(r"^(?:\s|<!--(?:(?!-->).)*-->)*$", re.S)
 
 

@@ -32,3 +32,6 @@ docs/
 *.md
 mobil/
 **/node_modules/
+
+# Kurulumda üretilen sıkıştırılmış kopyalar (tools/hazirla.py)
+.hazir/

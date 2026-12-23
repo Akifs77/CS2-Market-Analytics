@@ -14,6 +14,9 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY . .
 
+# Dosyalar burada sıkıştırılır; ilk ziyaretçi beklemez.
+RUN python tools/hazirla.py
+
 # Root olmayan kullanıcı; veritabanı /app altında oluşur.
 RUN useradd --create-home appuser && chown -R appuser /app
 USER appuser
