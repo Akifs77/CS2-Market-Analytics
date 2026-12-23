@@ -528,14 +528,38 @@
     let view = "login";
     let status = null;     // /account/status
 
+    let opener = null;     // pencere kapanınca odak buraya döner
+
+    // Sekme tuşu pencerenin dışına, arkadaki sayfaya çıkmasın.
+    function trapTab(e) {
+        const list = [...panel.querySelectorAll("button, input, a[href], summary")].filter(n => !n.disabled && n.getClientRects().length);
+        if (!list.length) return;
+        const at = document.activeElement, first = list[0], last = list[list.length - 1];
+        const next = !panel.contains(at) ? first : e.shiftKey && at === first ? last : !e.shiftKey && at === last ? first : null;
+        if (next) { e.preventDefault(); next.focus(); }
+    }
+
+    // Sunucu durumu geç gelirse form yeniden çizilmez: yazılan ad ve şifre silinirdi.
+    function showStatus() {
+        if (view === "me") { renderPanel(); return; }
+        if (view !== "login" && view !== "register") return;
+        const btn = panel.querySelector('.hs-form [type="submit"]');
+        if (btn && !panel.querySelector(".hs-form .hs-warn")) btn.insertAdjacentHTML("beforebegin", warnBox());
+    }
+
     function openPanel() {
+        if (!panel || panel.hidden) opener = document.activeElement;
         if (!panel) {
             panel = document.createElement("div");
             panel.className = "hs-overlay";
             panel.innerHTML = `<div class="hs-dialog" role="dialog" aria-modal="true" aria-labelledby="hsTitle"><button type="button" class="hs-x hs-close" aria-label="${esc(T("Kapat"))}">×</button><div class="hs-body"></div></div>`;
             panel.addEventListener("mousedown", e => { if (e.target === panel) closePanel(); });
             panel.querySelector(".hs-close").addEventListener("click", closePanel);
-            document.addEventListener("keydown", e => { if (e.key === "Escape" && panel && !panel.hidden) closePanel(); });
+            document.addEventListener("keydown", e => {
+                if (!panel || panel.hidden) return;
+                if (e.key === "Escape") closePanel();
+                else if (e.key === "Tab") trapTab(e);
+            });
             document.body.appendChild(panel);
         }
         view = account() ? "me" : "login";
@@ -543,10 +567,10 @@
         document.documentElement.classList.add("hs-lock");
         renderPanel();
         if (!status) {
-            api("/account/status", { auth: false }).then(s => { status = s; renderPanel(); }).catch(() => { /* yok say */ });
+            api("/account/status", { auth: false }).then(s => { status = s; showStatus(); }).catch(() => { /* yok say */ });
         }
         if (account()) {
-            api("/account/me").then(me => { panel.dataset.me = JSON.stringify(me); renderPanel(); })
+            api("/account/me").then(me => { panel.dataset.me = JSON.stringify(me); if (view === "me") renderPanel(); })
                 .catch(e => { if (e.status === 401) { forgetAccount(true); view = "login"; renderPanel(); } });
         }
         setTimeout(() => { const f = panel.querySelector("input"); if (f) f.focus(); }, 30);
@@ -560,6 +584,7 @@
         }
         panel.hidden = true;
         document.documentElement.classList.remove("hs-lock");
+        if (opener && opener.isConnected) opener.focus({ preventScroll: true });
         if (panel.dataset.reload === "1") location.reload();
     }
 

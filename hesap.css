@@ -167,4 +167,4 @@ html.hs-lock { overflow: hidden; }
 .hs-toast.show { opacity: 1; }
 
 html[data-theme="light"] .hs-overlay { background: rgba(20, 24, 30, 0.35); }
-html[data-theme="light"] .hs-btn-primary { color: #fff; }
+html[data-theme="light"] .hs-btn-primary { background: var(--t-yellow-2, #f4c20d); border-color: var(--t-yellow-2, #f4c20d); }

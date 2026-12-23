@@ -306,7 +306,7 @@
             if (headH) {
                 parts.push(`<div class="vt-cat-head" role="button" tabindex="0" data-c="${esc(c.name)}" title="${esc(T("Bu kategoriyi büyüt"))}">
                     <b>${esc(catName(c.name))}</b><span class="${c.change >= 0 ? "vt-up" : "vt-down"}">${pct(c.change)}</span>
-                    <i>${esc(compactMoney(c.value))}</i></div>`);
+                    ${r.w >= 200 ? `<i>${esc(compactMoney(c.value))}</i>` : ""}</div>`);
             }
             const vals = c.items.map(it => areaOf(it.v));
             const rects = squarify(vals, 0, headH, r.w, r.h - headH);
@@ -461,7 +461,7 @@
         const right = document.querySelector(".ov-side-right");
         if (!right || $("vtMood")) return;
         const card = document.createElement("div");
-        card.className = "kl-card vt-mood";
+        card.className = "kl-card vt-mood vt-wait";
         card.id = "vtMood";
         card.setAttribute("data-no-i18n", "");
         card.innerHTML = `
@@ -484,6 +484,7 @@
         try { d = await getJSON("/market/mood"); } catch (e) { d = null; }
         const card = $("vtMood");
         if (!card) return;
+        card.classList.remove("vt-wait");
         if (!d || !isNum(d.score)) {
             $("vtMoodLabel").textContent = T("Veri bekleniyor");
             return;
@@ -748,7 +749,7 @@
             ctx.fillStyle = MUT;
             ["90g", "30g", "7g", T("şimdi"), T("30g tahmin")].forEach((lab, i) => {
                 ctx.textAlign = i === 0 ? "left" : i === 4 ? "right" : "center";
-                ctx.fillText(T(lab), X + i * step + (i === 4 ? 30 : 0), y + sparkH + 20);
+                ctx.fillText(T(lab), X + i * step + (i === 4 ? 12 : 0), y + sparkH + 20);
             });
             ctx.textAlign = "left";
         }

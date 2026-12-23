@@ -97,7 +97,7 @@
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h9M18 7h1M5 12h2M11 12h8M5 17h7M16 17h3"/><circle cx="16" cy="7" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="14" cy="17" r="2"/></svg><span data-en="Tools" data-no-i18n>Araçlar</span>
                 </button>
             </div>
-            <div class="sp-subs" data-group="piyasa">
+            <div class="sp-subs" data-group="piyasa" hidden>
                 <button type="button" class="nav-tab active" data-tab="overview" data-in="piyasa">Genel Bakış</button>
                 <button type="button" class="nav-tab" data-tab="market" data-in="skinler">Tüm skinler</button>
                 <button type="button" class="nav-tab" data-tab="inventory" data-in="envanter">Envanter</button>
@@ -174,7 +174,7 @@
             <section class="terminal-panel ws-panel" id="weeklySkins">
                 <div class="terminal-section-heading">
                     <div>
-                        <span class="eyebrow" id="wsWeek">HAFTANIN SKİNLERİ</span>
+                        <span class="eyebrow" id="wsWeek">&nbsp;</span>
                         <h2>Haftanın skinleri</h2>
                     </div>
                     <button type="button" class="ma-btn-sm" data-goto-all>Tüm skinleri gör →</button>
@@ -1498,6 +1498,7 @@
                     <input
                         type="text"
                         id="catalogSearchInput"
+                        aria-label="Tüm CS2 skinlerinde ara..."
                         placeholder="Tüm CS2 skinlerinde ara..."
                     >
 
@@ -1652,7 +1653,7 @@
                         <b>Steam envanterini analiz et</b>
                         <small>Profil bağlantısı, özel URL adı veya SteamID64 (envanter herkese açık olmalı)</small>
                     </div>
-                    <input type="text" id="prInvInput" placeholder="steamcommunity.com/id/kullaniciadi" maxlength="200">
+                    <input type="text" id="prInvInput" aria-label="Steam envanterini analiz et" placeholder="steamcommunity.com/id/kullaniciadi" maxlength="200">
                     <button type="submit" class="ma-btn" id="prInvBtn">ANALİZ ET</button>
                 </form>
                 <div class="pr-inv-result" id="prInvResult" hidden></div>
@@ -1669,7 +1670,7 @@
                         <button type="button" data-role="AWP">AWP'ciler</button>
                         <button type="button" data-role="Rifle">Tüfekçiler</button>
                     </div>
-                    <input type="search" id="prSearch" placeholder="Oyuncu veya takım ara" autocomplete="off">
+                    <input type="search" id="prSearch" aria-label="Oyuncu veya takım ara" placeholder="Oyuncu veya takım ara" autocomplete="off">
                     <select id="prSort" title="Sırala">
                         <option value="default">Takım takım (HLTV sırası)</option>
                         <option value="value:desc">Loadout değeri (yüksek)</option>

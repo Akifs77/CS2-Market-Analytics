@@ -770,11 +770,13 @@
             // Tür kutusu, tablonun gerçekten gösterdiği türü yazsın
             if ($("maVariant")) $("maVariant").value = typeFromSearch() && data.variant ? data.variant : table.state.variant;
             renderStatus(data.status);
+            loadedOnce = true;
         } catch (error) {
             if (error.name === "AbortError") return;
             body.innerHTML = `<tr><td colspan="9" class="ma-empty">${esc(backendHint(error))}<br><button type="button" class="ma-btn-sm ma-retry" data-retry>${esc(L("Tekrar dene", "Try again"))}</button></td></tr>`;
             $("maPager").innerHTML = "";
             $("maCount").textContent = "";
+            if ($("maStatus") && !loadedOnce) $("maStatus").textContent = "";     // hata tabloda yazıyor, "Yükleniyor" kalmasın
         } finally {
             clearTimeout(slow);
             if (table.controller === controller) $("allSkinsPanel")?.classList.remove("ma-loading");
@@ -1311,6 +1313,8 @@
             </li>`).join("");
     }
 
+    let loadedOnce = false;      // tablo en az bir kez geldi
+
     async function loadPulse() {
         const panel = $("marketPulse");
         if (!panel) return;
@@ -1340,6 +1344,10 @@
             $("mpTraded").innerHTML = moverList(data.most_traded, "volume");
             $("mpNote").textContent = "";
         } catch (error) {
+            // İlk yüklemede hata olursa listeler "Yükleniyor..." yazısında kalmasın
+            ["mpGainers", "mpLosers", "mpTraded"].forEach(id => {
+                if (!$(id).querySelector("[data-name]")) $(id).innerHTML = `<li class="ma-muted">–</li>`;
+            });
             $("mpNote").textContent = backendHint(error);
         }
     }
@@ -1557,6 +1565,7 @@
         $("wsWeek").textContent = `${T("{x}. hafta").replace("{x}", data.week)} · ${fmt(data.week_start)} – ${fmt(data.week_end)}`;
         const pulse = $("wsPulse");
         if (pulse) pulse.innerHTML = pulseStrip(data.pulse);
+        $("wsCards").removeAttribute("aria-busy");
         $("wsCards").innerHTML = weeklyHead() + data.cards.map(weeklyRow).join("");
         $("wsImportant").innerHTML = (data.important || []).map(importantChip).join("");
         $("wsNote").textContent = `${T("Skinport satış verisinden otomatik seçilir")} · ${T("çizgi: 90 gün, 30 gün ve 7 gün medyanı, şimdi")} · ${T("güncellendi")} ${ago(data.fetched_at)}`;
@@ -1576,7 +1585,9 @@
             weeklyData = data;
             renderWeekly(data);
         } catch (error) {
-            $("wsNote").textContent = backendHint(error);
+            if (weeklyData) { $("wsNote").textContent = backendHint(error); return; }
+            $("wsCards").removeAttribute("aria-busy");
+            $("wsCards").innerHTML = `<p class="ma-muted">${esc(backendHint(error))}</p><button type="button" class="ma-btn-sm" data-ws-retry>${esc(L("Tekrar dene", "Try again"))}</button>`;
         }
     }
 
@@ -1591,6 +1602,7 @@
                 setTimeout(() => $("allSkinsPanel")?.scrollIntoView({ behavior: "smooth" }), 50);
             }
         });
+        panel.addEventListener("click", event => { if (event.target.closest("[data-ws-retry]")) loadWeekly(); });
         panel.addEventListener("keydown", event => {
             const item = event.target.closest("[data-name]");
             if (item && (event.key === "Enter" || event.key === " ")) {

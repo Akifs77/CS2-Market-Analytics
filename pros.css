@@ -110,7 +110,7 @@
 /* Popüler skinler şeridi */
 .pr-pop { --rarity: #555; border-bottom: 2px solid var(--rarity); }
 .pr-pop img { width: 64px; height: 44px; object-fit: contain; }
-.pr-pop-names { max-width: 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pr-pop-names { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .pr-filters { margin-top: 18px; }
 .pr-filters input[type="search"] { width: 220px; }
@@ -147,7 +147,7 @@
 }
 .terminal-main .pr-team:hover { border-color: var(--t-yellow); }
 .terminal-main .pr-team.active { border-color: var(--t-yellow); background: var(--t-yellow-soft, rgba(245,197,24,.12)); }
-.pr-team b { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.pr-team b { font-size: 14px; line-height: 1.2; overflow-wrap: anywhere; max-width: 100%; }
 .pr-team small { color: var(--t-muted); font-weight: 400; }
 .pr-team-rank { color: var(--t-yellow); font-weight: 800; font-size: 11px; letter-spacing: .04em; }
 .pr-team-head {
