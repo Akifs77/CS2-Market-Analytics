@@ -11,8 +11,10 @@
         const origin = (typeof API_URL === "string" && API_URL) ? API_URL : "";
         return origin + (en ? "/en" + path : path);
     }
-    document.addEventListener("click", function (event) {
+    function fix(event) {
         const link = event.target.closest && event.target.closest("a[data-sp-skins]");
         if (link) link.href = target(link.getAttribute("data-sp-skins") || "/skins");
-    }, true);
+    }
+    // Orta tuş ve "yeni sekmede aç" click üretmez: adres basıldığı / odaklanıldığı anda düzelir.
+    ["pointerdown", "focusin", "click"].forEach(function (type) { document.addEventListener(type, fix, true); });
 })();

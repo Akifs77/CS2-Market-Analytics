@@ -173,3 +173,51 @@
     .detail-body .site-header .main-nav a { display: inline-flex; align-items: center; min-height: 44px; }
     .detail-body .site-header .rh-nav-search { width: 44px; min-width: 44px; height: 44px; min-height: 44px; }
 }
+
+/* ---------- Fiyat alarmı: düğme fiyatın yanında, form ve alarmlar altında ---------- */
+.ip-price-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; }
+.detail-page .ip-main-btn { min-height: 44px; padding: 0 18px; border-radius: 4px; background: #f5c211 !important; color: #17181c !important; border: 1px solid #f5c211 !important; font-size: 14px; font-weight: 600; }
+.detail-page .ip-main-btn:disabled { opacity: .55; cursor: default; }
+.detail-page .ip-main-btn:focus-visible, .detail-page .ip-alarm button:focus-visible { outline: 2px solid var(--t-text); outline-offset: 2px; }
+.ip-alarm { max-width: 500px; }
+.ip-alarm form:not([hidden]) { margin: 4px 0 14px; padding: 14px 16px 16px; border: 1px solid var(--t-border-2); border-radius: 4px; background: var(--t-panel-2); }
+.ip-alarm label { display: block; margin-bottom: 6px; font-size: 14px; color: var(--t-text); }
+.ip-alarm-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.ip-alarm-input { position: relative; flex: 1 1 130px; min-width: 0; }
+.ip-alarm-input i { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); font-style: normal; color: var(--t-muted); }
+.detail-page .ip-alarm-input input { width: 100%; min-height: 44px; padding: 0 12px 0 26px; border: 1px solid var(--t-border-2) !important; border-radius: 4px; background: var(--t-bg) !important; color: var(--t-text) !important; font-size: 16px !important; font-variant-numeric: tabular-nums; }
+.detail-page .ip-alarm-input input:focus-visible { outline: 2px solid var(--t-yellow); outline-offset: 1px; }
+.detail-page .ip-alarm-input input[aria-invalid="true"] { border-color: var(--t-red) !important; }
+.detail-page #itemAlarmCancel { min-height: 44px; padding: 0 12px; background: none !important; border: 0 !important; color: var(--t-text) !important; text-decoration: underline; text-underline-offset: 3px; }
+.ip-alarm-chips { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 8px; }
+.detail-page .ip-alarm-chips button { min-height: 44px; padding: 0 4px; border: 1px solid var(--t-border-2) !important; border-radius: 4px; background: none !important; color: var(--t-text) !important; font-size: 14px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.detail-page .ip-alarm-chips button[aria-pressed="true"] { border-color: var(--t-yellow) !important; box-shadow: inset 0 0 0 1px var(--t-yellow); }
+.ip-alarm-result { margin: 0 0 12px; font-size: 14px; line-height: 1.5; color: var(--t-text); }
+.ip-alarm-result:empty { display: none; }
+.ip-alarm-result.is-error { color: var(--t-red); }
+.ip-alarm-result a, .ip-alarm-list a { color: var(--t-yellow); }
+.ip-alarm-list { list-style: none; margin: 0 0 12px; padding: 0; font-size: 14px; line-height: 1.5; color: var(--t-muted); }
+.ip-alarm-list li { padding: 3px 0; }
+.ip-alarm-list b { font-weight: 600; color: var(--t-text); font-variant-numeric: tabular-nums; }
+.ip-alarm-list span::before { content: " · "; }
+
+/* ---------- Hizalar: kartlar, rozetler ve notlar sayfanın sol kenarında ---------- */
+.detail-page .x-signal-section > .chart-heading, .detail-page .insight-section > .chart-heading { align-items: center; }
+.detail-page .detail-stat-card strong, .detail-page .indicator-card strong, .detail-page .insight-row strong, .detail-page .lt-hero-meta strong { font-variant-numeric: tabular-nums; }
+.detail-page .indicator-group-title { margin-top: 24px; font-size: 14px; font-weight: 600; letter-spacing: 0; color: var(--t-text); }
+.detail-page .data-quality { padding: 0 !important; border: 0 !important; background: none !important; }
+.detail-page .data-quality strong { font-size: 13px; font-weight: 400; color: var(--t-muted); }
+.detail-page .ip-period { padding-top: 16px; }
+.detail-page .pr-note-box summary { padding-left: 0; padding-right: 0; }
+.detail-page .forecast-warning { align-items: flex-start; padding: 0 !important; border: 0 !important; background: none !important; box-shadow: none !important; }
+.detail-page .forecast-warning p { margin: 0; line-height: 1.5; }
+
+@media (max-width: 640px) {
+    .detail-page .x-signal-section > .chart-heading, .detail-page .insight-section > .chart-heading { align-items: flex-start; }
+    .ip-price-row { justify-content: space-between; }
+    .ip-alarm-list a { display: inline-flex; align-items: center; min-height: 44px; }
+}
+@media (max-width: 400px) {
+    .ip-alarm-row .ip-alarm-input { flex-basis: 100%; }
+    .ip-alarm-row .ip-main-btn { flex: 1; }
+}

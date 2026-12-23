@@ -51,3 +51,32 @@ def test_board_preload_matches_request():
     path = "/market/movers?limit=6&min_volume=30&min_price=3"
     assert path in PAGE
     assert path in (ROOT / "intro.js").read_text(encoding="utf-8")
+
+
+def test_english_home_has_no_untranslated_text():
+    from server import seo_home
+
+    assert [m for m in seo_home.missing_texts(PAGE) if m != "GitHub"] == []
+
+
+def test_privacy_page_covers_the_stored_alert_list():
+    # Sunucuda saklanan alarm alanları: yeni alan eklenirse gizlilik.html de güncellenmeli.
+    from server import push
+
+    stored = push._clean_alerts([{"id": 1, "item_id": 5, "condition": "below", "target_price": 10,
+                                  "is_active": 1, "note": "kısa not", "start_price": 12}])[0]
+    assert set(stored) <= {"id", "item_id", "market_hash_name", "condition", "target_price", "is_active", "note"}
+    page = (ROOT / "gizlilik.html").read_text(encoding="utf-8")
+    for text in ("alarm listen sunucuda", "kısa notu", "your alert list", "short note"):
+        assert text in page
+
+
+def test_small_pages_work_in_both_languages():
+    offline = (ROOT / "offline.html").read_text(encoding="utf-8")
+    assert "<link rel=\"stylesheet\"" not in offline and "<script src" not in offline   # internet yokken açılır
+    for tag in ("h1", "p", "div"):
+        assert re.search(rf"<{tag}[^>]*>.*?lang=\"en\"", offline, re.S)
+    missing = (ROOT / "404.html").read_text(encoding="utf-8")
+    words = (ROOT / "i18n-dict.js").read_text(encoding="utf-8")
+    for text in re.findall(r"<(?:h1|p)>([^<]+)</", missing):
+        assert f'["{text}"' in words

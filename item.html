@@ -122,11 +122,35 @@
                 </div>
 
                 <p class="detail-label" id="itemPriceLabel" data-no-i18n data-ip-en="Steam price">Steam fiyatı</p>
-                <p id="itemPrice" class="ip-price">--</p>
+                <div class="ip-price-row">
+                    <p id="itemPrice" class="ip-price">--</p>
+                    <button type="button" class="ip-main-btn" id="itemAlarmOpen" aria-expanded="false" aria-controls="itemAlarmForm" data-no-i18n data-ip-en="Set alert" disabled>Alarm kur</button>
+                </div>
                 <div class="ip-changes" data-no-i18n>
                     <div data-ip-change hidden><span data-ip-en="7 days">7 gün</span><strong id="itemChange" class="detail-change"></strong></div>
                     <div data-ip-change hidden><span data-ip-en="30 days">30 gün</span><strong id="itemChange30" class="detail-change"></strong></div>
                     <div data-ip-change hidden><span data-ip-en="1 year">1 yıl</span><strong id="itemChange365" class="detail-change"></strong></div>
+                </div>
+
+                <!-- Fiyat alarmı: form ve bu skinin aktif alarmları (item-extras.js) -->
+                <div class="ip-alarm" id="itemAlarm" data-no-i18n>
+                    <form id="itemAlarmForm" novalidate hidden>
+                        <label for="itemAlarmTarget" data-ip-en="Target price (USD)">Hedef fiyat (USD)</label>
+                        <div class="ip-alarm-row">
+                            <span class="ip-alarm-input"><i aria-hidden="true">$</i><input type="text" id="itemAlarmTarget" inputmode="decimal" autocomplete="off" enterkeyhint="done" maxlength="12" aria-describedby="itemAlarmHint"></span>
+                            <button type="submit" class="ip-main-btn" id="itemAlarmSave" data-ip-en="Save alert">Alarmı kaydet</button>
+                            <button type="button" id="itemAlarmCancel" data-ip-en="Cancel">Vazgeç</button>
+                        </div>
+                        <div class="ip-alarm-chips" id="itemAlarmChips">
+                            <button type="button" data-pct="-10">-10%</button>
+                            <button type="button" data-pct="-5">-5%</button>
+                            <button type="button" data-pct="5">+5%</button>
+                            <button type="button" data-pct="10">+10%</button>
+                        </div>
+                        <p class="ip-muted" id="itemAlarmHint" aria-live="polite"></p>
+                    </form>
+                    <p class="ip-alarm-result" id="itemAlarmResult" role="status"></p>
+                    <ul class="ip-alarm-list" id="itemAlarmList" hidden></ul>
                 </div>
 
                 <span id="priceStatus" class="price-status">VERİ YÜKLENİYOR</span>
@@ -432,7 +456,7 @@
             <strong id="forecastChange">--</strong>
         </div>
         <div class="detail-stat-card">
-            <span data-ip-en="Steam price now">Şu anki Steam fiyatı</span>
+            <span id="forecastCurrentLabel" data-ip-en="Steam price now">Şu anki Steam fiyatı</span>
             <strong id="forecastCurrentPrice">--</strong>
         </div>
         <div class="detail-stat-card">

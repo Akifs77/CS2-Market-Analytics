@@ -102,7 +102,10 @@
     const filter = { role: "all", q: "", sort: "default", team: "all" };
     let invData = null;
     let invShowAll = false;
-    let invBusy = false;
+    let invSeq = 0;
+    let priceTries = 0;
+    // Türkçe klavyeden gelen İ/ı aramayı bozmasın
+    const fold = text => String(text || "").replace(/[İIı]/g, "i").toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "");
 
     // ---------- pro kataloğu ----------
 
@@ -115,7 +118,7 @@
             renderGrid();
             const updated = data.prices_updated_at ? `${T("fiyatlar")} ${ago(data.prices_updated_at)}` : T("fiyat verisi bekleniyor");
             $("prStatus").textContent = `${T("HLTV sıralaması")} ${data.ranking_date} · ${data.pros.length} ${T("oyuncu")} · ${updated}`;
-            if (!data.prices_updated_at) setTimeout(() => { if (!document.hidden) loadPros(); }, 8000);
+            if (!data.prices_updated_at && ++priceTries <= 12) setTimeout(() => { if (!document.hidden) loadPros(); }, 8000);
             const sources = (data.sources || []).map(s => `<a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.name)}</a>`).join(", ");
             $("prNote").innerHTML = `${esc(T("Liste maçlarda görülen skinlerden derlenir; prolar skinlerini sık değiştirir. Fiyatlar Skinport (USD), Doppler fazı, float ve çıkartmalar fiyata dahil değildir."))} ${esc(T("Kaynak"))}: ${sources}`;
             openFromHash();
@@ -144,8 +147,8 @@
         let list = (data && data.pros) || [];
         if (filter.team !== "all") list = list.filter(p => p.team_id === filter.team);
         if (filter.role !== "all") list = list.filter(p => p.role === filter.role);
-        const q = filter.q.trim().toLowerCase();
-        if (q) list = list.filter(p => (p.name + " " + p.team + " " + p.country).toLowerCase().includes(q));
+        const q = fold(filter.q.trim());
+        if (q) list = list.filter(p => fold(p.name + " " + p.team + " " + p.country).includes(q));
         const [key, order] = filter.sort.split(":");
         const dir = order === "asc" ? 1 : -1;
         if (key === "value") list = [...list].sort((a, b) => dir * ((a.loadout_value || 0) - (b.loadout_value || 0)));
@@ -190,11 +193,11 @@
     function renderTeams() {
         const box = $("prTeams");
         if (!box || !data) return;
-        const all = `<button type="button" class="pr-team ${filter.team === "all" ? "active" : ""}" data-team="all">
+        const all = `<button type="button" class="pr-team ${filter.team === "all" ? "active" : ""}" data-team="all" aria-pressed="${filter.team === "all"}">
                 <span class="pr-team-rank">HLTV</span><b>${esc(T("Tüm takımlar"))}</b>
                 <small>${data.pros.length} ${esc(T("oyuncu"))}</small></button>`;
         box.innerHTML = all + (data.teams || []).map(t => `
-            <button type="button" class="pr-team ${filter.team === t.id ? "active" : ""}" data-team="${esc(t.id)}">
+            <button type="button" class="pr-team ${filter.team === t.id ? "active" : ""}" data-team="${esc(t.id)}" aria-pressed="${filter.team === t.id}">
                 <span class="pr-team-rank">#${t.rank}</span>
                 <b data-no-i18n>${esc(t.name)}</b>
                 <small>${money(t.value)} <span class="${pctClass(t.change_7d)}">${pct(t.change_7d)}</span></small>
@@ -335,25 +338,27 @@
 
     async function analyze(profile, refresh) {
         profile = (profile || "").trim();
-        if (!profile || invBusy) return;
-        invBusy = true;
+        if (!profile) { $("prInvInput").focus(); return; }
+        const seq = ++invSeq;      // başka oyuncu istenirse son istek geçerli
         invShowAll = false;
         const box = $("prInvResult");
         const btn = $("prInvBtn");
         box.hidden = false;
-        box.innerHTML = `<div class="ma-empty">${esc(T("Steam envanteri çekiliyor... (birkaç saniye sürebilir)"))}</div>`;
+        box.innerHTML = `<div class="ma-empty" role="status">${esc(T("Steam envanteri çekiliyor... (birkaç saniye sürebilir)"))}</div>`;
         btn.disabled = true;
         try {
             if (window.spTrack) window.spTrack("steam-envanter");
-            invData = await getJSON(`/pros/inventory?profile=${encodeURIComponent(profile)}${refresh ? "&refresh=1" : ""}`);
+            const result = await getJSON(`/pros/inventory?profile=${encodeURIComponent(profile)}${refresh ? "&refresh=1" : ""}`);
+            if (seq !== invSeq) return;
+            invData = result;
             try { localStorage.setItem(LAST_KEY, profile); } catch (e) { /* özel mod */ }
             renderInventory({ fresh: !refresh });
         } catch (error) {
+            if (seq !== invSeq) return;
             invData = null;
-            box.innerHTML = `<div class="ma-empty pr-inv-error">${esc(hint(error))}</div>`;
+            box.innerHTML = `<div class="ma-empty pr-inv-error" role="alert">${esc(hint(error))}</div>`;
         } finally {
-            invBusy = false;
-            btn.disabled = false;
+            if (seq === invSeq) btn.disabled = false;
         }
     }
 
@@ -412,6 +417,12 @@
     function init() {
         if (!$("prosPanel")) return;
 
+        const paintRoles = () => $("prRoles").querySelectorAll("[data-role]").forEach(x => {
+            x.classList.toggle("active", x.dataset.role === filter.role);
+            x.setAttribute("aria-pressed", String(x.dataset.role === filter.role));
+        });
+        paintRoles();
+
         $("prGrid").addEventListener("click", event => {
             if (event.target.closest("[data-retry]")) { loadPros(); return; }
             const card = event.target.closest("[data-pro]");
@@ -430,12 +441,14 @@
             if (!b) return;
             filter.team = filter.team === b.dataset.team ? "all" : b.dataset.team;
             renderGrid();
+            // Düğmeler yeniden çizildi: klavye odağı aynı takımda kalsın
+            Array.from($("prTeams").children).find(x => x.dataset.team === b.dataset.team)?.focus({ preventScroll: true });
         });
         $("prRoles").addEventListener("click", event => {
             const b = event.target.closest("[data-role]");
             if (!b) return;
             filter.role = b.dataset.role;
-            $("prRoles").querySelectorAll("button").forEach(x => x.classList.toggle("active", x === b));
+            paintRoles();
             renderGrid();
         });
         $("prSearch").addEventListener("input", event => { filter.q = event.target.value; renderGrid(); });

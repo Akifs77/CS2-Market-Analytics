@@ -4,6 +4,7 @@
    - 2 Wear karşılaştırması
    - 5 Fiyat grafiğinin altında olay listesi
    - 6 Al/sat sinyali özeti
+   - Fiyat alarmı formu ve bu skinin aktif alarmları
 ========================================================= */
 
 (function () {
@@ -61,7 +62,8 @@
             if (!response.ok) throw new Error(`HTTP ${response.status}`);
             const data = await response.json();
 
-            if (data.source) signalSource = data.source;
+            const scored = data.score !== null && data.score !== undefined;
+            signalSource = scored ? data.source || "steam" : null;
             badge.textContent = (data.label || "--").toUpperCase();
             badge.className = `x-signal-badge x-signal-${data.label_key || "unknown"}`;
 
@@ -95,10 +97,11 @@
 
             const disclaimer = document.getElementById("signalDisclaimer");
             if (disclaimer && data.disclaimer) {
-                disclaimer.textContent =
-                    `Puan: ${data.score ?? "--"} (−4 pahalı … +4 ucuz). ${data.disclaimer}`;
+                disclaimer.textContent = scored
+                    ? `Puan: ${data.score} (−4 pahalı … +4 ucuz). ${data.disclaimer}` : data.disclaimer;
             }
         } catch (error) {
+            signalSource = null;
             badge.textContent = "HESAPLANAMADI";
             badge.className = "x-signal-badge x-signal-unknown";
             console.error("Signal error:", error);
@@ -112,6 +115,7 @@
     async function explainMarketLabel(item) {
         const box = document.getElementById("signalSource");
         if (!box) return;
+        if (!signalSource) { box.textContent = ""; return; }   // etiket yok: açıklanacak bir şey de yok
         const market = signalSource === "skinport" ? "Skinport" : "Steam";
         const basis = ipText(`Bu etiket ${market} satış geçmişinden hesaplanır.`, `This label is calculated from ${market} sales history.`);
         box.textContent = basis;
@@ -432,6 +436,248 @@
 
     document.addEventListener("cs2:theme", () => { if (wearData) renderWear(); });
 
+    /* ---------------- FİYAT ALARMI ---------------- */
+
+    const $ = id => document.getElementById(id);
+    let alertsRequest = 0;
+    let alertsTimer = null;
+    let alarmBusy = false;
+
+    // Hedef her zaman USD'dir; TL seçiliyse karşılığı da yazılır.
+    function money(value) {
+        return window.formatUsd(value) + (window.cs2Currency?.active() ? ` (≈ ${formatPrice(value)})` : "");
+    }
+
+    // "27.50", "27,50", "$1,234.50", "1.234,50" -> sayı. Anlaşılan değer ipucunda da yazar.
+    function readTarget(text) {
+        let raw = String(text).replace(/[\s$]/g, "");
+        if (!/^[\d.,]+$/.test(raw)) return NaN;
+        const last = Math.max(raw.lastIndexOf("."), raw.lastIndexOf(","));
+        if (last >= 0) {
+            const mark = raw[last];
+            const thousands = raw.split(mark).length > 2 || (raw.length - last - 1 === 3 && !/^0?[.,]/.test(raw));
+            const whole = raw.slice(0, last).replace(/[.,]/g, "");
+            raw = thousands ? raw.replace(/[.,]/g, "") : `${whole || "0"}.${raw.slice(last + 1)}`;
+        }
+        const value = Math.round(Number(raw) * 100) / 100;
+        return value > 0 ? value : NaN;
+    }
+
+    // Yön seçtirmeye gerek yok: hedef şimdiki fiyatın altındaysa düşüş, üstündeyse yükseliş alarmı.
+    function readAlarm() {
+        const target = readTarget($("itemAlarmTarget").value);
+        const price = window.SP_ITEM_PRICE;
+        if (!Number.isFinite(target)) return { error: ipText("Geçerli bir fiyat yaz, örneğin 27.50.", "Enter a valid price, for example 27.50.") };
+        if (Math.abs(target - price) < 0.005) return { error: ipText("Hedef şu anki fiyatla aynı. Daha düşük ya da daha yüksek bir fiyat yaz.",
+            "The target equals the current price. Enter a lower or higher one.") };
+        return { target, condition: target < price ? "below" : "above" };
+    }
+
+    function ruleText(condition, target) {
+        return condition === "below"
+            ? ipText(`${money(target)} ya da altına inince`, `at or below ${money(target)}`)
+            : ipText(`${money(target)} ya da üstüne çıkınca`, `at or above ${money(target)}`);
+    }
+
+    function renderAlarmHint() {
+        const price = window.SP_ITEM_PRICE;
+        if (!price) return;
+        const now = ipText(`Şu anki fiyat ${money(price)}. `, `The price now is ${money(price)}. `);
+        const input = $("itemAlarmTarget");
+        const alarm = readAlarm();
+        const empty = !input.value.trim();
+        input.setAttribute("aria-invalid", String(Boolean(alarm.error) && !empty));
+        $("itemAlarmHint").textContent = now + (empty
+            ? ipText("Hedefi yaz ya da hazır yüzdelerden birini seç.", "Type a target or pick a percentage.")
+            : alarm.error || ipText(`Alarm, fiyat ${ruleText(alarm.condition, alarm.target)} çalar (${percentText((alarm.target / price - 1) * 100)}).`,
+                `The alert goes off when the price is ${ruleText(alarm.condition, alarm.target)} (${percentText((alarm.target / price - 1) * 100)}).`));
+        document.querySelectorAll("#itemAlarmChips button").forEach(chip =>
+            chip.setAttribute("aria-pressed", String(!alarm.error && chipTarget(chip) === alarm.target)));
+    }
+
+    // Çok ucuz skinlerde yüzde 5 bir sentten azdır: hedef en az 1 sent uzakta olsun.
+    function chipTarget(chip) {
+        const price = window.SP_ITEM_PRICE;
+        const pct = Number(chip.dataset.pct);
+        const target = Math.round(price * (100 + pct)) / 100;
+        const cent = pct < 0 ? Math.min(target, price - 0.01) : Math.max(target, price + 0.01);
+        return Math.max(0.01, Math.round(cent * 100) / 100);
+    }
+
+    function toggleAlarmForm(open) {
+        $("itemAlarmForm").hidden = !open;
+        $("itemAlarmOpen").setAttribute("aria-expanded", String(open));
+        if (!open) return;
+        setAlarmResult("");
+        renderAlarmHint();
+        $("itemAlarmTarget").focus();
+    }
+
+    function setAlarmResult(text, failed, withLink) {
+        const box = $("itemAlarmResult");
+        box.className = "ip-alarm-result" + (failed ? " is-error" : "");
+        box.textContent = text;
+        if (withLink) box.append(" ", allAlarmsLink(ipText("Tüm alarmlar", "All alerts")));
+    }
+
+    function allAlarmsLink(text) {
+        const link = document.createElement("a");
+        link.href = "market.html#alerts";
+        link.textContent = text;
+        return link;
+    }
+
+    async function saveAlarm(event) {
+        event.preventDefault();
+        if (alarmBusy) return;
+        const alarm = readAlarm();
+        if (alarm.error) {
+            renderAlarmHint();
+            $("itemAlarmTarget").setAttribute("aria-invalid", "true");
+            setAlarmResult(alarm.error, true);
+            $("itemAlarmTarget").focus();
+            return;
+        }
+
+        const button = $("itemAlarmSave");
+        alarmBusy = true;
+        button.disabled = true;
+        setAlarmResult(ipText("Kaydediliyor...", "Saving..."));
+        try {
+            const response = await fetch(`${API_URL}/alerts`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ item_id: Number(itemId), condition: alarm.condition, target_price: alarm.target })
+            });
+            const saved = await response.json().catch(() => null);
+            if (response.status === 409) {
+                setAlarmResult(ipText(`Bu alarm zaten kurulu: fiyat ${ruleText(alarm.condition, alarm.target)}.`,
+                    `You already have this alert: price ${ruleText(alarm.condition, alarm.target)}.`), true, true);
+                return;
+            }
+            if (!response.ok || !saved) {
+                const text = httpErrorText(response.status, saved?.detail);
+                throw new Error(window.t ? window.t(text) : text);
+            }
+
+            $("itemAlarmTarget").value = "";
+            toggleAlarmForm(false);
+            $("itemAlarmOpen").focus();
+            setAlarmResult(saved.triggered_now
+                ? ipText(`Fiyat hedefe zaten ulaşmış (${money(saved.triggered_price ?? saved.current_price ?? alarm.target)}); alarm hemen çaldı.`,
+                    `The price has already reached the target (${money(saved.triggered_price ?? saved.current_price ?? alarm.target)}), so the alert went off right away.`)
+                : ipText(`Alarm kuruldu: fiyat ${ruleText(alarm.condition, alarm.target)} çalacak.`,
+                    `Alert set: it goes off when the price is ${ruleText(alarm.condition, alarm.target)}.`), false, true);
+        } catch (error) {
+            console.error("Alert error:", error);
+            const text = errorText(error);
+            setAlarmResult(ipText("Alarm kurulamadı. ", "The alert was not set. ") + (window.t ? window.t(text) : text), true);
+        } finally {
+            alarmBusy = false;
+            button.disabled = false;
+            refreshAlarms();
+        }
+    }
+
+    // Değişiklik olayları peş peşe gelebilir; liste bir kez okunur.
+    function refreshAlarms() {
+        clearTimeout(alertsTimer);
+        alertsTimer = setTimeout(loadItemAlarms, 300);
+    }
+
+    async function loadItemAlarms() {
+        if (alarmBusy) return;   // kayıt bitince yeniden okunur
+        const requestId = ++alertsRequest;
+        try {
+            const response = await fetch(`${API_URL}/alerts`);
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            const all = await response.json();
+            if (requestId !== alertsRequest) return;
+            const names = [currentItem.market_hash_name,
+                currentItem.wear ? `${currentItem.name} (${currentItem.wear})` : currentItem.name].filter(Boolean);
+            window.SP_ITEM_ALERTS = (Array.isArray(all) ? all : []).filter(alert =>
+                !alert.triggered_at && Number(alert.is_active) === 1 && Number(alert.target_price) > 0 &&
+                (alert.item_id ? String(alert.item_id) === String(currentItem.id) : names.includes(alert.market_hash_name)));
+        } catch (error) {
+            console.warn("Alarmlar okunamadı:", error);   // eldeki liste kalsın; form yine çalışır
+        }
+        renderItemAlarms();
+        refreshAlarmLines();
+    }
+
+    function renderItemAlarms() {
+        const list = $("itemAlarmList");
+        const alerts = window.SP_ITEM_ALERTS || [];
+        const price = window.SP_ITEM_PRICE;
+        const rows = alerts.slice(0, 3).map(alert => {
+            const row = document.createElement("li");
+            const target = Number(alert.target_price);
+            const rule = document.createElement("b");
+            rule.textContent = alert.condition === "below"
+                ? ipText(`${money(target)} ya da altı`, `${money(target)} or lower`)
+                : ipText(`${money(target)} ya da üstü`, `${money(target)} or higher`);
+            row.append(ipText("Alarmın: ", "Your alert: "), rule);
+            if (price) {
+                const away = document.createElement("span");
+                away.textContent = ipText(`şu ankine göre ${percentText((target / price - 1) * 100)}`,
+                    `${percentText((target / price - 1) * 100)} from now`);
+                row.append(away);
+            }
+            return row;
+        });
+        if (alerts.length) {
+            const more = document.createElement("li");
+            more.append(allAlarmsLink(alerts.length > 3
+                ? ipText(`${alerts.length - 3} alarm daha, tümünü yönet`, `${alerts.length - 3} more, manage all`)
+                : ipText("Alarmları yönet", "Manage alerts")));
+            rows.push(more);
+        }
+        list.replaceChildren(...rows);
+        list.hidden = !alerts.length;
+    }
+
+    function setupAlarm() {
+        const open = $("itemAlarmOpen");
+        if (!open || !$("itemAlarmForm")) return;
+
+        const ready = () => {
+            open.disabled = window.SP_ITEM_PRICE === undefined;
+            // TL'ye geçilince ya da fiyat yenilenince yazılar da yenilensin.
+            if (!$("itemAlarmForm").hidden) renderAlarmHint();
+            renderItemAlarms();
+        };
+        document.addEventListener("cs2:item-price", ready);
+        ready();
+
+        open.addEventListener("click", () => {
+            // Fiyat bilinmiyorsa ya da alarm deposu yüklenmediyse tam alarm ekranına git.
+            if (!window.SP_ITEM_PRICE || !window.CS2Store) {
+                location.href = `market.html?alarm=${encodeURIComponent(`id:${Number(itemId)}`)}#alerts`;
+                return;
+            }
+            toggleAlarmForm($("itemAlarmForm").hidden);
+        });
+        $("itemAlarmCancel").addEventListener("click", () => { toggleAlarmForm(false); setAlarmResult(""); open.focus(); });
+        $("itemAlarmForm").addEventListener("keydown", event => {
+            if (event.key === "Escape") $("itemAlarmCancel").click();
+        });
+        $("itemAlarmForm").addEventListener("submit", saveAlarm);
+        $("itemAlarmTarget").addEventListener("input", () => { setAlarmResult(""); renderAlarmHint(); });
+        $("itemAlarmChips").setAttribute("aria-label", ipText("Hazır hedefler", "Quick targets"));
+        $("itemAlarmChips").setAttribute("role", "group");
+        $("itemAlarmChips").addEventListener("click", event => {
+            const chip = event.target.closest("[data-pct]");
+            if (!chip) return;
+            $("itemAlarmTarget").value = chipTarget(chip).toFixed(2);
+            setAlarmResult("");
+            renderAlarmHint();
+        });
+
+        document.addEventListener("cs2:alerts-changed", refreshAlarms);
+        window.addEventListener("pageshow", event => { if (event.persisted) refreshAlarms(); });
+        loadItemAlarms();
+    }
+
     /* ---------------- SEKMELER: OK TUŞLARI ---------------- */
 
     function setupTabKeys() {
@@ -454,6 +700,7 @@
         currentItem = await window.SP_ITEM;
         if (!currentItem) return;   // "bulunamadı" ekranı
         setupTabKeys();
+        setupAlarm();
         loadSignal().then(() => explainMarketLabel(currentItem));
         initWear();
         // İlk grafik çizildikten sonra olay listesini göster.

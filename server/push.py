@@ -5,6 +5,8 @@ Nasıl çalışır:
      ziyaretçinin aktif fiyat alarmlarıyla birlikte POST /push/sync'e gönderir.
   2. Sunucu birkaç dakikada bir bu alarmları güncel fiyatla karşılaştırır.
      Tetiklenen alarm için telefona/bilgisayara bildirim yollar (sw.js gösterir).
+     Gönderilemeyen bildirim abonelikteki "pending" sırasında bekler ve
+     aralığı uzayarak yeniden denenir (en çok MAX_TRIES kez, EXPIRE_HOURS saat).
   3. Ziyaretçi siteyi tekrar açınca /push/sync cevabındaki "fired" listesi
      tarayıcıdaki alarmı da kapatır ve bildirim geçmişine ekler.
 
@@ -29,6 +31,7 @@ Ortam değişkenleri (hepsi isteğe bağlı):
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 import math
 import os
@@ -46,6 +49,9 @@ MAX_ALERTS = 200
 MAX_FIRED_KEEP = 200
 MAX_ITEM_ID = 2 ** 63 - 1      # SQLite tam sayı sınırı
 DEFAULT_INTERVAL = 180
+MAX_SINGLES = 5                # bir turda ayrı ayrı gönderilen; fazlası tek özet bildirimi
+MAX_TRIES = 10                 # 1, 2, 4 ... 60 dakika arayla (toplam ~5 saat)
+EXPIRE_HOURS = 24              # bundan eski tetiklenme artık haber değildir
 
 # Sadece bilinen tarayıcı bildirim servislerine istek atılır (SSRF koruması).
 PUSH_HOST_SUFFIXES = (
@@ -112,9 +118,16 @@ def init_tables() -> None:
                 created_at TEXT NOT NULL,
                 updated_at TEXT NOT NULL,
                 last_sent_at TEXT,
-                fail_count INTEGER NOT NULL DEFAULT 0
+                fail_count INTEGER NOT NULL DEFAULT 0,
+                pending TEXT NOT NULL DEFAULT '[]',
+                retry_at REAL NOT NULL DEFAULT 0
             )
         """)
+        columns = {row["name"] for row in conn.execute("PRAGMA table_info(push_subscriptions)")}
+        if "pending" not in columns:       # gönderilmeyi bekleyen bildirimler
+            conn.execute("ALTER TABLE push_subscriptions ADD COLUMN pending TEXT NOT NULL DEFAULT '[]'")
+        if "retry_at" not in columns:      # bu andan (epoch) önce yeniden denenmez
+            conn.execute("ALTER TABLE push_subscriptions ADD COLUMN retry_at REAL NOT NULL DEFAULT 0")
         conn.execute("""
             CREATE TABLE IF NOT EXISTS push_meta (
                 key TEXT PRIMARY KEY,
@@ -284,13 +297,17 @@ def send(sub: dict, message: dict, ttl: int = 6 * 3600, urgency: str = "high") -
     try:
         body = encrypt(json.dumps(message, ensure_ascii=False).encode("utf-8"),
                        sub["p256dh"], sub["auth"])
-        response = requests.post(endpoint, data=body, timeout=10, allow_redirects=False, headers={
+        headers = {
             "Authorization": vapid_header(endpoint),
             "Content-Encoding": "aes128gcm",
             "Content-Type": "application/octet-stream",
             "TTL": str(ttl),
             "Urgency": urgency,
-        })
+        }
+        if message.get("kind") in ("alert", "alerts"):
+            # Cevabı kaybolan gönderim yinelenirse telefona ulaşmamış ilk kopyanın yerine geçer.
+            headers["Topic"] = b64u(hashlib.sha256(message["tag"].encode()).digest())[:32]
+        response = requests.post(endpoint, data=body, timeout=10, allow_redirects=False, headers=headers)
         status = response.status_code
     except Exception as error:   # ağ hatası: sonra tekrar denenir
         # adres gizli sayılır (bilen bildirim gönderebilir): günlüğe yazılmaz
@@ -308,7 +325,7 @@ def _after_send(endpoint: str, status: int) -> None:
         elif 200 <= status < 300:
             conn.execute("UPDATE push_subscriptions SET last_sent_at = ?, fail_count = 0 "
                          "WHERE endpoint = ?", (now_iso(), endpoint))
-        else:
+        elif status:           # 0 = bizim ağ hatamız: abonelik suçlu değil, silinmesin
             conn.execute("UPDATE push_subscriptions SET fail_count = fail_count + 1 "
                          "WHERE endpoint = ?", (endpoint,))
             conn.execute("DELETE FROM push_subscriptions WHERE endpoint = ? AND fail_count >= 20",
@@ -358,18 +375,43 @@ def _clean_alerts(alerts) -> list[dict]:
             and a["target_price"] > 0 and math.isfinite(a["target_price"])]
 
 
-def subscribe(endpoint: str, p256dh: str, auth: str, *, mode: str = "browser",
-              alerts: list | None = None, lang: str = "tr", old_endpoint: str | None = None) -> dict:
+def _same_settings(a: dict, b: dict) -> bool:
+    return a["condition"] == b["condition"] and a["target_price"] == b["target_price"]
+
+
+def _merge_fired(stored: list[dict], fired: dict, pending: list, paused: set) -> tuple[dict, list, list]:
+    """Tarayıcının listesi ile sunucunun tetikledikleri: (fired, pending, bildirilecekler).
+
+    Tarayıcı alarmı sildi, düzenledi ya da duraklattıysa sunucudaki tetiklenme
+    düşer; düzenlenen alarm yeni ayarıyla izlenmeye devam eder."""
+    by_id = {a["id"]: a for a in stored}
+    fired = {k: v for k, v in fired.items()
+             if k in by_id and k not in paused and _same_settings(by_id[k], v)}
+    unknown = []
+    for key, entry in fired.items():
+        if by_id[key]["is_active"]:
+            by_id[key]["is_active"] = 0          # sunucu zaten tetikledi, bir daha tetiklenmez
+            unknown.append(entry)
+    # Tarayıcı tetiklendiğini zaten biliyorsa bekleyen bildirimin anlamı kalmadı.
+    waiting = {e["alert_id"] for e in unknown}
+    return fired, [e for e in pending if e.get("alert_id") in waiting], unknown
+
+
+def subscribe(endpoint: str, p256dh: str, auth: str, *, mode: str | None = None,
+              alerts: list | None = None, lang: str | None = None, old_endpoint: str | None = None) -> dict:
     """Aboneliği kaydeder/günceller. Sunucunun tetiklediği (tarayıcının henüz
-    bilmediği) alarmları döner. alerts=None: mevcut alarm listesi korunur."""
+    bilmediği) alarmları döner. alerts=None: mevcut alarm listesi korunur;
+    mode / lang boşsa kayıtlı olan (yeni abonelikte browser / tr) kalır."""
     if not valid_endpoint(endpoint):
         raise ValueError("endpoint")
     encrypt(b"x", p256dh, auth)          # anahtarlar geçerli mi? (değilse ValueError)
-    lang = "en" if lang == "en" else "tr"
-    mode = "server" if mode == "server" else "browser"
+    # Uydurma ad denetimi piyasa tablosunu okur; yazma kilidi alınmadan önce yapılır.
+    clean = None if alerts is None else _clean_alerts(alerts)
+    paused = {str(a.get("id"))[:40] for a in alerts or [] if a.get("paused")}
     stamp = now_iso()
 
     with get_connection() as conn:
+        conn.execute("BEGIN IMMEDIATE")      # aynı anda alarm tetikleyen iş bu listeyi ezmesin
         row = _row(conn, endpoint)
         if row is None and old_endpoint and old_endpoint != endpoint:
             row = _row(conn, old_endpoint)       # tarayıcı aboneliği yeniledi
@@ -379,9 +421,9 @@ def subscribe(endpoint: str, p256dh: str, auth: str, *, mode: str = "browser",
                 row["created_at"] = stamp
                 conn.execute(
                     "INSERT INTO push_subscriptions (endpoint, p256dh, auth, mode, alerts, fired, lang,"
-                    " created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    " created_at, updated_at, pending) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (endpoint, p256dh, auth, row["mode"], row["alerts"], row["fired"], row["lang"],
-                     stamp, stamp))
+                     stamp, stamp, row["pending"]))
         if row is None:
             total = conn.execute("SELECT COUNT(*) FROM push_subscriptions").fetchone()[0]
             if total >= MAX_SUBSCRIPTIONS:
@@ -391,27 +433,27 @@ def subscribe(endpoint: str, p256dh: str, auth: str, *, mode: str = "browser",
             conn.execute(
                 "INSERT INTO push_subscriptions (endpoint, p256dh, auth, mode, alerts, fired, lang,"
                 " created_at, updated_at) VALUES (?, ?, ?, ?, '[]', '{}', ?, ?, ?)",
-                (endpoint, p256dh, auth, mode, lang, stamp, stamp))
+                (endpoint, p256dh, auth, mode or "browser", lang or "tr", stamp, stamp))
             row = _row(conn, endpoint)
 
+        mode = "server" if (mode or row["mode"]) == "server" else "browser"
+        lang = "en" if (lang or row["lang"]) == "en" else "tr"
         fired = _loads(row["fired"], {})
-        if alerts is None:
+        pending = _loads(row["pending"], [])
+        if clean is None:
             stored = _loads(row["alerts"], [])
+            unknown = list(fired.values())
         else:
-            stored = _clean_alerts(alerts)
-            for alert in stored:
-                if alert["id"] in fired:
-                    alert["is_active"] = 0       # sunucu zaten bildirdi
-            # Tarayıcı artık bilmediği (silinmiş) alarmların kaydını tutma.
-            known = {a["id"] for a in stored}
-            fired = {k: v for k, v in fired.items() if k in known}
+            stored = clean
+            fired, pending, unknown = _merge_fired(stored, fired, pending, paused)
 
         conn.execute(
             "UPDATE push_subscriptions SET p256dh = ?, auth = ?, mode = ?, alerts = ?, fired = ?,"
-            " lang = ?, updated_at = ? WHERE endpoint = ?",
-            (p256dh, auth, mode, json.dumps(stored), json.dumps(fired), lang, stamp, endpoint))
+            " pending = ?, lang = ?, updated_at = ? WHERE endpoint = ?",
+            (p256dh, auth, mode, json.dumps(stored), json.dumps(fired), json.dumps(pending), lang,
+             stamp, endpoint))
 
-    return {"fired": list(fired.values()), "active": sum(1 for a in stored if a["is_active"]),
+    return {"fired": unknown, "active": sum(1 for a in stored if a["is_active"]),
             "mode": mode}
 
 
@@ -465,8 +507,23 @@ def alert_message(entry: dict, lang: str = "tr") -> dict:
         "url": (f"/item.html?id={item_id}" if item_id else
                 f"/market.html#skin={quote(skin, safe='')}" if skin else "/market.html#alerts"),
         "kind": "alert",
-        "alert": entry,
+        "lang": lang,
+        "alert": {k: v for k, v in entry.items() if k != "tries"},
     }
+
+
+def summary_message(entries: list[dict], lang: str = "tr") -> dict:
+    """Bir turda çok alarm tetiklendiyse kalanların tek bildirimi."""
+    names = ", ".join(str(e.get("item_name") or "Skin") for e in entries[:3])
+    more = len(entries) - 3
+    if lang == "en":
+        title = f"{len(entries)} more price alerts triggered"
+        body = names + (f" and {more} more." if more > 0 else ".")
+    else:
+        title = f"{len(entries)} fiyat alarmı daha tetiklendi"
+        body = names + (f" ve {more} skin daha." if more > 0 else ".")
+    return {"title": title, "body": body, "tag": f"cs2-alerts-{entries[0].get('alert_id')}",
+            "url": "/market.html#alerts", "kind": "alerts", "lang": lang}
 
 
 def test_message(lang: str = "tr") -> dict:
@@ -497,22 +554,40 @@ def _item_names(ids) -> dict:
     return names
 
 
+def _entry(alert: dict, name: str, price: float, stamp: str) -> dict:
+    return {
+        "alert_id": alert["id"], "item_id": alert.get("item_id"),
+        "market_hash_name": alert.get("market_hash_name"), "item_name": name,
+        "condition": alert["condition"], "target_price": alert["target_price"],
+        "triggered_price": round(float(price), 2), "triggered_at": stamp,
+    }
+
+
 def check_browser_alerts(price_of=None) -> int:
     """Tarayıcı alarmlarını (herkese açık mod) güncel fiyatla karşılaştırır,
-    tetiklenenleri bildirir. Gönderilen bildirim sayısını döner."""
+    tetiklenenleri sıraya koyar ve bekleyen bildirimleri gönderir.
+    Gönderilen bildirim sayısını döner."""
     if not enabled():
         return 0
     if price_of is None:
-        from .pricing import current_item_price as price_of
+        from .pricing import item_price_info
+
+        def price_of(item_id):
+            price, fresh = item_price_info(item_id)
+            return price if fresh else None          # eski fiyat alarm tetiklemez
 
     with get_connection() as conn:
         subs = [dict(r) for r in conn.execute(
             "SELECT * FROM push_subscriptions WHERE mode = 'browser' AND alerts LIKE '%\"is_active\": 1%'"
         ).fetchall()]
-    if not subs:
-        return 0
+    if subs:
+        _fire_browser_alerts(subs, price_of)
+    return deliver_pending()
 
+
+def _fire_browser_alerts(subs: list[dict], price_of) -> None:
     from . import skin_prices
+    from .alert_store import is_hit
 
     active = [a for s in subs for a in _loads(s["alerts"], []) if a.get("is_active")]
     names = _item_names({a["item_id"] for a in active if a.get("item_id")})
@@ -521,82 +596,148 @@ def check_browser_alerts(price_of=None) -> int:
     if skins and not skin_prices.fresh():
         skins = {}
     prices = {}
-    sent = 0
+
+    def price(alert):
+        if alert.get("market_hash_name"):
+            return skin_prices.price(skins.get(alert["market_hash_name"]))
+        item_id = alert.get("item_id")
+        if item_id not in names:
+            return None
+        if item_id not in prices:
+            try:
+                prices[item_id] = price_of(item_id)
+            except Exception:
+                prices[item_id] = None
+        return prices[item_id]
+
+    def hits(alerts):
+        return [a for a in alerts if a.get("is_active")
+                and is_hit(a["condition"], a["target_price"], price(a))]
+
     stamp = now_iso()
-
     for sub in subs:
-        alerts = _loads(sub["alerts"], [])
-        fired = _loads(sub["fired"], {})
-        new = []
-        for alert in alerts:
-            if not alert.get("is_active"):
-                continue
-            item_id, skin = alert.get("item_id"), alert.get("market_hash_name")
-            if skin:
-                price = skin_prices.price(skins.get(skin))
-            elif item_id not in names:
-                continue
-            else:
-                if item_id not in prices:
-                    try:
-                        prices[item_id] = price_of(item_id)
-                    except Exception:
-                        prices[item_id] = None
-                price = prices[item_id]
-            if not price:
-                continue
-            hit = ((alert["condition"] == "below" and price <= alert["target_price"]) or
-                   (alert["condition"] == "above" and price >= alert["target_price"]))
-            if not hit:
-                continue
-            alert["is_active"] = 0
-            entry = {
-                "alert_id": alert["id"], "item_id": item_id, "market_hash_name": skin,
-                "item_name": skin or names[item_id], "condition": alert["condition"],
-                "target_price": alert["target_price"], "triggered_price": round(float(price), 2),
-                "triggered_at": stamp,
-            }
-            fired[alert["id"]] = entry
-            new.append(entry)
-        if not new:
+        if not hits(_loads(sub["alerts"], [])):
             continue
-        if len(fired) > MAX_FIRED_KEEP:
-            fired = dict(list(fired.items())[-MAX_FIRED_KEEP:])
         with get_connection() as conn:
-            conn.execute("UPDATE push_subscriptions SET alerts = ?, fired = ? WHERE endpoint = ?",
-                         (json.dumps(alerts), json.dumps(fired), sub["endpoint"]))
-        for entry in new[:5]:            # bir turda en fazla 5 bildirim
-            if 200 <= send(sub, alert_message(entry, sub["lang"])) < 300:
-                sent += 1
-    return sent
+            conn.execute("BEGIN IMMEDIATE")
+            # Yeniden oku: fiyatlara bakılırken tarayıcı alarmı silmiş,
+            # duraklatmış ya da değiştirmiş olabilir.
+            row = _row(conn, sub["endpoint"])
+            if row is None:
+                continue
+            alerts = _loads(row["alerts"], [])
+            fired, pending = _loads(row["fired"], {}), _loads(row["pending"], [])
+            for alert in hits(alerts):
+                alert["is_active"] = 0
+                name = alert.get("market_hash_name") or names[alert["item_id"]]
+                entry = _entry(alert, name, price(alert), stamp)
+                fired[alert["id"]] = entry
+                pending.append(entry)
+            if len(fired) > MAX_FIRED_KEEP:
+                fired = dict(list(fired.items())[-MAX_FIRED_KEEP:])
+            conn.execute("UPDATE push_subscriptions SET alerts = ?, fired = ?, pending = ? WHERE endpoint = ?",
+                         (json.dumps(alerts), json.dumps(fired), json.dumps(pending), sub["endpoint"]))
 
 
-def notify_server_alerts(entries: list[dict]) -> int:
-    """Yerel mod: market.db'deki alarm tetiklenince tüm 'server' abonelerine."""
-    if not enabled() or not entries:
-        return 0
-    with get_connection() as conn:
-        subs = [dict(r) for r in conn.execute(
-            "SELECT * FROM push_subscriptions WHERE mode = 'server'").fetchall()]
-    sent = 0
+# --------------------------------------------------
+# GÖNDERİM SIRASI
+# --------------------------------------------------
+
+# İki iş aynı bekleyen bildirimi aynı anda göndermesin.
+_deliver_lock = threading.Lock()
+
+
+def queue_server_alerts(conn, entries: list[dict]) -> bool:
+    """Yerel mod: alarmı tetikleyen işlemin içinde, tüm 'server' abonelerinin sırasına ekler."""
+    if not enabled():
+        return False
+    subs = conn.execute("SELECT endpoint, pending FROM push_subscriptions WHERE mode = 'server'").fetchall()
     for sub in subs:
-        for entry in entries[:5]:
-            if 200 <= send(sub, alert_message(entry, sub["lang"])) < 300:
-                sent += 1
-    return sent
+        conn.execute("UPDATE push_subscriptions SET pending = ? WHERE endpoint = ?",
+                     (json.dumps(_loads(sub["pending"], []) + entries), sub["endpoint"]))
+    return bool(subs)
 
 
-def notify_server_alerts_async(entries: list[dict]) -> None:
-    """pricing.py'den çağrılır; fiyat güncellemesini bekletmesin diye ayrı iş parçacığında."""
-    if not entries or not enabled():
-        return
-    try:
+def deliver_in_background() -> None:
+    """Fiyat güncellemesini bekletmesin diye ayrı iş parçacığında."""
+    threading.Thread(target=deliver_pending, daemon=True).start()
+
+
+def deliver_pending() -> int:
+    """Sırası gelen bildirimleri gönderir; gönderilen sayısını döner."""
+    if not enabled():
+        return 0
+    with _deliver_lock:
         with get_connection() as conn:
-            has = conn.execute("SELECT 1 FROM push_subscriptions WHERE mode = 'server' LIMIT 1").fetchone()
-    except Exception:
-        return
-    if has:
-        threading.Thread(target=notify_server_alerts, args=(entries,), daemon=True).start()
+            endpoints = [r["endpoint"] for r in conn.execute(
+                "SELECT endpoint FROM push_subscriptions WHERE pending != '[]' AND retry_at <= ?",
+                (time.time(),))]
+        return sum(_deliver(endpoint) for endpoint in endpoints)
+
+
+def _expired(entry: dict) -> bool:
+    try:
+        moment = datetime.fromisoformat(entry["triggered_at"])
+        age = (datetime.now(timezone.utc) - moment).total_seconds()
+    except (KeyError, TypeError, ValueError):
+        return True
+    return age > EXPIRE_HOURS * 3600 or entry.get("tries", 0) >= MAX_TRIES
+
+
+def _start_try(endpoint: str, singles: int) -> tuple[dict | None, list[dict]]:
+    """Sıradaki bildirimi alır ve denemeyi göndermeden ÖNCE sayar: sunucu
+    gönderirken kapanırsa sonsuza dek yinelenmez."""
+    with get_connection() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        sub = _row(conn, endpoint)
+        if sub is None:
+            return None, []
+        queue = [e for e in _loads(sub["pending"], []) if not _expired(e)]
+        if sub["mode"] == "server":
+            from .alert_store import existing_ids      # bu arada silinen alarm bildirilmez
+            alive = existing_ids(conn, [e["alert_id"] for e in queue])
+            queue = [e for e in queue if e["alert_id"] in alive]
+        # Son hakta tek kalan varsa özet yerine kendisi gider.
+        batch = queue[:1] if singles < MAX_SINGLES or len(queue) == 1 else queue[:]
+        tries = 0
+        for entry in batch:
+            entry["tries"] = entry.get("tries", 0) + 1
+            tries = max(tries, entry["tries"])
+        wait = min(60 * 2 ** (tries - 1), 3600) if batch else 0
+        conn.execute("UPDATE push_subscriptions SET pending = ?, retry_at = ? WHERE endpoint = ?",
+                     (json.dumps(queue), time.time() + wait if batch else 0, endpoint))
+    return sub, batch
+
+
+def _finish_try(endpoint: str, batch: list[dict]) -> None:
+    done = {e["alert_id"] for e in batch}
+    with get_connection() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        sub = _row(conn, endpoint)
+        if sub is None:
+            return
+        fired = _loads(sub["fired"], {})
+        for alert_id in done:
+            if alert_id in fired:
+                fired[alert_id]["sent"] = 1      # sayfa aynı bildirimi yeniden göstermesin
+        queue = [e for e in _loads(sub["pending"], []) if e["alert_id"] not in done]
+        conn.execute("UPDATE push_subscriptions SET pending = ?, fired = ?, retry_at = 0 WHERE endpoint = ?",
+                     (json.dumps(queue), json.dumps(fired), endpoint))
+
+
+def _deliver(endpoint: str) -> int:
+    sent = 0
+    while sent <= MAX_SINGLES:                   # en çok 5 tekil + 1 özet
+        sub, batch = _start_try(endpoint, sent)
+        if not batch:
+            break
+        message = (alert_message(batch[0], sub["lang"]) if len(batch) == 1
+                   else summary_message(batch, sub["lang"]))
+        if not 200 <= send(sub, message) < 300:
+            break                                # kalanlar da sırada, retry_at gelince yeniden
+        _finish_try(endpoint, batch)
+        sent += 1
+    return sent
 
 
 async def automatic_push_watcher():

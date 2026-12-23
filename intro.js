@@ -241,9 +241,10 @@
     let currentList = "gainers";
 
     function renderBoard() {
+        if (!movers) return;     // henüz veri yok: "yükleniyor" ya da hata metni dursun
         const board = $("ivBoard");
         board.removeAttribute("aria-busy");
-        const rows = (movers && movers[currentList]) || [];
+        const rows = movers[currentList] || [];
         if (!rows.length) {
             board.innerHTML = `<li class="iv-board-empty">${esc(T("Bu liste için yeterli satış verisi yok."))}</li>`;
             return;
@@ -282,7 +283,7 @@
         const med = m.median_change_7d;
         // Tek cümle; sayılar ayrı renkte (i18n kalıbı cümlenin tamamını çevirir).
         text.innerHTML = "";
-        const sentence = T(`Son 7 günde satışı olan ${int(total)} skinin ${int(up)} tanesi yükseldi, ${int(down)} tanesi düştü. Ortanca değişim ${pct(med, 2)}.`);
+        const sentence = T(`Son 7 günde satışı olan ${int(total)} skin sürümünün ${int(up)} tanesi yükseldi, ${int(down)} tanesi düştü. Ortanca değişim ${pct(med, 2)}.`);
         const nums = [int(up), int(down), pct(med, 2)];
         sentence.split(new RegExp("(" + nums.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|") + ")")).forEach((piece) => {
             if (!piece) return;
@@ -308,7 +309,12 @@
         $("ivMood").hidden = false;
     }
 
-    async function loadBoard(retry = true) {
+    // Uykudaki sunucunun açılması bir dakikayı bulabilir: aralar açılarak yeniden denenir.
+    const RETRY_MS = [2500, 8000, 20000];
+    let retryTimer = null;
+
+    async function loadBoard(attempt = 0) {
+        clearTimeout(retryTimer);
         try {
             movers = await getJson("/market/movers?limit=6&min_volume=30&min_price=3");
             renderBoard();
@@ -317,17 +323,19 @@
             // Sayıya fiyatı olmayan sürümler de girer; bu yüzden "fiyat" denmez.
             const countText = T(`${int(movers.total)} skin sürümü`);
             // Gecikme varsa yalnızca o söylenir (telefonda tek satırda kalsın).
-            $("ivStatusText").textContent = fresh.state === "late" ? fresh.text : fresh.text
-                ? `${fresh.text} · ${countText}`
-                : countText;
+            $("ivStatusText").textContent = fresh.text || countText;
+            if (fresh.text && fresh.state !== "late") {
+                $("ivStatusText").append(Object.assign(document.createElement("span"),
+                    { className: "iv-status-count", textContent: ` · ${countText}` }));
+            }
             $("ivStatus").classList.toggle("live", fresh.state === "live");
             $("ivStatus").classList.toggle("late", fresh.state === "late");
         } catch (err) {
-            // Uykudan uyanan sunucu ilk isteği kaçırabilir: bir kez daha dene.
-            if (retry) { setTimeout(() => loadBoard(false), 2500); return; }
-            showOffline();
+            if (attempt > 0) showOffline();      // ilk hata sessizce yeniden denenir
+            if (attempt < RETRY_MS.length) retryTimer = setTimeout(() => loadBoard(attempt + 1), RETRY_MS[attempt]);
             return;
         }
+        if (!$("pulseOffline").hidden) loadPulse();   // sunucu uyandı: endeksi de yeniden iste
         getJson("/market/mood").then(renderMood).catch(() => {});
     }
 
@@ -393,6 +401,7 @@
             const data = await getJson("/analytics/overview?days=30");
             renderPulseText(data);
             renderPulse(data.index);
+            $("pulseOffline").hidden = true;
         } catch (err) {
             if (typeof IS_LOCAL_SITE !== "undefined" && !IS_LOCAL_SITE && typeof PUBLIC_OFFLINE_TEXT !== "undefined") {
                 $("pulseOffline").textContent = PUBLIC_OFFLINE_TEXT;
@@ -407,9 +416,20 @@
             : T("Canlı fiyatlar şu an alınamadı.");
         $("ivStatusText").textContent = hint;
         $("ivBoard").removeAttribute("aria-busy");
+        $("ivStatus").classList.remove("live", "late");
+        $("ivBreadthText").textContent = "";
+        const old = $("ivBoard").querySelector(".iv-again");
+        if (old) return;     // yazı zaten duruyor; odak düğmede kalsın
         $("ivBoard").innerHTML = `<li class="iv-board-empty"></li>`;
         $("ivBoard").firstChild.textContent = hint;
-        $("ivBreadthText").textContent = "";
+        const again = Object.assign(document.createElement("button"),
+            { type: "button", className: "iv-again", textContent: T("Tekrar dene") });
+        again.addEventListener("click", () => {
+            if ($("ivBoard").getAttribute("aria-busy") === "true") return;
+            $("ivBoard").setAttribute("aria-busy", "true");
+            loadBoard(1);
+        });
+        $("ivBoard").firstChild.append(again);
     }
 
     /* Bot bağlantısı: sunucu başka bir bot adı verdiyse onu kullan. */

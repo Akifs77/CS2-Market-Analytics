@@ -48,6 +48,7 @@ TR_TZ = timezone(timedelta(hours=3))      # Türkiye 2016'dan beri sabit UTC+3
 TG_API = "https://api.telegram.org"
 DC_API = "https://discord.com/api/v10"
 MAX_ALERTS_PER_USER = 20
+MAX_TARGET = 10_000_000
 BACKUP_NAME = "skinpulse-bot-yedek.json"
 HTTP_TIMEOUT = 12
 
@@ -457,6 +458,11 @@ def alert_add(platform: str, chat_id: str, owner: str, market_hash_name: str,
     return new_id
 
 
+def _alert_exists(alert_id: int) -> bool:
+    with get_connection() as conn:
+        return conn.execute("SELECT 1 FROM bot_alerts WHERE id = ?", (alert_id,)).fetchone() is not None
+
+
 def alert_delete(ids: list[int]) -> int:
     if not ids:
         return 0
@@ -820,6 +826,8 @@ def set_alarm(platform: str, chat: dict, owner: str, query: str, target, directi
             return {"text": t("no_data", lang)}
         target = target / rate
     target = round(float(target), 2)
+    if not 0 < target <= MAX_TARGET:             # "0,001" sıfıra yuvarlanır; 400 haneli sayı sonsuz olur
+        return {"text": t("alarm_usage", lang)}
     if len(alerts_of(platform, chat_id, owner)) >= MAX_ALERTS_PER_USER:
         return {"text": t("alarm_limit", lang, n=MAX_ALERTS_PER_USER)}
     now = row.get("price")
@@ -1172,11 +1180,14 @@ def send_daily(force: bool = False) -> dict:
 def check_alerts() -> int:
     if not (tg_enabled() or dc_commands_enabled()) or not _ready():
         return 0
+    from . import skin_prices
     with get_connection() as conn:
         alerts = [dict(r) for r in conn.execute("SELECT * FROM bot_alerts ORDER BY id")]
+    if not alerts or not skin_prices.fresh():      # günler öncesinin fiyatıyla mesaj gitmesin
+        return 0
     fired = 0
     rate = None
-    done = []
+    dropped = set()
     for a in alerts:
         row = _row(a["market_hash_name"])
         price = (row or {}).get("price")
@@ -1185,6 +1196,8 @@ def check_alerts() -> int:
         hit = price <= a["target"] if a["direction"] == "below" else price >= a["target"]
         if not hit:
             continue
+        if (a["platform"], a["chat_id"]) in dropped or not _alert_exists(a["id"]):
+            continue                     # tur sürerken sohbet kapandı ya da alarm silindi
         lang = a.get("lang") or "tr"
         if lang == "tr" and rate is None:
             rate = _fx_rate() or 0
@@ -1200,11 +1213,11 @@ def check_alerts() -> int:
                 ok = dc_send_channel(a["chat_id"], text, mention=a["owner"] if a["owner"].isdigit() else None)
         except SendBlocked:
             chat_drop(a["platform"], a["chat_id"])
+            dropped.add((a["platform"], a["chat_id"]))
             continue
         if ok:
-            done.append(a["id"])
+            alert_delete([a["id"]])      # hemen: tur yarıda kalırsa aynı mesaj yinelenmesin
             fired += 1
-    alert_delete(done) if done else None
     return fired
 
 

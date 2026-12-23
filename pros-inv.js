@@ -47,6 +47,9 @@
     const ui = { tab: "summary", group: "all", q: "", sort: "total", dir: -1, moves: "7d" };
 
     // ---------- yardımcılar ----------
+    const L = (tr, en) => (window.I18N && window.I18N.lang === "en" ? en : tr);
+    // Türkçe klavyeden gelen İ/ı aramayı bozmasın
+    const fold = text => String(text || "").replace(/[İIı]/g, "i").toLowerCase();
     function esc(value) {
         return String(value ?? "").replace(/[&<>"']/g, ch => ({
             "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
@@ -275,8 +278,8 @@
         else if (ui.group === "stattrak") list = list.filter(i => i.variant === "stattrak");
         else if (ui.group === "locked") list = list.filter(i => i.trade_lock);
         else if (ui.group !== "all") list = list.filter(i => i.group === ui.group);
-        const q = ui.q.trim().toLowerCase();
-        if (q) list = list.filter(i => (i.market_hash_name + " " + (i.collection || "") + " " + (i.stickers || []).join(" ") + " " + (i.name_tag || "")).toLowerCase().includes(q));
+        const q = fold(ui.q.trim());
+        if (q) list = list.filter(i => fold(i.market_hash_name + " " + (i.collection || "") + " " + (i.stickers || []).join(" ") + " " + (i.name_tag || "")).includes(q));
         const f = SORTS[ui.sort] || SORTS.total;
         const dir = ui.dir;
         return [...list].sort((a, b) => {
@@ -290,8 +293,8 @@
         const out = [];
         if (i.variant === "stattrak") out.push(`<span class="pi-b pi-b-st">ST™</span>`);
         if (i.variant === "souvenir") out.push(`<span class="pi-b pi-b-sv">SV</span>`);
-        if (i.stickers && i.stickers.length) out.push(`<span class="pi-b" title="${esc(i.stickers.join(", "))}">${i.stickers.length}</span>`);
-        if (i.charms && i.charms.length) out.push(`<span class="pi-b" title="${esc(i.charms.join(", "))}"></span>`);
+        if (i.stickers && i.stickers.length) out.push(`<span class="pi-b" title="${esc(i.stickers.join(", "))}">${i.stickers.length} ${esc(L("çıkartma", i.stickers.length === 1 ? "sticker" : "stickers"))}</span>`);
+        if (i.charms && i.charms.length) out.push(`<span class="pi-b" title="${esc(i.charms.join(", "))}">${esc(L("süs", "charm"))}</span>`);
         if (i.name_tag) out.push(`<span class="pi-b" title="${esc(T("İsim etiketi"))}: ${esc(i.name_tag)}">“${esc(Array.from(i.name_tag).length > 14 ? Array.from(i.name_tag).slice(0, 13).join("") + "…" : i.name_tag)}”</span>`);
         if (i.trade_lock) out.push(`<span class="pi-b pi-b-lock" title="${esc(T("Takas kilidi"))}">${esc(shortDate(i.trade_lock))}</span>`);
         return out.join("");
@@ -437,8 +440,8 @@
             : ui.tab === "advice" ? adviceTab(d, pf) : summaryTab(d, pf);
         box.innerHTML = `${head}
             ${kpis(d, pf)}
-            <div class="pi-tabs" role="tablist">${tabs.map(([k, label]) => `<button type="button" role="tab" aria-selected="${ui.tab === k}" class="pi-tab ${ui.tab === k ? "active" : ""}" data-pitab="${k}"><span data-no-i18n>${esc(T(label))}</span>${k === "items" ? ` <small>${num(d.unique_count)}</small>` : ""}</button>`).join("")}</div>
-            <div class="pi-body">${body}</div>
+            <div class="pi-tabs" role="tablist">${tabs.map(([k, label]) => `<button type="button" role="tab" aria-selected="${ui.tab === k}" class="pi-tab ${ui.tab === k ? "active" : ""}" data-pitab="${k}" id="piTab-${k}" aria-controls="piBody" tabindex="${ui.tab === k ? 0 : -1}"><span data-no-i18n>${esc(T(label))}</span>${k === "items" ? ` <small>${num(d.unique_count)}</small>` : ""}</button>`).join("")}</div>
+            <div class="pi-body" id="piBody" role="tabpanel" aria-labelledby="piTab-${ui.tab}">${body}</div>
             <p class="ma-note">${esc(T("Değer, Skinport'taki güncel satış fiyatlarıyla hesaplanır. Float, Doppler fazı ve çıkartmalar hesaba katılmaz; satılamayan eşyalar (madalya, rozet) toplam değere dahil değildir."))} ${esc(T("Geçmiş değerler, bugünkü eşyaların o tarihlerdeki ortalama fiyatlarıyla hesaplanır (o gün envanterde ne olduğu bilinmez)."))}</p>`;
         if (opts.focusSearch) {
             const s = box.querySelector("#piSearch");
@@ -452,23 +455,38 @@
     function bind(box) {
         if (bound === box) return;
         bound = box;
+        // Kutu baştan çizilir: klavye odağı ve yana kaydırma aynı yerde kalsın
+        const again = selector => {
+            const left = box.querySelector(".pi-table-wrap")?.scrollLeft || 0;
+            render(current, box);
+            const wrap = box.querySelector(".pi-table-wrap");
+            if (wrap) wrap.scrollLeft = left;
+            box.querySelector(selector)?.focus({ preventScroll: true });
+        };
         box.addEventListener("click", event => {
             const tab = event.target.closest("[data-pitab]");
-            if (tab) { ui.tab = tab.dataset.pitab; render(current, box); return; }
+            if (tab) { ui.tab = tab.dataset.pitab; again(`[data-pitab="${ui.tab}"]`); return; }
             const g = event.target.closest("[data-pigroup]");
-            if (g) { ui.group = g.dataset.pigroup; render(current, box); return; }
+            if (g) { ui.group = g.dataset.pigroup; again(`[data-pigroup="${CSS.escape(ui.group)}"]`); return; }
             const mv = event.target.closest("[data-moves]");
-            if (mv) { ui.moves = mv.dataset.moves; render(current, box); return; }
+            if (mv) { ui.moves = mv.dataset.moves; again(`[data-moves="${ui.moves}"]`); return; }
             const th = event.target.closest("[data-pisort]");
             if (th) {
                 const key = th.dataset.pisort;
                 if (ui.sort === key) ui.dir = -ui.dir;
                 else { ui.sort = key; ui.dir = key === "name" || key === "float" ? 1 : -1; }
-                render(current, box);
-                box.querySelector(`[data-pisort="${key}"] button`)?.focus({ preventScroll: true });
+                again(`[data-pisort="${key}"] button`);
             }
         });
         box.addEventListener("keydown", event => {
+            const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
+            const on = event.target.closest("[data-pitab]");
+            if (on && step) {
+                const list = [...box.querySelectorAll("[data-pitab]")];
+                event.preventDefault();
+                list[(list.indexOf(on) + step + list.length) % list.length].click();
+                return;
+            }
             const row = event.target.closest("tr[data-skin], tr[data-case]");
             if (row && event.target === row && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); row.click(); }
         });

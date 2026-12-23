@@ -185,20 +185,38 @@
         return "j:" + JSON.stringify(item);
     }
 
+    // Aynı alarm iki tarafta farklıysa: kullanıcının son düzenlemesi (duraklatma, yeni
+    // hedef) kazanır; ikisi de aynı düzenlemedeyse tetiklenmiş olan. Karar verilemezse null.
+    function pickAlert(a, b) {
+        if (!a || !b || typeof a !== "object" || typeof b !== "object" || !a.condition || !b.condition
+            || a.target_price == null || b.target_price == null || a.alert_id != null || b.alert_id != null) return null;
+        const ta = Date.parse(a.updated_at) || 0, tb = Date.parse(b.updated_at) || 0;
+        if (ta !== tb) return ta > tb ? a : b;
+        if (Boolean(a.triggered_at) !== Boolean(b.triggered_at)) return a.triggered_at ? a : b;
+        return null;
+    }
+
+    // İki cihaz aynı alarmı ayrı ayrı tetiklediyse geçmişte tek satır kalır.
+    function dropTwinNotices(list) {
+        const seen = new Set();
+        return list.filter((n) => {
+            if (!n || typeof n !== "object" || n.alert_id == null) return true;
+            const key = [n.alert_id, n.condition, Number(n.target_price)].join("|");
+            return !seen.has(key) && Boolean(seen.add(key));
+        });
+    }
+
     // İki değer de liste ya da nesneyse birleştir; değilse null (birleşemez).
     function mergeValues(localStr, serverStr) {
         let a, b;
         try { a = JSON.parse(localStr); b = JSON.parse(serverStr); } catch (e) { return null; }
         if (Array.isArray(a) && Array.isArray(b)) {
-            const seen = new Set();
-            const out = [];
+            const seen = new Map();
             for (const it of a.concat(b)) {
                 const k = itemKey(it);
-                if (seen.has(k)) continue;
-                seen.add(k);
-                out.push(it);
+                seen.set(k, seen.has(k) ? pickAlert(seen.get(k), it) || seen.get(k) : it);
             }
-            return JSON.stringify(out);
+            return JSON.stringify(dropTwinNotices([...seen.values()]));
         }
         if (a && b && typeof a === "object" && typeof b === "object" && !Array.isArray(a) && !Array.isArray(b)) {
             return JSON.stringify(Object.assign({}, b, a));
@@ -254,13 +272,14 @@
         for (const [k, it] of first) {
             if (second.has(k)) {
                 // Bu tarafta değişmemişse diğer tarafın (değişmiş olabilir) hali alınır.
-                out.set(k, had(k) && hash(JSON.stringify(it)) === old[hash(k)] ? second.get(k) : it);
+                out.set(k, pickAlert(it, second.get(k))
+                    || (had(k) && hash(JSON.stringify(it)) === old[hash(k)] ? second.get(k) : it));
             } else if (!had(k)) {
                 out.set(k, it);               // yeni eklenmiş
             }                                 // ortak halde vardı: diğer tarafta silinmiş
         }
         for (const [k, it] of second) if (!first.has(k) && !had(k)) out.set(k, it);
-        if (Array.isArray(a)) return JSON.stringify([...out.values()]);
+        if (Array.isArray(a)) return JSON.stringify(dropTwinNotices([...out.values()]));
         const obj = {};
         for (const [k, v] of out) {
             Object.defineProperty(obj, k.slice(2), { value: v, enumerable: true, configurable: true, writable: true });
@@ -470,7 +489,7 @@
         } catch (e) { /* abonelik yok */ }
         const keep = new Set(["cs2AdminToken", "cs2StoreMode", "cs2PushOff", "cs2Lang", "cs2Theme"]);
         for (const key of Object.keys(storage)) {
-            if (key.startsWith("cs2") && !keep.has(key)) rawRemove.call(storage, key);
+            if ((key.startsWith("cs2") && !keep.has(key)) || key === "spAlertPrices") rawRemove.call(storage, key);
         }
     }
 

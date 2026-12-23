@@ -4,8 +4,7 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from .. import deploy, push
-from ..schemas import Price
-from .public import SkinRef
+from ..schemas import Price, SkinRef
 
 router = APIRouter()
 
@@ -28,13 +27,15 @@ class PushAlert(SkinRef):
     condition: str = Field(pattern="^(above|below)$")
     target_price: Price
     is_active: int = 1
+    paused: bool = False         # kullanıcı durdurdu (is_active 0 tetiklenmiş de olabilir)
 
 
 class SyncBody(BaseModel):
     subscription: Subscription
     alerts: list[PushAlert] | None = Field(default=None, max_length=push.MAX_ALERTS)
-    mode: str = Field(default="browser", pattern="^(browser|server)$")
-    lang: str = Field(default="tr", pattern="^(tr|en)$")
+    # Boşsa kayıtlı olan kalır: sw.js aboneliği yenilerken kipi ve dili bilmez.
+    mode: str | None = Field(default=None, pattern="^(browser|server)$")
+    lang: str | None = Field(default=None, pattern="^(tr|en)$")
     old_endpoint: str | None = Field(default=None, max_length=1000)
 
 

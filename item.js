@@ -174,6 +174,56 @@ const gapSegment = {
     }
 };
 
+// Bu skinin aktif alarmları (item-extras.js doldurur). Eksen alarma göre değişmez:
+// hedef görünen aralığın dışındaysa çizilmez, grafiğin altında yazılır.
+function alarmTargets() {
+    return [...new Set((window.SP_ITEM_ALERTS || []).map(alert => Number(alert.target_price)))]
+        .filter(target => target > 0).sort((a, b) => b - a);
+}
+
+function targetFits(target, scale) {
+    return target >= scale.min && target <= scale.max;
+}
+
+const alarmLines = {
+    id: "ipAlarmLines",
+    afterDatasetsDraw(chart) {
+        const { ctx, chartArea: area, scales } = chart;
+        if (!area || !chart.data.labels.length) return;
+        ctx.save();
+        ctx.font = "600 12px 'IBM Plex Sans', sans-serif";
+        ctx.textBaseline = "middle";
+        ctx.textAlign = "left";
+        ctx.lineWidth = 1;
+        let lastLabel = -Infinity;
+        alarmTargets().filter(target => targetFits(target, scales.y)).forEach(target => {
+            const y = Math.round(scales.y.getPixelForValue(target)) + 0.5;
+            ctx.strokeStyle = chartColor("actual");
+            ctx.beginPath();
+            ctx.moveTo(area.left, y);
+            ctx.lineTo(area.right, y);
+            ctx.stroke();
+
+            const labelY = y - area.top < 34 ? y + 11 : y - 11;   // üstte olay rozetleri var
+            if (labelY - lastLabel < 16) return;                  // yazılar üst üste binmesin
+            lastLabel = labelY;
+            const text = ipText("Alarm ", "Alert ") + formatPrice(target);
+            ctx.fillStyle = chartColor("surface");
+            ctx.fillRect(area.left + 4, labelY - 8, ctx.measureText(text).width + 8, 16);
+            ctx.fillStyle = chartColor("actual");
+            ctx.fillText(text, area.left + 8, labelY);
+        });
+        ctx.restore();
+    }
+};
+
+// Alarm eklenince ya da silinince: veri aynı, yalnız çizgi ve açıklama yenilenir.
+function refreshAlarmLines() {
+    if (!priceChart || !dailySeries) return;
+    priceChart.update("none");
+    describePriceChart(periodRecords(currentDays), priceChart.$eventDates || []);
+}
+
 function chartAxes(formatTick) {
     return {
         x: {
@@ -249,7 +299,8 @@ function initializeCharts() {
                     title: tooltipTitle,
                     label: context => `${context.dataset.label}: ${formatPrice(context.raw)}`
                 }
-            })
+            }),
+            plugins: [alarmLines]
         });
 
         renderChartLegend("priceChartLegend", priceChart);
@@ -473,6 +524,11 @@ function splitEstimates(records) {
     dailySeries.estimateDays = [...byDay.keys()].sort();
 }
 
+// Son kayıt gerçek Steam satışı değil, Skinport'tan tahmin mi?
+function lastIsEstimate() {
+    return Boolean(dailySeries?.estimateDays?.includes(dailySeries.last));
+}
+
 // Dönemin başı: son kayıt tazeyse ondan, eskiyse bugünden geriye sayılır.
 function periodStart(days) {
     if (!dailySeries) return "";
@@ -564,21 +620,22 @@ async function loadItemDetails() {
         }
 
         // Fiyat
-        const currentPrice =
+        const currentPrice = toNumber(
             item.lowest_price ??
             item.steam_price ??
-            item.price;
+            item.price);
+        const known = currentPrice > 0;   // 0 "fiyat yok" demektir; "$0.00" gösterme
 
-        setText("itemPrice", formatPrice(currentPrice));
-
-        // Değişim
-
-        updatePriceStatus(item);
+        setText("itemPrice", known ? formatPrice(currentPrice) : "--");
+        updatePriceStatus(item, known);
+        window.SP_ITEM_PRICE = known ? currentPrice : null;
 
     } catch (error) {
         console.error("Item details error:", error);
         setText("priceMessage", ipText("Fiyat bilgisi yüklenemedi.", "The price could not be loaded."));
+        window.SP_ITEM_PRICE = null;
     }
+    document.dispatchEvent(new CustomEvent("cs2:item-price"));   // alarm formu (item-extras.js)
 }
 
 /* ==========================================
@@ -767,7 +824,7 @@ async function loadMarketSnapshot() {
 
         setText(
             "detailMarketVolume",
-            volume ?? "--"
+            volume || "--"
         );
 
         renderPriceAge(data.fetched_at);
@@ -862,7 +919,7 @@ function parseMarketPrice(value) {
    PRICE STATUS
    ========================================== */
 
-function updatePriceStatus(item) {
+function updatePriceStatus(item, known = true) {
     const T = text => (window.t ? window.t(text) : text);
     const statusElement = getElement("priceStatus");
     const estimated = (item.source || item.price_source) === "skinport_estimate" || item.price_status === "skinport";
@@ -877,6 +934,17 @@ function updatePriceStatus(item) {
     const source = item.source || item.price_source || "";
     const status = item.price_status || "";
     let label, cls, message;
+    // Canlı istek cevap verdiyse "source" doludur; yoksa listedeki kaydın yaşına bakılır:
+    // eski bir kayıt "canlı" diye gösterilmesin.
+    const fresh = item.source ? !item.stale : status === "fresh";
+
+    if (!known) {
+        statusElement.textContent = ipText("Fiyat yok", "No price");
+        statusElement.className = "status-warning";
+        setText("priceMessage", ipText("Bu skinin fiyatı şu an alınamıyor. Biraz sonra tekrar bak.",
+            "This skin's price is not available right now. Check again shortly."));
+        return;
+    }
 
     if (source === "skinport_estimate" || status === "skinport") {
         label = "TAHMİNİ (SKINPORT)";
@@ -884,7 +952,7 @@ function updatePriceStatus(item) {
         const sp = Number(item.skinport_price);
         message = T("Steam fiyatı alınamadı. Bu, Skinport verisinden hesaplanan bir tahmindir; gerçek Steam fiyatından farklı olabilir.")
             + (Number.isFinite(sp) && sp > 0 ? ` (Skinport: ${formatPrice(sp)})` : "");
-    } else if (["steam_live", "steam_cache"].includes(source) || (!source && status === "fresh")) {
+    } else if (fresh && ["steam_live", "steam_cache", ""].includes(source)) {
         label = "CANLI STEAM";
         cls = "status-live";
         message = T("Steam Market'ten alınan güncel fiyat.");
@@ -923,7 +991,7 @@ async function loadPriceHistory() {
         renderHeroChanges();
 
         // 7 günde çizilecek kadar kayıt yoksa boş grafik yerine ilk dolu dönemi aç.
-        await changeChart([currentDays, 30, 90, 365].find(days => periodRecords(days).length >= 4) || currentDays);
+        await changeChart([currentDays, 30, 90, 365, 9999].find(days => periodRecords(days).length >= 4) || currentDays);
 
         // Tahmin geçmişten önce yüklendiyse "Gerçek fiyat (son 60 gün)" çizgisi boş kalıyordu.
         if (lastPredictionResult) {
@@ -1020,9 +1088,13 @@ function describePriceChart(records, dates) {
     const last = prices[prices.length - 1];
     const change = percentText((last / first - 1) * 100);
 
-    const summary = ipText(
-        `${formatPrice(first)} → ${formatPrice(last)} (${change}). En düşük ${formatPrice(low)} (${lowDay}), en yüksek ${formatPrice(high)} (${highDay}).`,
-        `${formatPrice(first)} → ${formatPrice(last)} (${change}). Low ${formatPrice(low)} (${lowDay}), high ${formatPrice(high)} (${highDay}).`);
+    const estimatedEnd = lastIsEstimate() ? ipText(", tahmini", ", estimated") : "";
+    const summary = records.length === 1 ? ipText(
+        `Bu dönemde tek kayıt var: ${formatPrice(last)} (${lowDay}${estimatedEnd}). Değişim hesaplanamaz.`,
+        `Only one record in this period: ${formatPrice(last)} (${lowDay}${estimatedEnd}). No change can be calculated.`)
+        : ipText(
+        `${formatPrice(first)} → ${formatPrice(last)} (${change}${estimatedEnd}). En düşük ${formatPrice(low)} (${lowDay}), en yüksek ${formatPrice(high)} (${highDay}).`,
+        `${formatPrice(first)} → ${formatPrice(last)} (${change}${estimatedEnd}). Low ${formatPrice(low)} (${lowDay}), high ${formatPrice(high)} (${highDay}).`);
     setText("priceChartSummary", summary);
     if (canvas) canvas.setAttribute("aria-label", ipText("Fiyat grafiği. ", "Price chart. ") + summary);
 
@@ -1047,6 +1119,16 @@ function describePriceChart(records, dates) {
     if (estimates.length) notes.push(ipText(
         `Tahmini çizgi: Steam fiyatı alınamayan ${estimates.length} gün, Skinport fiyatından hesaplandı.`,
         `Estimated line: ${estimates.length} ${estimates.length === 1 ? "day" : "days"} without a Steam price, worked out from Skinport.`));
+    if (priceChart) {
+        const targets = alarmTargets();
+        const listed = values => values.map(value => formatPrice(value)).join(", ");
+        const drawn = targets.filter(target => targetFits(target, priceChart.scales.y));
+        const outside = targets.filter(target => !targetFits(target, priceChart.scales.y));
+        if (drawn.length) notes.push(ipText(`Yatay düz çizgi: alarm hedefin (${listed(drawn)}).`,
+            `Solid horizontal line: your alert target (${listed(drawn)}).`));
+        if (outside.length) notes.push(ipText(`Alarm hedefin (${listed(outside)}) bu grafiğin aralığı dışında, o yüzden çizilmedi.`,
+            `Your alert target (${listed(outside)}) is outside this chart's range, so it is not drawn.`));
+    }
     setText("priceChartNote", notes.join(" "));
 }
 
@@ -1166,7 +1248,7 @@ function updateLocalStats(history) {
     setText("averagePrice", formatPrice(average));
     setText("firstPrice", formatPrice(firstPrice));
     setText("lastPrice", formatPrice(lastPrice));
-    setText("periodChange", formatPercent(change));
+    setText("periodChange", prices.length > 1 ? formatPercent(change) : "--");
     setText("dataPoints", prices.length);
     setText("insightPoints", prices.length);
     setText("priceRange", formatPrice(highest - lowest));
@@ -1187,7 +1269,12 @@ function updateLocalStats(history) {
         setText("volatility", "--");
     }
 
-    updateTrend(change);
+    if (prices.length > 1) {
+        updateTrend(change);
+    } else {
+        setText("trendDirection", "Veri Yok");
+        setText("trendDescription", "Bu dönem için yeterli fiyat verisi bulunamadı.");
+    }
 }
 
 /* ==========================================
@@ -1550,6 +1637,9 @@ function renderPrediction(result) {
     lastPredictionResult = result;
 
     setText("forecastCurrentPrice", formatPrice(current));
+    setText("forecastCurrentLabel", lastIsEstimate()
+        ? ipText("Tahmini Steam fiyatı", "Estimated Steam price")
+        : ipText("Şu anki Steam fiyatı", "Steam price now"));
     setText("forecastExpectedPrice", formatPrice(end.price));
     setText("forecastChange", percentText(change));
     setText("forecastRange", hasRange
@@ -1659,6 +1749,8 @@ function renderMainForecast(view, message, result) {
     add("p", "ip-muted", (flat
         ? ipText("Hiçbir model “fiyat aynı kalır” varsayımını geçemedi; bu bir yön beklentisi değildir. ",
             "No model beat the “price stays the same” assumption, so this is not a view on direction. ") : "")
+        + (lastIsEstimate() ? ipText("Bugünkü fiyat Skinport'tan hesaplanan bir tahmindir. ",
+            "Today's price is itself an estimate worked out from Skinport. ") : "")
         + ipText("Kaynak: Steam satış geçmişi. Geçmiş fiyatlardan hesaplanan bir tahmindir, yatırım tavsiyesi değildir.",
             "Source: Steam sales history. An estimate from past prices, not investment advice."));
 }

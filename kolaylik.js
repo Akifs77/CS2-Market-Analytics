@@ -376,8 +376,12 @@ window.SPPageUrl = function () {
     function toggleSkinFav(name) {
         const favs = getSkinFavs();
         const i = favs.indexOf(name);
+        if (i < 0 && favs.length >= 30) {      // en eskisini sessizce silme
+            toast(window.I18N && window.I18N.lang === "en" ? "You can keep up to 30 favorites. Remove one first." : "En fazla 30 favori tutulur. Önce birini çıkar.", "error");
+            return;
+        }
         if (i >= 0) favs.splice(i, 1); else favs.unshift(name);
-        save(SKIN_FAV_KEY, favs.slice(0, 30));
+        save(SKIN_FAV_KEY, favs);
         toast(i >= 0 ? T("Favorilerden çıkarıldı") : T("Favorilere eklendi"));
         afterFavChange();
     }
@@ -456,7 +460,7 @@ window.SPPageUrl = function () {
     function tableToCSV(table) {
         const rows = [];
         table.querySelectorAll("tr").forEach(tr => {
-            const cells = Array.from(tr.children).filter(c => !c.classList.contains("ov-col-spark"));
+            const cells = Array.from(tr.children).filter(c => !c.classList.contains("ov-col-spark") && !c.classList.contains("ma-empty"));
             if (!cells.length) return;
             const vals = cells.map(c => {
                 // satır içindeki alt bilgileri (aşınma, rozet) " · " ile birleştir
@@ -469,7 +473,7 @@ window.SPPageUrl = function () {
     }
 
     function downloadCSV(table, base) {
-        if (!table || !table.querySelector("tbody tr")) { toast(T("İndirilecek veri yok")); return; }
+        if (!table || !table.querySelector("tbody tr td:not(.ma-empty)")) { toast(T("İndirilecek veri yok")); return; }
         const csv = "﻿" + tableToCSV(table);
         const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
         window.SPSave(blob, `${base}-${new Date().toISOString().slice(0, 10)}.csv`, () => {
@@ -719,6 +723,13 @@ window.SPPageUrl = function () {
                 button.addEventListener("click", () => {
                     window.SPDialog?.closeAll();
                     openTab(tab);
+                    if (kind === "alert" && typeof window.SPAlarm?.open === "function") {
+                        window.SPAlarm.open({
+                            ...(d.tracked_id ? { item_id: Number(d.tracked_id) } : { market_hash_name: d.name }),
+                            item_name: d.name, price: d.price
+                        });
+                        return;
+                    }
                     window.SkinPickers?.[kind]?.choose({ ref, label: d.name, price: d.price });
                     focusLater($(field));
                 });
@@ -747,6 +758,10 @@ window.SPPageUrl = function () {
             }
             renderAlerts();
         }
+
+        document.addEventListener("cs2:alarm-list", event => {
+            if (event.detail.alerts) { alerts = event.detail.alerts; renderAlerts(); }
+        });
 
         function renderAlerts() {
             const list = $("klAlertList");
@@ -902,9 +917,13 @@ window.SPPageUrl = function () {
                 }
                 case "compare": openTab("compare"); window.scrollTo({ top: 0, behavior: "smooth" }); break;
                 case "csv": {
-                    const active = document.querySelector(".tab-content.active");
-                    const tbl = active && active.id === "tab-market" ? document.querySelector("#allSkinsPanel .ma-table") : $("ovBoard");
-                    downloadCSV(tbl, active && active.id === "tab-market" ? "cs2-tum-skinler" : "cs2-piyasa-tablosu");
+                    // Açık sekmenin tablosu; tablosu olmayan sekmede başka sekmenin verisi inmesin
+                    const [tbl, base] = {
+                        "tab-overview": [$("ovBoard"), "cs2-piyasa-tablosu"],
+                        "tab-market": [document.querySelector("#allSkinsPanel .ma-table"), "cs2-tum-skinler"],
+                        "tab-cases": [document.querySelector("#casesPanel .ma-table"), "cs2-kasalar"]
+                    }[document.querySelector(".tab-content.active")?.id] || [];
+                    downloadCSV(tbl, base);
                     break;
                 }
                 case "share": copyLink(); break;
@@ -939,6 +958,7 @@ window.SPPageUrl = function () {
         // --- CSV düğmeleri ---
         addCsvButton($("ovBoard"), "cs2-piyasa-tablosu", ".overview-chart-card");
         addCsvButton(document.querySelector("#allSkinsPanel .ma-table"), "cs2-tum-skinler", "#allSkinsPanel");
+        addCsvButton(document.querySelector("#casesPanel .ma-table"), "cs2-kasalar", "#casesPanel");
 
         // --- başlat ---
         setupTips();

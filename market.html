@@ -59,6 +59,7 @@
     <link rel="stylesheet" href="tradeup.css">
     <link rel="stylesheet" href="loadout.css">
     <link rel="stylesheet" href="defter.css">
+    <link rel="stylesheet" href="alarm.css">
     <script src="i18n-dict.js"></script>
     <script src="i18n.js"></script>
     <script>
@@ -874,7 +875,6 @@
                         <span class="eyebrow">GÖRELİ PERFORMANS</span>
                         <h2>Skin Karşılaştırma</h2>
                     </div>
-                    <span class="data-label">YAN YANA ANALİZ</span>
                 </div>
 
                 <p class="section-description">
@@ -993,7 +993,6 @@
                         <span class="eyebrow">GEÇMİŞ VERİ</span>
                         <h2>Fiyat Geçmişi</h2>
                     </div>
-                    <span class="data-label">FİYAT ANALİZİ</span>
                 </div>
 
                 <p class="section-description">
@@ -1241,17 +1240,26 @@
                 </div>
 
                 <p class="section-description">
-                    Hedef fiyat belirle, piyasa hareketlerini takip et.
+                    Hedef fiyat belirle, fiyat oraya gelince haber vereyim.
                 </p>
 
-                <div class="alert-form">
+                <div class="sa-status" id="alarmStatus">
+                    <div>
+                        <b></b>
+                        <p id="notificationMessage" role="status"></p>
+                    </div>
+                    <button id="enableNotificationsButton" class="sa-btn" type="button">BİLDİRİMLERİ AÇ</button>
+                </div>
+
+                <form class="alert-form" id="alertForm" novalidate autocomplete="off">
 
                     <div class="alert-input-group">
                         <label for="alertItemSearch">SKİN SEÇİMİ</label>
                         <div class="skin-picker" data-picker="alert">
-                                <input type="text" id="alertItemSearch" class="sp-input">
-                                <input type="hidden" id="alertItem">
-                            </div>
+                            <input type="text" id="alertItemSearch" class="sp-input">
+                            <input type="hidden" id="alertItem">
+                        </div>
+                        <p class="sa-hint" id="alertCurrent" hidden><span>Güncel fiyat</span> <b data-no-i18n></b> · <small></small></p>
                     </div>
 
                     <div class="alert-input-group">
@@ -1264,41 +1272,61 @@
 
                     <div class="alert-input-group">
                         <label for="alertTargetPrice">HEDEF FİYAT (USD)</label>
-                        <input
-                            type="number"
-                            id="alertTargetPrice"
-                            min="0.01"
-                            step="0.01"
-                            placeholder="25.00"
-                        >
+                        <input type="number" id="alertTargetPrice" inputmode="decimal" min="0.01" step="0.01"
+                            placeholder="25.00" aria-describedby="alertNow alertMessage">
+                        <p class="sa-hint" id="alertTargetEq" data-no-i18n></p>
                     </div>
 
-                    <button id="createAlertButton" type="button">
-                        ALARM OLUŞTUR
-                    </button>
+                    <div class="sa-chip-row" id="alertChips" role="group" aria-label="Hazır hedefler">
+                        <span>Güncel fiyata göre</span>
+                        <button type="button" class="sa-btn" data-pct="-20" data-no-i18n disabled>−20%</button>
+                        <button type="button" class="sa-btn" data-pct="-10" data-no-i18n disabled>−10%</button>
+                        <button type="button" class="sa-btn" data-pct="-5" data-no-i18n disabled>−5%</button>
+                        <button type="button" class="sa-btn" data-pct="10" data-no-i18n disabled>+10%</button>
+                        <button type="button" class="sa-btn" data-pct="20" data-no-i18n disabled>+20%</button>
+                    </div>
 
-                </div>
+                    <div class="sa-form-end">
+                        <div class="alert-input-group">
+                            <label for="alertNote">Not (isteğe bağlı)</label>
+                            <input type="text" id="alertNote" maxlength="80">
+                        </div>
+                        <button id="createAlertButton" type="submit">ALARM OLUŞTUR</button>
+                    </div>
 
-                <p id="alertNow" class="alert-now">Takip edilen skinlerde Steam fiyatı ya da tahmini, diğerlerinde Skinport fiyatı izlenir.</p>
+                </form>
 
-                <p id="alertMessage" class="alert-message"></p>
+                <p id="alertNow" class="alert-now" aria-live="polite">Takip edilen skinlerde Steam fiyatı ya da tahmini, diğerlerinde Skinport fiyatı izlenir.</p>
+
+                <p id="alertMessage" class="alert-message" role="status"></p>
 
                 <div class="alerts-list">
                     <div class="alerts-list-heading">
-                        <h3>Aktif Alarmlar</h3>
+                        <h3 id="alarmListTitle" tabindex="-1">Alarmlarım</h3>
 
                         <div class="alert-actions">
-                            <button id="enableNotificationsButton" type="button">
-                                BİLDİRİMLERİ AÇ
-                            </button>
-
                             <button id="refreshAlertsButton" type="button">
                                 YENİLE
                             </button>
                         </div>
                     </div>
 
-                    <p id="notificationMessage" class="alert-message"></p>
+                    <div class="sa-tools" id="alarmTools" hidden>
+                        <div class="sa-filters" role="group" aria-label="Duruma göre süz">
+                            <button type="button" class="sa-btn" data-filter="all" aria-pressed="true"><span>Tümü</span><i data-no-i18n>0</i></button>
+                            <button type="button" class="sa-btn" data-filter="active" aria-pressed="false"><span>Aktif</span><i data-no-i18n>0</i></button>
+                            <button type="button" class="sa-btn" data-filter="paused" aria-pressed="false"><span>Duraklatıldı</span><i data-no-i18n>0</i></button>
+                            <button type="button" class="sa-btn" data-filter="triggered" aria-pressed="false"><span>Tetiklendi</span><i data-no-i18n>0</i></button>
+                        </div>
+                        <button type="button" class="sa-btn sa-danger" id="alarmClearFired" hidden>Tetiklenenleri temizle</button>
+                        <div class="sa-sort">
+                            <label for="alarmSort">Sırala</label>
+                            <select id="alarmSort">
+                                <option value="near">Hedefe en yakın</option>
+                                <option value="new">En yeni</option>
+                            </select>
+                        </div>
+                    </div>
 
                     <div id="alertsContainer">
                         Alarmlar yükleniyor...
@@ -1333,14 +1361,14 @@
                         <input type="date" id="historyEndDate">
                     </div>
 
-                    <div class="history-filter-actions">
-                        <button id="filterHistoryButton" type="button">
+                    <div class="history-filter-actions sa-hist-end">
+                        <button id="filterHistoryButton" class="sa-btn" type="button">
                             FİLTRELE
                         </button>
-                        <button id="clearHistoryFilterButton" type="button">
+                        <button id="clearHistoryFilterButton" class="sa-btn" type="button">
                             FİLTREYİ TEMİZLE
                         </button>
-                        <button id="deleteHistoryButton" type="button">
+                        <button id="deleteHistoryButton" class="sa-btn" type="button">
                             GEÇMİŞİ SİL
                         </button>
                     </div>
@@ -1366,7 +1394,6 @@
                         <span class="eyebrow">PORTFÖY</span>
                         <h2>Envanterim</h2>
                     </div>
-                    <span class="data-label">KÂR / ZARAR</span>
                 </div>
 
                 <p class="section-description">
@@ -1495,7 +1522,6 @@
                         <span class="eyebrow">CS2 SKİN VERİTABANI</span>
                         <h2>Skin Kataloğu</h2>
                     </div>
-                    <span class="data-label">TÜM KATALOG</span>
                 </div>
 
                 <p class="section-description">
@@ -1718,6 +1744,7 @@
     <script src="kolaylik.js"></script>
     <script src="yayin.js"></script>
     <script src="skin-picker.js"></script>
+    <script src="alarm.js"></script>
     <script src="cases.js"></script>
     <script src="pros-inv.js"></script>
     <script src="pros.js"></script>

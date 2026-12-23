@@ -167,6 +167,19 @@
         });
     }
 
+    // Başlıktan seçilen sıralama kutuda yoksa (ör. satışı azdan çoğa) kutu boş kalmasın.
+    function paintSort(select, value) {
+        if (!select) return;
+        let extra = select.querySelector("option[data-from-head]");
+        if (extra && extra.value !== value) { extra.remove(); extra = null; }
+        if (!extra && !Array.from(select.options).some(o => o.value === value)) {
+            extra = new Option(L("Sütun başlığına göre", "By column header"), value);
+            extra.dataset.fromHead = "1";
+            select.add(extra);
+        }
+        select.value = value;
+    }
+
     // Telefonda gizlenen sütunların özeti: adın altındaki ve fiyatın altındaki küçük satır.
     const phoneSub = r => `<span class="ma-m"> · ${num(r.volume_30d)} ${L("satış", "sales")}</span>`;
     const phoneChange = r => `<small class="ma-m ma-m-ch ${pctClass(r.change_7d)}">${esc(T("7G"))} ${pct(r.change_7d)}</small>`;
@@ -222,12 +235,13 @@
 
     function trackedMatches(query) {
         if (typeof allItems === "undefined" || !Array.isArray(allItems) || !query) return [];
-        const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+        const words = norm(query).split(" ").filter(Boolean);      // İ/ı ve tire farkı takılmasın
+        if (!words.length) return [];
         return allItems.filter(item => {
             const name = norm(`${item.market_hash_name || ""} ${item.name || ""}`);
             return words.every(w => WEAR_WORD[w]
                 ? (item.wear || item.market_hash_name || "").includes(WEAR_WORD[w])
-                : name.includes(norm(w)));
+                : name.includes(w === "st" ? "stattrak" : w));
         }).slice(0, 3);
     }
 
@@ -281,7 +295,8 @@
             }
             html += `<div class="ma-dd-hint">${esc(T("İpucu: 'ak redline ft', 'st awp asiimov', 'kelebek fade', 'deagle blaze' gibi yazabilirsin."))}</div>`;
             box.innerHTML = html;
-            box.hidden = false;
+            search.active = -1;
+            showDropdown();
             return;
         }
 
@@ -334,8 +349,19 @@
         }
 
         box.innerHTML = html;
-        box.hidden = false;
         search.active = -1;
+        showDropdown();
+    }
+
+    function showDropdown() {
+        search.box.hidden = false;
+        search.input.setAttribute("aria-expanded", "true");
+        search.input.removeAttribute("aria-activedescendant");
+        search.box.querySelectorAll(".ma-dd-item").forEach((b, i) => {
+            b.id = "maDd" + i;
+            b.setAttribute("role", "option");
+            b.setAttribute("aria-selected", "false");
+        });
     }
 
     const fetchSuggestions = debounce(async query => {
@@ -354,7 +380,10 @@
 
     function closeDropdown() {
         if (search.box) search.box.hidden = true;
+        search.input?.setAttribute("aria-expanded", "false");
+        search.input?.removeAttribute("aria-activedescendant");
         search.active = -1;
+        search.lastQuery = null;      // yoldaki öneri cevabı kapanan listeyi geri açmasın
     }
 
     function chooseItem(index) {
@@ -379,11 +408,23 @@
     }
 
     function moveActive(step) {
+        if (search.box && search.box.hidden) { openDropdown(); return; }
         const buttons = search.box ? [...search.box.querySelectorAll(".ma-dd-item")] : [];
         if (!buttons.length) return;
+        if (search.active < 0 && step < 0) search.active = 0;      // ↑ ile sondan başla
         search.active = (search.active + step + buttons.length) % buttons.length;
-        buttons.forEach((b, i) => b.classList.toggle("active", i === search.active));
+        buttons.forEach((b, i) => {
+            b.classList.toggle("active", i === search.active);
+            b.setAttribute("aria-selected", String(i === search.active));
+        });
+        search.input.setAttribute("aria-activedescendant", buttons[search.active].id);
         buttons[search.active].scrollIntoView({ block: "nearest" });
+    }
+
+    function openDropdown() {
+        search.lastQuery = search.input.value.trim();
+        if (search.lastQuery) fetchSuggestions(search.lastQuery);
+        renderDropdown(search.lastQuery, null, null);
     }
 
     function setupSearch() {
@@ -392,6 +433,10 @@
         search.input = input;
         input.setAttribute("autocomplete", "off");
         input.setAttribute("spellcheck", "false");
+        input.setAttribute("role", "combobox");
+        input.setAttribute("aria-autocomplete", "list");
+        input.setAttribute("aria-expanded", "false");
+        input.setAttribute("aria-controls", "maDropdown");
         input.placeholder = T("Skin ara: ak redline ft, st awp asiimov, kelebek fade...");
 
         const area = input.closest(".search-area") || input.parentElement;
@@ -399,6 +444,9 @@
 
         const box = document.createElement("div");
         box.className = "ma-dropdown";
+        box.id = "maDropdown";
+        box.setAttribute("role", "listbox");
+        box.setAttribute("aria-label", T("Tüm skinler"));
         box.hidden = true;
         area.appendChild(box);
         search.box = box;
@@ -431,16 +479,13 @@
             tableQueryFromSearch(query);
         });
 
-        input.addEventListener("focus", () => {
-            search.lastQuery = input.value.trim();
-            if (search.lastQuery) fetchSuggestions(search.lastQuery);
-            renderDropdown(search.lastQuery, null, null);
-        });
+        input.addEventListener("focus", openDropdown);
+        input.addEventListener("blur", closeDropdown);      // Tab ile çıkınca liste açık kalmasın
 
         input.addEventListener("keydown", event => {
             if (event.key === "ArrowDown") { event.preventDefault(); moveActive(1); }
             else if (event.key === "ArrowUp") { event.preventDefault(); moveActive(-1); }
-            else if (event.key === "Escape") { closeDropdown(); }
+            else if (event.key === "Escape" && !box.hidden) { event.preventDefault(); closeDropdown(); }
             else if (event.key === "Enter") {
                 event.preventDefault();
                 if (search.active >= 0) {
@@ -479,7 +524,8 @@
 
         // Klavye kısayolu: "/" ile aramaya odaklan.
         document.addEventListener("keydown", event => {
-            if (event.key === "/" && !/input|textarea|select/i.test(document.activeElement?.tagName || "")) {
+            if (event.ctrlKey || event.metaKey || event.altKey || window.SPDialog?.isOpen()) return;      // pencere açıkken arka plan değişmesin
+            if (event.key === "/" && !/input|textarea|select/i.test(document.activeElement?.tagName || "") && !document.activeElement?.isContentEditable) {
                 const marketTab = document.querySelector('[data-tab="market"]');
                 if (marketTab && !$("tab-market")?.classList.contains("active")) marketTab.click();
                 event.preventDefault();
@@ -597,7 +643,7 @@
             el.setAttribute("aria-label", label === "Min" ? L("En düşük fiyat", "Lowest price") : L("En yüksek fiyat", "Highest price"));
         });
         set("maMinVolume", s.min_volume);
-        set("maSort", `${s.sort}:${s.order}`);
+        paintSort($("maSort"), `${s.sort}:${s.order}`);
         document.querySelectorAll("#maWearChips [data-wear]").forEach(b =>
             { b.classList.toggle("active", b.dataset.wear === s.wear); b.setAttribute("aria-pressed", String(b.dataset.wear === s.wear)); });
         syncFilterToggle();
@@ -651,8 +697,8 @@
             if (!el) return;
             el.addEventListener(el.tagName === "INPUT" ? "input" : "change", debounce(() => {
                 if (key === "variant") table.variantChosen = true;
-                table.state[key] = key.endsWith("_price") && el.value !== ""
-                    ? String(+(Number(el.value) / fxRate()).toFixed(4)) : el.value;
+                table.state[key] = !key.endsWith("_price") ? el.value
+                    : el.value !== "" && Number(el.value) >= 0 ? String(+(Number(el.value) / fxRate()).toFixed(4)) : "";
                 table.state.page = 1;
                 syncControls();
                 saveFilters();
@@ -749,6 +795,9 @@
             if (key === "variant" && skipVariant) return;
             if (value !== "" && value !== null && value !== undefined) params.set(key, value);
         });
+        // En düşük, en yüksekten büyük yazıldıysa boş liste yerine ikisinin arası (özet panelindeki gibi)
+        const { min_price: lo, max_price: hi } = table.state;
+        if (lo !== "" && hi !== "" && Number(lo) > Number(hi)) { params.set("min_price", hi); params.set("max_price", lo); }
         return params.toString();
     }
 
@@ -810,6 +859,7 @@
     function renderTable(data) {
         const body = $("maTableBody");
         const rows = data.rows || [];
+        if (data.page) table.state.page = data.page;      // sunucu son sayfaya çektiyse
         $("maCount").textContent = `${num(data.total)} ${T("sonuç")}`;
         const hint = $("maSearchHint");
         if (hint) hint.textContent = table.state.q ? `${num(data.total)} ${T("sonuç")}` : "";
@@ -1139,16 +1189,19 @@
         return window.ForecastExplain ? ForecastExplain.lang() : "tr";
     }
 
+    let deepSeq = 0;
+
     async function loadDeep(name, refresh) {
         const body = $("maDeepBody");
         if (!body) return;
+        const seq = ++deepSeq;
         body.textContent = T("Fiyat geçmişi yükleniyor...");
         try {
             const data = await getJSON(`/market/skin?name=${encodeURIComponent(name)}&history=1&lang=${fxLang()}${refresh ? "&refresh=1" : ""}`);
-            if (modalName !== name) return;
+            if (modalName !== name || seq !== deepSeq) return;
             renderDeep(data.history);
         } catch (error) {
-            if (modalName === name) body.textContent = backendHint(error);
+            if (modalName === name && seq === deepSeq) body.textContent = backendHint(error);
         }
     }
 
@@ -1315,16 +1368,19 @@
     }
 
     let loadedOnce = false;      // tablo en az bir kez geldi
+    let pulseSeq = 0;
 
     async function loadPulse() {
         const panel = $("marketPulse");
         if (!panel) return;
+        const seq = ++pulseSeq;      // fiyat aralığı hızlı değişince eski cevap yenisini ezmesin
         try {
             const range = getPulseRange();
             const qs = new URLSearchParams({ limit: "5" });
             if (range.min != null) qs.set("min_price", String(range.min));
             if (range.max != null) qs.set("max_price", String(range.max));
             const data = await getJSON("/market/movers?" + qs.toString());
+            if (seq !== pulseSeq) return;
             if (!data.total) scheduleRetry();
             $("mpTotal").textContent = data.total ? num(data.total) : "…";
             $("mpTotalSub").textContent = `${num(data.skins)} ${T("farklı skin")} · ${T("güncellendi")} ${ago(data.fetched_at)}`;
@@ -1345,6 +1401,7 @@
             $("mpTraded").innerHTML = moverList(data.most_traded, "volume");
             $("mpNote").textContent = "";
         } catch (error) {
+            if (seq !== pulseSeq) return;
             // İlk yüklemede hata olursa listeler "Yükleniyor..." yazısında kalmasın
             ["mpGainers", "mpLosers", "mpTraded"].forEach(id => {
                 if (!$(id).querySelector("[data-name]")) $(id).innerHTML = `<li class="ma-muted">–</li>`;
@@ -1560,6 +1617,8 @@
     }
 
     let weeklyData = null;
+    let weeklyTimer = null;
+    let weeklyTries = 0;
 
     function renderWeekly(data) {
         const fmt = iso => new Date(iso + "T00:00:00").toLocaleDateString(LOCALE, { day: "numeric", month: "short" });
@@ -1580,7 +1639,8 @@
             if (!data.cards || !data.cards.length) {
                 $("wsCards").innerHTML = `<div class="ma-muted">${esc(T("Tüm skin verisi ilk kez yükleniyor, birkaç saniye içinde gelecek..."))}</div>`;
                 scheduleRetry();
-                setTimeout(loadWeekly, 6000);
+                clearTimeout(weeklyTimer);
+                if (++weeklyTries <= 12) weeklyTimer = setTimeout(loadWeekly, 6000);
                 return;
             }
             weeklyData = data;
@@ -1667,7 +1727,7 @@
     window.MarketAll = {
         openSkin, reload: loadTable, refresh: refreshMarket, getFilters, applyFilters,
         // cases.js / pros.js aynı parçaları kullanır
-        ui: { L, errorText: backendHint, staleHint, setupHeads, paintHeads, forecastBox, priceSource, phoneSub, phoneChange, skinPage }
+        ui: { L, errorText: backendHint, staleHint, setupHeads, paintHeads, paintSort, forecastBox, priceSource, phoneSub, phoneChange, skinPage }
     };
 
     if (document.readyState === "loading") {

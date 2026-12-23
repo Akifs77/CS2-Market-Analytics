@@ -8,30 +8,46 @@
     <meta name="theme-color" content="#0a0c10">
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
     <link rel="manifest" href="/manifest.webmanifest">
+    <script>
+        // Kayıtlı dil ve tema. Bu sayfa internet yokken açılır: başka dosyaya bağlı değildir.
+        (function () {
+            var r = document.documentElement, l = null, t = null;
+            try { l = localStorage.getItem("cs2Lang"); t = localStorage.getItem("cs2Theme"); } catch (e) {}
+            if (l !== "tr" && l !== "en") l = /^\/en(\/|$)/.test(location.pathname) || !/^tr\b/i.test(navigator.language || "tr") ? "en" : "tr";
+            r.lang = l;
+            if (l === "en") document.title = "Offline | SkinPulse";
+            if (t === "light") r.dataset.theme = "light";
+        })();
+    </script>
     <style>
-        :root { color-scheme: dark; }
+        :root { --bg:#15171a; --text:#e9e7e2; --muted:#a5abb4; --line:#41474f; --y:#f4c20d; color-scheme: dark; }
+        html[data-theme="light"] { --bg:#fbfbf9; --text:#16181b; --muted:#5b6067; --line:#b9bcb6; --y:#7a5d00; color-scheme: light; }
         * { box-sizing: border-box; }
         body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px;
-               background: #15171a; color: #e9e7e2; font: 15px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif; }
-        main { max-width: 420px; text-align: center; }
-        img { border-radius: 8px; }
-        h1 { margin: 18px 0 6px; font-size: 22px; }
-        p { margin: 0 0 18px; color: #aab1bd; }
-        .en { font-size: 13px; color: #79808b; }
-        a, button { display: inline-block; margin: 4px; padding: 10px 16px; border-radius: 4px; border: 0;
-                    background: #f4c20d; color: #17140a; font: 700 14px/1 inherit; font-family: inherit;
-                    text-decoration: none; cursor: pointer; }
-        a.alt { background: transparent; color: #e9e7e2; border: 1px solid #3a4047; }
+               background: var(--bg); color: var(--text); font: 16px/1.6 "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif; }
+        main { max-width: 440px; }
+        img { display: block; border-radius: 8px; }
+        h1 { margin: 20px 0 6px; font-size: 24px; line-height: 1.25; }
+        p { margin: 0 0 22px; color: var(--muted); }
+        .acts { display: flex; flex-wrap: wrap; gap: 10px; }
+        a, button { display: inline-flex; align-items: center; min-height: 44px; padding: 0 18px; border-radius: 4px;
+                    border: 1px solid #f4c20d; background: #f4c20d; color: #17140a; font-family: inherit;
+                    font-size: 15px; font-weight: 600; text-decoration: none; cursor: pointer; }
+        a { background: none; color: var(--text); border-color: var(--line); }
+        a:focus-visible, button:focus-visible { outline: 2px solid var(--y); outline-offset: 2px; }
+        html[lang="tr"] main [lang="en"], html[lang="en"] main [lang="tr"] { display: none; }
     </style>
 </head>
 <body>
 <main>
-    <img src="/images/pwa/icon-192.png" alt="SkinPulse" width="72" height="72">
-    <h1>İnternet bağlantısı yok</h1>
-    <p>Bu sayfa henüz telefona kaydedilmedi. Daha önce açtığın piyasa sayfası çevrimdışı da açılır; bağlantı gelince fiyatlar kendiliğinden güncellenir.</p>
-    <p class="en">You're offline. Pages you opened before still work; prices refresh when you're back online.</p>
-    <button type="button" onclick="location.reload()">Tekrar dene</button>
-    <a class="alt" href="/market.html">Piyasa</a>
+    <img src="/images/pwa/icon-192.png" alt="SkinPulse" width="64" height="64">
+    <h1><span lang="tr">İnternet bağlantısı yok</span><span lang="en">You're offline</span></h1>
+    <p lang="tr">Bu sayfa cihazına kaydedilmemiş. Daha önce açtığın sayfalar son görülen fiyatlarla açılabilir. Bağlantı gelince bu sayfa kendiliğinden yenilenir.</p>
+    <p lang="en">This page isn't saved on your device. Pages you opened before may still open with the last prices seen. This page reloads by itself when you're back online.</p>
+    <div class="acts">
+        <button type="button" onclick="location.reload()"><span lang="tr">Tekrar dene</span><span lang="en">Try again</span></button>
+        <a href="/market.html"><span lang="tr">Piyasaya git</span><span lang="en">Go to market</span></a>
+    </div>
 </main>
 <script>window.addEventListener("online", function () { location.reload(); });</script>
 </body>

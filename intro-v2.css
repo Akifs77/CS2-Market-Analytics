@@ -486,6 +486,21 @@ body.iv .iv-b-top a:hover .iv-b-img img { transform: scale(1.04); }
 body.iv .iv-board-list li { animation: iv-in 0.22s ease-out both; }
 @keyframes iv-in { from { opacity: 0; } }
 
+/* Uzun ad iki satıra iner; alt satırdaki kısa etiketler bölünmez, sığmazsa bağlantı alta geçer */
+body.iv .iv-b-top .iv-b-name { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+body.iv .iv-board-empty { padding-left: 0; padding-right: 0; }
+body.iv .iv-board-foot { flex-wrap: wrap; gap: 6px 12px; }
+body.iv .iv-mood-label, body.iv .iv-mood b, body.iv .iv-board-more { white-space: nowrap; }
+
+/* Fiyatlar alınamadı: yeniden deneme düğmesi */
+body.iv .iv-again {
+    display: block; margin-top: 14px; min-height: 44px; padding: 0 18px;
+    border: 1px solid var(--i-border-2); border-radius: 4px; background: none;
+    color: var(--i-text); font: 600 15px var(--i-font); cursor: pointer;
+}
+body.iv .iv-again:hover { border-color: var(--i-muted); }
+body.iv .iv-board-list[aria-busy=true] .iv-again { opacity: 0.55; cursor: default; }
+
 /* 7 gün özeti: cümle solda, oran çubuğu tahtanın hizasında */
 body.iv .iv-breadth {
     display: grid;
@@ -558,6 +573,10 @@ body.iv .iv-final .i-btn[hidden] { display: none; }
     body.iv .iv-search { height: 54px; }
     body.iv .iv-search-btn { height: 44px; margin-right: 4px; }
     body.iv .iv-try a, body.iv .iv-cta a, body.iv .iv-board-more, body.iv .i-footer a { display: inline-flex; align-items: center; min-height: 44px; }
+    body.iv .i-brand { min-height: 44px; }
+    body.iv .iv-section-head a { display: inline-block; padding: 11px 0; }
+    /* Sürüm sayısı telefonda durum satırını ikiye böler ve başlığı kaydırırdı */
+    body.iv .iv-status-count { display: none; }
     body.iv .iv-board-foot { gap: 0; }
     body.iv .iv-hero { grid-template-columns: minmax(0, 1fr); gap: 18px; padding-bottom: 20px; }
     body.iv .iv-status { margin-bottom: 10px; font-size: 13px; }
@@ -565,6 +584,8 @@ body.iv .iv-final .i-btn[hidden] { display: none; }
     body.iv .iv-lead { margin-bottom: 18px; font-size: 16px; line-height: 1.5; }
     body.iv .iv-search-ico { margin: 0 0 0 14px; }
     body.iv .iv-try { gap: 0 16px; margin: 2px 0 0; align-items: center; line-height: 1.3; }
+    /* Örnekler tek satırda kalsın; diğer skinler aşağıdaki popüler listede */
+    body.iv .iv-try a:nth-of-type(n+3) { display: none; }
     body.iv .iv-board-head { padding-top: 0; gap: 0; }
     body.iv .iv-board-head h2 { margin: 0; flex: 1 0 100%; }
     body.iv .iv-tabs { gap: 20px; }
@@ -584,6 +605,15 @@ body.iv .iv-final .i-btn[hidden] { display: none; }
     body.iv .hs-intro { justify-content: center; gap: 0; }
     body.iv .iv-res-name { white-space: normal; line-height: 1.3; }
     body.iv .iv-res-price { font-size: 14px; }
+}
+
+/* Üst menüdeki "Piyasaya gir" bu genişlikte yok: buradaki bağlantı düğme olur (sarı yalnızca aramada) */
+@media (max-width: 480px) {
+    body.iv .iv-cta { align-items: center; margin-top: 6px; }
+    body.iv .iv-cta a:first-child {
+        padding: 0 18px; border: 1px solid var(--i-border-2); border-radius: 4px;
+        font-weight: 600; text-decoration: none;
+    }
 }
 
 @media (max-width: 350px) {

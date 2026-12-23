@@ -9,31 +9,17 @@ verisini görmez ve sunucu yeniden başlasa da veriler kaybolmaz.
 from datetime import datetime, timezone
 
 from fastapi import APIRouter
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field
 
 from .. import skin_prices
 from ..db import get_connection
-from ..pricing import current_item_price
-from ..schemas import MAX_ID, Price
+from ..pricing import item_price_info
+from ..schemas import Price, SkinRef
 from .inventory import evaluate_inventory
 
 router = APIRouter()
 
 MAX_ROWS = 200
-
-
-class SkinRef(BaseModel):
-    """Takip numarası ya da (takip edilmeyen skin için) market_hash_name."""
-    item_id: int | None = Field(default=None, gt=0, le=MAX_ID)
-    market_hash_name: str | None = Field(default=None, min_length=1, max_length=skin_prices.MAX_NAME)
-
-    @model_validator(mode="after")
-    def _one_of(self):
-        if self.item_id is None and self.market_hash_name is None:
-            raise ValueError("item_id ya da market_hash_name gerekli")
-        if self.item_id is not None:
-            self.market_hash_name = None
-        return self
 
 
 class BrowserAlert(SkinRef):
@@ -98,12 +84,13 @@ def evaluate_alerts(batch: AlertBatch):
             if item is None:
                 continue                 # takipten çıkarılmış skin
             if alert.item_id not in prices:
-                prices[alert.item_id] = current_item_price(alert.item_id)
-            current, label, can_fire = prices[alert.item_id], item["name"], True
+                prices[alert.item_id] = item_price_info(alert.item_id)
+            (current, can_fire), label = prices[alert.item_id], item["name"]
 
         row = alert.model_dump()
         row["item_name"] = label
         row["current_price"] = round(current, 2) if current else None
+        row["price_stale"] = bool(current) and not can_fire     # gösterilir ama alarm tetiklemez
 
         if row["is_active"] and current and can_fire:
             hit = (

@@ -2,7 +2,7 @@
 
 import pytest
 
-from server import deploy
+from server import deploy, skinport_fallback
 
 
 @pytest.fixture
@@ -56,6 +56,8 @@ def test_public_evaluate_endpoints_are_stateless(client, public):
         headers={"X-Admin-Token": "test-token"},
     ).json()
     item_id = item["id"]
+    # Canlıda olduğu gibi: Steam cevap vermeyince Skinport tahmini şimdiki zamanla kaydedilir.
+    skinport_fallback.save(item_id, {"price": 10.0})
     before = counts()
 
     res = client.post("/public/alerts/evaluate", json={"alerts": [

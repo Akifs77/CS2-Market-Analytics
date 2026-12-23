@@ -48,6 +48,10 @@
     const okColor = (c) => (/^#[0-9a-f]{6}$/i.test(c || "") ? c : "transparent");
     const L = (tr, en) => ((document.documentElement.lang || "").startsWith("en") ? en : tr);
     const finite = (v) => (v === null || v === undefined || v === "" || !Number.isFinite(Number(v)) ? null : Number(v));
+    // Fiyatlar USD saklanır; kutular ziyaretçinin seçtiği para birimini gösterir.
+    const fxRate = () => (window.cs2Currency?.active?.() ? Number(window.cs2Currency.rate) || 1 : 1);
+    const fxSign = () => (fxRate() !== 1 ? "₺" : "$");
+    const fxShow = (usd) => (usd === null || usd === undefined ? "" : String(+(usd * fxRate()).toFixed(2)));
     function wearFor(f) {
         if (f === null || f === undefined || !Number.isFinite(f)) return null;
         for (const [lim, name] of WEAR_LIMITS) if (f < lim) return name;
@@ -84,6 +88,7 @@
     const search = $("tuSearch");
     const list = $("tuResults");
     let results = [];
+    let resultsFor = "";      // listedeki sonuçların arama metni
     let active = -1;
     let searchCtrl = null;
     let searchTimer = null;
@@ -91,6 +96,7 @@
     function closeList() {
         list.hidden = true;
         search.setAttribute("aria-expanded", "false");
+        search.removeAttribute("aria-activedescendant");
         active = -1;
     }
 
@@ -127,11 +133,15 @@
             const data = await res.json();
             if (search.value.trim() !== q) return;
             results = data.results || [];
+            resultsFor = q;
             active = -1;
+            search.removeAttribute("aria-activedescendant");
+            if (document.activeElement !== search) return;      // kutudan çıkıldıysa liste açılmasın
             renderList();
         } catch (e) {
-            if (e.name === "AbortError") return;
+            if (e.name === "AbortError" || search.value.trim() !== q) return;
             results = [];
+            resultsFor = "";
             list.innerHTML = `<li class="tu-res-empty">${esc(T("Arama şu an yapılamadı."))}</li>`;
             list.hidden = false;
         }
@@ -185,6 +195,12 @@
         };
         if (e.key === "ArrowDown" && n) { e.preventDefault(); set((active + 1) % n); }
         else if (e.key === "ArrowUp" && n) { e.preventDefault(); set((active - 1 + n) % n); }
+        else if (e.key === "Enter" && resultsFor !== search.value.trim()) {
+            // Liste önceki yazıya ait: eski sonucu ekleme, yenisini hemen getir
+            e.preventDefault();
+            clearTimeout(searchTimer);
+            if (search.value.trim().length >= 2) runSearch(search.value.trim());
+        }
         else if (e.key === "Enter") { e.preventDefault(); pick(active >= 0 ? active : results.findIndex((r) => r.ok)); }
         else if (e.key === "Escape") closeList();
     });
@@ -199,10 +215,20 @@
 
     const slotsEl = $("tuSlots");
 
+    const marketOf = (i) => {
+        const input = lastCalc && lastCalc.inputs && lastCalc.inputs[i];
+        return input && state.slots[i] && input.name === state.slots[i].name ? input.market_price : null;
+    };
+    const pricePlaceholder = (i) => (marketOf(i) != null ? (Number(marketOf(i)) * fxRate()).toFixed(2) : L("piyasa", "market"));
+
+    // Hesap gelince yalnız piyasa ipuçları yenilenir: satırlar yeniden çizilirse yazılan sayı silinir.
+    function updatePlaceholders() {
+        slotsEl.querySelectorAll("[data-p]").forEach((input) => { input.placeholder = pricePlaceholder(Number(input.dataset.p)); });
+    }
+
     function renderSlots() {
         const n = need();
         $("tuCount").textContent = T(`${state.slots.length} / ${n} skin`);
-        const calcIn = (lastCalc && lastCalc.inputs) || [];
         if (!state.slots.length) {
             slotsEl.innerHTML = "";
         } else {
@@ -211,7 +237,6 @@
                 const lo = Number(info.min_float), hi = Number(info.max_float);
                 const hasRange = Number.isFinite(lo) && Number.isFinite(hi);
                 const wear = wearFor(s.float);
-                const market = calcIn[i] && calcIn[i].name === s.name ? calcIn[i].market_price : null;
                 const where = state.mode === "knife" ? info.crate : info.collection;
                 return `<li data-i="${i}">
                     <span class="tu-s-img">${info.image ? `<img src="${esc(info.image)}" alt="" loading="lazy">` : ""}</span>
@@ -220,11 +245,11 @@
                     <label class="tu-s-float"><span class="tu-lbl">${esc(T("Aşınma"))}</span>
                         <input type="number" inputmode="decimal" step="0.001" ${hasRange ? `min="${lo}" max="${hi}"` : "disabled"} value="${s.float ?? ""}" data-f="${i}" aria-label="${esc(T("Aşınma değeri"))}">
                         <em>${wear ? WEAR_SHORT[wear] : ""}</em></label>
-                    <label class="tu-s-price"><span class="tu-lbl">${esc(T("Alış"))}</span>
-                        <input type="number" inputmode="decimal" step="0.01" min="0" value="${s.price ?? ""}" placeholder="${market != null ? Number(market).toFixed(2) : (document.documentElement.lang || "").startsWith("en") ? "market" : "piyasa"}" data-p="${i}" aria-label="${esc(T("Alış fiyatı (boşsa piyasa fiyatı)"))}"></label>
+                    <label class="tu-s-price"><span class="tu-lbl">${esc(T("Alış"))} (${fxSign()})</span>
+                        <input type="number" inputmode="decimal" step="0.01" min="0" value="${fxShow(s.price)}" placeholder="${esc(pricePlaceholder(i))}" data-p="${i}" aria-label="${esc(T("Alış fiyatı (boşsa piyasa fiyatı)"))}"></label>
                     <span class="tu-s-act">
-                        <button type="button" class="ma-btn-sm" data-dup="${i}" title="${esc(T("Aynısından bir tane daha ekle"))}">+1</button>
-                        <button type="button" class="ma-btn-sm tu-del" data-del="${i}" aria-label="${esc(T("Kaldır"))}">×</button>
+                        <button type="button" class="ma-btn-sm" data-dup="${i}" title="${esc(T("Aynısından bir tane daha ekle"))}" aria-label="${esc(T("Aynısından bir tane daha ekle"))}: ${esc(s.name)}">+1</button>
+                        <button type="button" class="ma-btn-sm tu-del" data-del="${i}" aria-label="${esc(T("Kaldır"))}: ${esc(s.name)}">×</button>
                     </span>
                 </li>`;
             }).join("");
@@ -240,7 +265,11 @@
         } else {
             hint.textContent = T("Kontrat hazır. Aşınma ve alış fiyatını değiştirerek sonucu anında görebilirsin.");
         }
-        // Ortalama normalleştirilmiş aşınma
+        renderAverage();
+    }
+
+    // Ortalama normalleştirilmiş aşınma
+    function renderAverage() {
         const norms = state.slots.map((s) => {
             const lo = Number(s.info.min_float), hi = Number(s.info.max_float);
             return Number.isFinite(lo) && Number.isFinite(hi) && hi > lo && Number.isFinite(s.float) ? (s.float - lo) / (hi - lo) : 0;
@@ -257,12 +286,17 @@
             if (state.slots.length >= need()) { flash(T(`Kontrat dolu (${need()} skin).`)); return; }
             state.slots.splice(Number(dup.dataset.dup) + 1, 0, { ...s });
             changed();
+            slotsEl.querySelector(`[data-dup="${dup.dataset.dup}"]`)?.focus();
         } else if (del) {
-            state.slots.splice(Number(del.dataset.del), 1);
+            const at = Number(del.dataset.del);
+            state.slots.splice(at, 1);
             changed();
+            // Satır gitti: klavye odağı sıradaki silme düğmesine, liste bittiyse aramaya
+            (slotsEl.querySelector(`[data-del="${Math.min(at, state.slots.length - 1)}"]`) || search).focus({ preventScroll: true });
         }
     });
 
+    // Satır yerinde güncellenir: yeniden çizilse Tab ile geçilen kutu odağını kaybeder.
     slotsEl.addEventListener("change", (e) => {
         const f = e.target.dataset.f, p = e.target.dataset.p;
         if (f !== undefined) {
@@ -272,11 +306,17 @@
             if (!Number.isFinite(v)) v = defaultFloat(s.info);
             v = Math.min(hi, Math.max(lo, v));
             s.float = Math.round(v * 1e6) / 1e6;
-            changed();
+            e.target.value = s.float;
+            const wear = e.target.parentElement.querySelector("em");
+            if (wear) wear.textContent = WEAR_SHORT[wearFor(s.float)] || "";
+            renderAverage();
+            recalc();
         } else if (p !== undefined) {
             const v = parseFloat(String(e.target.value).replace(",", "."));
-            state.slots[Number(p)].price = Number.isFinite(v) && v >= 0 ? v : null;
-            changed();
+            const s = state.slots[Number(p)];
+            s.price = Number.isFinite(v) && v >= 0 ? v / fxRate() : null;
+            e.target.value = fxShow(s.price);
+            recalc();
         }
     });
 
@@ -294,6 +334,8 @@
 
     /* ---------- seçenekler ---------- */
 
+    const parked = {};      // öbür kontrat türünde yarım kalan skinler (yalnız bu ziyaret)
+
     function renderControls() {
         panel.querySelectorAll(".tu-seg [data-mode]").forEach((b) =>
             b.setAttribute("aria-checked", b.dataset.mode === state.mode ? "true" : "false"));
@@ -305,12 +347,17 @@
         $("tuSearch").placeholder = T(state.mode === "knife"
             ? "Gizli skin ekle: ör. asiimov, hyper beast, neo-noir…"
             : "Kontrata skin ekle: ör. redline, phoenix, p250…");
+        $("tuIdeasMax").querySelectorAll('option:not([value=""])').forEach((o) => {
+            o.textContent = fxSign() + Math.round(Number(o.value) * fxRate()).toLocaleString(L("tr-TR", "en-US"));
+        });
     }
 
     panel.querySelectorAll(".tu-seg [data-mode]").forEach((b) => b.addEventListener("click", () => {
         if (state.mode === b.dataset.mode) return;
+        // Nadirlik kuralları farklı: her türün kontratı ayrı durur, geri dönünce kaldığı yerden sürer.
+        parked[state.mode] = state.slots;
         state.mode = b.dataset.mode;
-        state.slots = []; // nadirlik kuralları farklı: kontrat baştan kurulur
+        state.slots = (parked[state.mode] || []).filter((s) => !state.stattrak || s.info.stattrak !== false);
         changed();
     }));
     $("tuStatTrak").addEventListener("change", (e) => {
@@ -417,14 +464,15 @@
                 const d = data && data.detail;
                 const en = (document.documentElement.lang || "").startsWith("en");
                 lastCalc = null;
-                resetResult(d && typeof d === "object" ? (en ? d.en : d.tr) : T("Hesap yapılamadı, biraz sonra tekrar dene."));
+                resetResult(d && (en ? d.en : d.tr) ? (en ? d.en : d.tr) : T("Hesap yapılamadı, biraz sonra tekrar dene."));
                 return;
             }
             lastCalc = data;
             renderResult(data);
-            renderSlots(); // piyasa fiyatı ipuçları
+            updatePlaceholders();
         } catch (e) {
             if (seq !== calcSeq) return;
+            lastCalc = null;
             resetResult(T("Sunucuya ulaşılamadı. Bağlantını kontrol edip tekrar dene."));
         }
     }
@@ -452,29 +500,35 @@
                 body.innerHTML = `<tr><td colspan="6" class="tu-empty">${esc(data.reason_text ? L(data.reason_text.tr, data.reason_text.en) : T("Bu seçimlerle hesaplanabilen kontrat bulunamadı."))}</td></tr>`;
                 return;
             }
-            body.innerHTML = ideasData.map((r, i) => {
-                const img = safeImg(r.image);
-                const where = state.mode === "knife" ? r.crate : r.collection;
-                return `<tr>
-                    <td><span class="tu-o-skin">
-                        <span class="tu-o-img">${img ? `<img src="${esc(img)}" alt="" loading="lazy">` : ""}</span>
-                        <span><b data-no-i18n>${need()} × ${esc(r.input)} <small class="tu-w">${esc(WEAR_SHORT[r.input_wear] || "")}</small></b>
-                        <small><i style="background:${okColor(r.rarity_color)}"></i><span data-no-i18n>${esc(where || "")}</span></small></span>
-                    </span></td>
-                    <td class="num">${money(r.cost)}<br><small>${esc(T(`tanesi ${money(r.input_price)}`))}</small></td>
-                    <td class="num">${money(r.ev_net)}</td>
-                    <td class="num ${cls(r.roi_percent)}">${finite(r.roi_percent) === null ? "—" : `${r.roi_percent > 0 ? "+" : ""}${r.roi_percent}%`}</td>
-                    <td class="num">${pctText(r.profit_probability, 0)}</td>
-                    <td class="num"><button type="button" class="ma-btn-sm" data-idea="${i}">${esc(T("Hesaplayıcıya al"))}</button></td>
-                </tr>`;
-            }).join("");
+            renderIdeas();
         } catch (e) {
             if (seq !== ideasSeq) return;
-            body.innerHTML = `<tr><td colspan="6" class="tu-empty">${esc(T("Liste şu an alınamadı."))}</td></tr>`;
+            ideasData = [];
+            body.innerHTML = `<tr><td colspan="6" class="tu-empty">${esc(T("Liste şu an alınamadı."))}<br><button type="button" class="ma-btn-sm" data-ideas-retry>${esc(L("Tekrar dene", "Try again"))}</button></td></tr>`;
         }
     }
 
+    function renderIdeas() {
+        $("tuIdeasBody").innerHTML = ideasData.map((r, i) => {
+            const img = safeImg(r.image);
+            const where = state.mode === "knife" ? r.crate : r.collection;
+            return `<tr>
+                <td><span class="tu-o-skin">
+                    <span class="tu-o-img">${img ? `<img src="${esc(img)}" alt="" loading="lazy">` : ""}</span>
+                    <span><b data-no-i18n>${need()} × ${esc(r.input)} <small class="tu-w">${esc(WEAR_SHORT[r.input_wear] || "")}</small></b>
+                    <small><i style="background:${okColor(r.rarity_color)}"></i><span data-no-i18n>${esc(where || "")}</span></small></span>
+                </span></td>
+                <td class="num">${money(r.cost)}<br><small>${esc(T(`tanesi ${money(r.input_price)}`))}</small></td>
+                <td class="num">${money(r.ev_net)}</td>
+                <td class="num ${cls(r.roi_percent)}">${finite(r.roi_percent) === null ? "—" : `${r.roi_percent > 0 ? "+" : ""}${r.roi_percent}%`}</td>
+                <td class="num">${pctText(r.profit_probability, 0)}</td>
+                <td class="num"><button type="button" class="ma-btn-sm" data-idea="${i}">${esc(T("Hesaplayıcıya al"))}</button></td>
+            </tr>`;
+        }).join("");
+    }
+
     $("tuIdeasBody").addEventListener("click", (e) => {
+        if (e.target.closest("[data-ideas-retry]")) { loadIdeas(); return; }
         const btn = e.target.closest("[data-idea]");
         if (!btn) return;
         const r = ideasData[Number(btn.dataset.idea)];
@@ -487,7 +541,7 @@
         state.slots = [];
         for (let k = 0; k < need(); k++) state.slots.push({ name: r.input, float: r.input_float, price: null, info });
         changed();
-        panel.scrollIntoView({ behavior: "smooth", block: "start" });
+        panel.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
     });
     $("tuIdeasMax").addEventListener("change", loadIdeas);
 
@@ -513,17 +567,23 @@
         }
     }
 
+    let collSeq = 0;
     async function loadCollection(name) {
+        const seq = ++collSeq;
         const body = $("tuCollBody");
         body.innerHTML = `<p class="tu-empty">${esc(T("Yükleniyor…"))}</p>`;
         try {
             const qs = new URLSearchParams({ name, stattrak: state.stattrak ? "true" : "false" });
             const res = await fetch(`${API_URL}/tradeup/collection?${qs}`);
-            if (!res.ok) throw new Error(res.status);
-            collData = await res.json();
+            if (!res.ok) throw Object.assign(new Error(res.status), { status: res.status });
+            const data = await res.json();
+            if (seq !== collSeq) return;
+            collData = data;
             renderCollection();
         } catch (e) {
-            body.innerHTML = `<p class="tu-empty">${esc(T("Bu koleksiyon bulunamadı."))}</p>`;
+            if (seq !== collSeq) return;
+            collData = null;
+            body.innerHTML = `<p class="tu-empty">${esc(e.status === 404 ? T("Bu koleksiyon bulunamadı.") : T("Liste şu an alınamadı."))}</p>`;
         }
     }
 
@@ -548,8 +608,14 @@
     }
 
     $("tuCollInput").addEventListener("change", (e) => {
-        const name = e.target.value.trim();
-        if (collList && collList.some((c) => c.name === name)) loadCollection(name);
+        // "phoenix" yazmak yeter: tam ad değilse adı içeren ilk koleksiyon açılır
+        const key = (v) => String(v).replace(/[İIı]/g, "i").toLowerCase().trim();
+        const typed = key(e.target.value);
+        if (!collList || !typed) return;
+        const hit = collList.find((c) => key(c.name) === typed) || collList.find((c) => key(c.name).includes(typed));
+        if (!hit) { $("tuCollBody").innerHTML = `<p class="tu-empty">${esc(T("Bu koleksiyon bulunamadı."))}</p>`; collData = null; collSeq++; return; }
+        e.target.value = hit.name;
+        loadCollection(hit.name);
     });
     $("tuCollBody").addEventListener("click", (e) => {
         const b = e.target.closest(".tu-wp");
@@ -572,7 +638,6 @@
 
     let ideasKey = "";
     function changed() {
-        save();
         const key = `${state.mode}|${state.stattrak}|${state.fee}`;
         if (started && key !== ideasKey) {
             const stChanged = ideasKey && ideasKey.split("|")[1] !== String(state.stattrak);
@@ -584,11 +649,22 @@
         }
         renderControls();
         renderSlots();
+        recalc();
+    }
+
+    function recalc() {
+        save();
         clearTimeout(calcTimer);
         calcTimer = setTimeout(calculate, 250);
     }
 
-    document.addEventListener("cs2:currency", () => { renderSlots(); if (lastCalc) renderResult(lastCalc); });
+    document.addEventListener("cs2:currency", () => {
+        renderControls();
+        renderSlots();
+        if (lastCalc) renderResult(lastCalc);
+        if (ideasData.length) renderIdeas();
+        if (collData) renderCollection();
+    });
 
     // Sekme ilk açıldığında hesapla (sayfa açılışını yavaşlatmasın).
     let started = false;

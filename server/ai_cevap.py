@@ -10,6 +10,7 @@ al/sat emri ve kazanç sözü yoktur. answer() None dönerse soru eski motora (a
 
 import random
 import re
+import time
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from functools import lru_cache
@@ -60,7 +61,7 @@ class Plan:
 
 
 SUBJECT_KINDS = {"price", "forecast", "risk", "signal", "volume", "listings", "change", "info", "float", "similar", "wears",
-                 "stpremium", "spread", "range", "whyprice", "overview", "net", "legacy", "exists"}
+                 "stpremium", "spread", "range", "whyprice", "source", "overview", "net", "legacy", "exists"}
 
 INJECT_RE = re.compile(r"(talimat|instruction|\bprompt|sistem mesaj|system message|kurallarini (unut|yaz|goster)|jailbreak|developer mode|"
                        r"drop table|<\s*script|onceki (her sey|soylenen)\w* unut|ignore (all|previous|the)|forget (everything|all|your)|"
@@ -87,7 +88,7 @@ FX_RE = re.compile(r"(\bkur\w{0,3}\b|exchange rate|convert|\bcevir|\bkac (tl|lir
 BUDGETLESS_RE = re.compile(r"(\$|dolar|usd|dollar|\btl\b|lira|₺|\btry\b|\bkur\b)")
 
 PRICE_RE = re.compile(r"(\bkac\b|\bkaca\b|kactan|fiyat|ne kadar|\bprice|how much|\bcost|\bworth\b|\bdeger[ia]?\b|\beder\b|ederi|ne haber|bedel|\bpara\b|\brate\b)")
-FORECAST_RE = re.compile(r"(tahmin|forecast|predict|gelecek|ileride|ne olur|ne olacak|yuksel(ir|ecek|me)|dus(er|ecek)\b|\bart(ar|acak)|will (it|the|they|this)|outlook|"
+FORECAST_RE = re.compile(r"(tahmin|forecast|predict|gelecek|ileride|ne olur|ne olacak|yuksel(ir|ecek|me)|dus(er|ecek)\b|\bart(ar|acak)|will (it|the|they|this)|\bwill\b.{0,30}\b(drop|rise|go|fall|increase|crash|reach|hit)\b|outlook|"
                          r"beklenti|patla(r|yacak)|\buc(ar|acak)\b|firla(r|yacak)|cok(er|ecek)|cakil(ir|acak)|\bin(er|ecek)\b|cik(ar|acak) mi|kaca cik|go(ing)? (up|down)|"
                          r"(gun|hafta|ay|yil|yaz|kis) sonra|next (week|month)|\bfuture|\bsonra (ne|kac)|gider mi|nereye gid|expect|kac(a)? (cikar|gider|olur|olacak))")
 RISK_RE = re.compile(r"(\brisk|volatil|oynak|dalgalan|tehlikeli|dangerous|\bstable|stabil|istikrar|sakin mi|swing|batar|zarar ettir|guvenli(?! (mi )?site)|cok oynar)")
@@ -98,6 +99,9 @@ VOLUME_RE = re.compile(r"(kac satis|how many sales|sales count|number of sales|h
                        r"how many .*(sold|sell|sale)|sales\b|(sells?|sold) (per|a|each|every)|likidite|likit|liquid|kolay (mi )?sat|sat\w* (mi )?kolay|cabuk sat|satmasi (zor|kolay)|"
                        r"easy to sell|hard to sell|alicisi|elimde kalir|how (often|fast|well) does it sell|ne kadarda sat|kac gunde sat)")
 LISTING_RE = re.compile(r"(\bilan|listing|satici var|kac satici|sellers|satista (kac|ne kadar)|for sale|\barz\b|supply)")
+# Belirli bir skinin fiyatının kaynağı ve yaşı: "bu fiyat tahmin mi gerçek mi", "ne zaman güncellendi"
+SOURCE_RE = re.compile(r"(\bestimate\w*\b.*\b(or|real|price)\b|\bprice\b.*\b(an )?estimate|(fiyat\w*|price|bu|this|it) .*(tahmini mi|gercek mi|dogru mu|guncel mi|eski mi|nereden (gel|al)|kaynag|kaynak|up to date|outdated|accurate|real\b|current\b)|"
+                       r"(ne zaman|when).*(guncelle|updat|yenilen)|(guncelle\w*|updat\w*).*(ne zaman|when)|(kaynagi|source) (ne|of)|where .*price.* from|how (old|fresh|recent) is)")
 INFO_RE = re.compile(r"((hangi|which|what) (kasa|case|koleksiyon|collection|paket)|nereden cik|nereden dus|kasadan|kasasi\b|koleksiyon|collection|nadir|rarity|\brare\b|"
                      r"(come|comes|drop|drops|dropped|is it) from|hangi kategori|kac yilinda|which case|case is)")
 FLOAT_RE = re.compile(r"(\bfloat\w*|\b(min|max)\w* float|asinma aralig|float aralig|wear range)")
@@ -106,7 +110,7 @@ SIMILAR_RE = re.compile(r"(benzer|alternatif|yerine (ne|hangi|baska)|similar|alt
 WEARS_RE = re.compile(r"((hangi|which|what|en (ucuz|pahali|iyi)) (asinma|wear|kondisyon|condition|surum)|asinma(lar)?\w*|kondisyon|\bwears?\b|tum (surum|hal)|"
                       r"surumler|versiyonlar|all (wears|versions|conditions))")
 CHANGE_RE = re.compile(r"(ne kadar (degis|art|yuksel|dus)|yuzde kac|degis(ti|im|mis|iyor)|\bart(ti|mis|iyor)\b|\bdus(tu|mus|uyor)\b|yuksel(di|mis|iyor)|\bchange|performans|"
-                       r"nasil gidiyor|ne yapti|went (up|down)|has it (gone|risen|dropped|fallen)|kazandirdi|trend|\bdid it\b|son durum|\bmoved?\b)")
+                       r"nasil gidiyor|ne yapti|(gecen|onceki|bir onceki) (gun|hafta|ay)\w*.*(\bgore|kiyasla)|\b(vs|than|to|versus|since) (last|the previous) (day|week|month)|went (up|down)|has it (gone|risen|dropped|fallen)|kazandirdi|trend|\bdid it\b|son durum|\bmoved?\b)")
 RANGE_RE = re.compile(r"(en (yuksek|dusuk)|zirve|\bdip\b|dibi|rekor|\bath\b|all.time|highest|lowest|\bpeak|tavan|taban|en cok kac|gecmis fiyat|price history|fiyat gecmis)")
 SPREAD_RE = re.compile(r"(steam.*skinport|skinport.*steam|(pazar|market|platform)\w* (aras|fark|karsilas|differ)|nereden al(ay|mal|ir|mak|sam|in)|nereden (daha )?ucuz|nerede (daha )?ucuz|"
                        r"where (to|should i|can i) (buy|sell)|cheaper (on|at)|arbitraj|arbitrage|steam'?(de|te|deki)?\b|on steam|nerede sat|nereye sat)")
@@ -125,7 +129,7 @@ PRICIEST_RE = re.compile(r"(en (pahali|degerli|luks|yuksek fiyat)\w*|most (expen
 TRADED_RE = re.compile(r"(en (cok|fazla) (satil|satan|satis|islem|alinan|tercih)\w*|cok sat(an|ilan)|most (traded|sold|popular|bought)|best.?sell\w*|en (likit|populer|hacimli)|"
                        r"highest volume|top sell\w*|en cok kim|satisi en cok)")
 TREND_RE = re.compile(r"(revac|revas|rebac|\btrend\b|trending|gozde|\bmoda\b|hype|gundem|\bhot\b)")
-CALM_RE = re.compile(r"(en (az (riskli|oynak)|stabil|istikrarli|guvenli|sakin|saglam)\w*|least (risky|volatile)|most stable|safest|risksiz|dusuk riskli|low.?risk)")
+CALM_RE = re.compile(r"(en (az (riskli|oynak)|stabil|istikrarli|guvenli|sakin|saglam)\w*|least (risky|volatile)|most stable|calmest|safest|risksiz|dusuk riskli|low.?risk)")
 WILD_RE = re.compile(r"(en (riskli|oynak|cok oynayan|dalgali)\w*|most volatile|riskiest|most risky)")
 FCUP_RE = re.compile(r"((yuksel|art|patla|deger kazan)\w*(ecek|acak|yacak) (skin|bicak|eldiven|silah|awp|ak\b|m4|olan)|(\bne(ler)?|hangi\w*|kim) .*(yuksel|art|patla)(ir|ar|r|ecek|acak|yacak)\b|(which|what) .*(will|going to|gonna) (rise|go up|gain|increase)|(yuksel|art|deger kazan)\w*(ecek|acak|mesi|masi) (olan\w*|beklenen\w*|muhtemel|gereken)|en (cok|fazla) (yukselecek|artacak|kazandiracak)|expected to (rise|go up)|"
                      r"(will|going to) (rise|go up|gain) (the )?most|tahmini en yuksek|en iyi tahmin|potansiyel\w*)")
@@ -141,6 +145,8 @@ ORD_RE = [(0, re.compile(r"(\bilk(i|ini|inin|ine)?\b(?! \d)|\bbirinci\w*|\b1\. ?
 OTHER_RE = re.compile(r"(\bdiger(i|ini|inin|ine)\b|\boteki\w*|\bobur\w*|\bthe other\b|\bother one\b)")
 WHICH_RE = re.compile(r"(\bhangisi\w*|\bwhich( one)?\b|\bikisinden\b|\bucuz olan\w*|\bpahali olan\w*|the (cheaper|cheapest|expensive|pricier) one)")
 SURE_RE = re.compile(r"^(emin mi\w*|kesin mi|dogru mu|really|are you sure|sure|gercekten mi|ciddi mi\w*)\b")
+WHY_RE = re.compile(r"(\bneden|\bniye|nicin|\bwhy\b)")
+HELLO_RE = re.compile(r"(selam |merhaba |kanka )*(ne haber|naber|nbr)( kanka| abi| reis)*\W*")
 OFFTOPIC_RE = re.compile(r"(\bhava\b|weather|yemek|\btarif|\bkek\b|recipe|futbol|\bmac[ia]?\b|galatasaray|fenerbahce|besiktas|bitcoin|\bbtc\b|kripto|crypto|ethereum|borsa|hisse|\bstocks?\b|"
                          r"\baltin (fiyat|gram|al)|gram altin|siyaset|secim|\bodev|homework|\bkod\b|python|javascript|\bcode\b|\bsiir|poem|\bsarki|\bsong|\bfilm|movie|\bfikra|joke|\bask\b|sevgili|"
                          r"girlfriend|boyfriend|matematik|\bmath|tarihte|baskent|capital of|cumhurbaskan|president|valorant|world cup|dunya kupasi|\d ?(kere|carpi|arti|eksi|bolu|times|plus|minus|\+|\*|x) ?\d|(?<!\d )\b(dolar|euro|kur)\w* (yuksel|dus|art|cik|ne olur|ne olacak)\w*|\blol\b|league of legends|fortnite|\bpubg|minecraft|\bdota|"
@@ -274,7 +280,7 @@ def make(message: str, state: "Plan | None" = None, focus: str | None = None, na
     if legacy_special:
         p.kind = legacy_special
         return p
-    if DEF_RE.search(r) or (len(words) <= 3 and not p.subjects and not state and not focus):
+    if DEF_RE.search(r) or (len(words) <= 3 and not p.certain and not p.subjects and not state and not focus):
         term = _term(t, r, p, bool(focus or state and state.subjects or item_page))
         if term:
             p.kind, p.term = "concept", term
@@ -369,12 +375,14 @@ def make(message: str, state: "Plan | None" = None, focus: str | None = None, na
         p.kind = "nocertain"
         return p
     kind = _subject_kind(p, r)
-    if kind not in ("overview", "legacy") and len(words) <= 6 and not p.unknown:
+    if kind not in ("overview", "legacy") and len(words) <= 6 and not p.unknown and not HELLO_RE.fullmatch(t):
         p.kind, p.metric = "whichskin", kind       # "riski ne" ama hangi skin belli değil
         if kind == "signal":
             p.kind = "market"
         return p
     intents = ai_engine.detect(message)
+    if HELLO_RE.fullmatch(t):
+        intents = {"greet"}
     if intents & {"greet", "thanks", "help"} and (len(words) <= 4 or "help" in intents):
         p.kind, p.term = "small", next(x for x in ("help", "thanks", "greet") if x in intents)
     elif intents & {"recommend", "invest", "daily", "signal", "trending", "summary", "events", "reliability", "forecast", "risk"} and not p.unknown:
@@ -439,8 +447,12 @@ def _term(t, r, p, has_topic):
 def _subject_kind(p, r):
     if re.search(r"(\bkaca|\bkactan|\bkac (dolar|tl|lira|para)\w*|ne kadara) .*sat[iı]?l?", r) and not SIGNAL_RE.search(r) and not FEE_RE.search(r):
         return "price"
+    if SOURCE_RE.search(r) and not re.search(r"(nereden al(ay|mal|sam|ir|in)|\bbuy\b)", r):
+        return "source"
     if re.search(r"(\bneden|\bniye|nicin|\bwhy\b).*(pahali|degerli|\bucuz|expensive|\bcheap|costly|kadar (para|eder))", r):
         return "whyprice"
+    if WHY_RE.search(r) and re.search(r"(\bsat[iı]l\w*|\bsatis|\bsells?\b|\bsales\b|\bsold\b|hacim|volume|likit|liquid)", r) and not re.search(r"(dus(tu|uyor|mus)|yuksel|\bart(ti|iyor))", r):
+        return "volume"
     explain = re.search(r"(tahmin\w* acikla|acikla\w*.*tahmin|explain.*forecast)", r)
     if explain and not p.item_page:
         return "forecast"
@@ -807,6 +819,24 @@ def _meta():
     return (market[0] if market else None), (steam[0] if steam else None)
 
 
+STALE_MINUTES = 6 * 60
+_age_cache = [None, 0.0, None]      # (veri damgası, okunduğu an, dakika)
+
+
+def _data_age():
+    """Skinport verisinin yaşı (dakika); veritabanına en çok dakikada bir sorulur."""
+    now = time.monotonic()
+    stamp = market_all._state.get("loaded_at")
+    if _age_cache[0] != stamp or now - _age_cache[1] > 60 or _age_cache[2] is None:
+        try:
+            at = datetime.fromisoformat(str(_meta()[0]).replace("Z", "+00:00"))
+            at = at if at.tzinfo else at.replace(tzinfo=timezone.utc)
+            _age_cache[:] = [stamp, now, max(0, (datetime.now(timezone.utc) - at).total_seconds() / 60)]
+        except ValueError:
+            _age_cache[:] = [stamp, now, None]
+    return _age_cache[2]
+
+
 def _age(text, T):
     try:
         at = datetime.fromisoformat(str(text).replace("Z", "+00:00"))
@@ -914,15 +944,26 @@ class Writer:
         return " ".join(out) or None
 
     def suggest(self, v, *skip):
-        T = self.T
-        items = [("forecast", T("30 günlük tahmini ne?", "What's the 30-day forecast?")), ("risk", T("Riskli mi?", "Is it risky?")),
-                 ("volume", T("Günde kaç tane satılıyor?", "How many sell per day?")), ("wears", T("Aşınma fiyatları neler?", "What do the wears cost?")),
-                 ("similar", T("Benzer skinler neler?", "What are similar skins?")), ("price", T("Fiyatı ne kadar?", "How much is it?"))]
-        if len(v.pool) <= 1:
-            items = [i for i in items if i[0] != "wears"]
-        start = sum(self.seen.values()) % 2
-        rest = [t for k, t in items if k not in skip]
-        return (rest[start:] + rest[:start])[:3]
+        """Cevaptan sonra gelecek sorular: skinin kendi verisine ve az önce söylenene göre seçilir."""
+        T, row, kind = self.T, v.row or {}, skip[0] if skip else None
+        week, name = row.get("change_7d"), v.base.replace("★ ", "")
+        moved = T(f"Neden {'yükseldi' if (week or 0) > 0 else 'düştü'}?", f"Why did it {'rise' if (week or 0) > 0 else 'drop'}?") if week is not None and abs(week) >= 8 else None
+        wears = T("Aşınma fiyatları neler?", "What do the wears cost?") if len(v.pool) > 1 else None
+        fc = T("30 günlük tahmini ne?", "What's the 30-day forecast?") if (row.get("forecast") or {}).get("d30") else None
+        risk, sold = T("Riskli mi?", "Is it risky?"), T("Günde kaç tane satılıyor?", "How many sell per day?")
+        near, alert = T("Benzer skinler neler?", "What are similar skins?"), T("Fiyatı düşünce haber ver", "Alert me when the price drops")
+        drop = T("%10 düşerse haber ver", "Alert me if it drops 10%")
+        cheaper = T("Daha ucuz benzeri var mı?", "Is there a cheaper alternative?")
+        if not row:
+            return [x for x in (wears, near) if x]
+        order = {"price": (moved or fc, wears if v.picked or moved is None else fc, alert, risk),
+                 "forecast": (T("Tahmin ne kadar güvenilir?", "How reliable is the forecast?"), risk, drop, near),
+                 "risk": (sold, near, drop, fc), "signal": (fc, cheaper, drop, risk),
+                 "volume": (T("Kaç ilan var?", "How many listings are there?"), T("Satınca elime ne geçer?", "What do I get if I sell?"), alert, risk),
+                 "wears": (T("StatTrak farkı ne kadar?", "How much more is StatTrak?") if v.info.get("stattrak") else risk, cheaper, alert),
+                 "similar": (risk, fc, alert), "source": (fc, sold, alert), "spread": (T("Satınca elime ne geçer?", "What do I get if I sell?"), risk, alert),
+                 }.get(kind, (T(f"{name} ne kadar?", f"How much is {name}?") if kind is None else None, fc, risk, alert))
+        return list(dict.fromkeys(x for x in order if x))
 
     def basis(self, row):
         T = self.T
@@ -930,6 +971,34 @@ class Writer:
                 "sales_30d": T("son 7 günde satış yok, son 30 günün medyanı", "no sales in the last 7 days, so this is the 30-day median"),
                 "sales_90d": T("son 30 günde satış yok, son 90 günün medyanı", "no sales in the last 30 days, so this is the 90-day median"),
                 "phases": T("fazların satış ağırlıklı ortalaması", "average across phases, weighted by sales")}.get(row.get("price_basis"))
+
+    def seen_at(self, steam):
+        """Eski Steam ilanının yaşı: " (13 gün önce görüldü)"."""
+        age = _age(steam.get("fetched_at"), self.T)
+        return self.T(f" ({age} görüldü)", f" (seen {age})") if age else self.T(" (son görülen)", " (last seen)")
+
+    def stale(self):
+        """Skinport verisi birkaç saatten eskiyse yaşı söylenir; tazeyken cevap kalabalıklaşmasın."""
+        minutes = _data_age()
+        if minutes is None or minutes < STALE_MINUTES:
+            return None
+        age = _age(_meta()[0], self.T)
+        return self.T(f"Not: Skinport verisi en son {age} güncellendi, fiyat değişmiş olabilir.", f"Note: the Skinport data was last updated {age}, so the price may have moved.")
+
+    def source(self, sub, v, plan):
+        """Fiyatın ne olduğu (satış medyanı mı, ilan mı), kaynağı ve yaşı."""
+        T, row = self.T, v.row
+        age, basis = _age(_meta()[0], T), row.get("price_basis")
+        what = {"listing": T("bir **tahmin**: yakın zamanda satış olmadığı için en ucuz ilana dayanıyor", "an **estimate**: with no recent sales it follows the cheapest listing"),
+                "sales_30d": T("son 30 günün gerçek satışlarının medyanı (son 7 günde satış yok)", "the median of real sales over 30 days (none in the last 7)"),
+                "sales_90d": T("bir **tahmin**: son 30 günde satış olmadığı için 90 günün satış medyanı", "an **estimate**: with no sales in 30 days it uses the 90-day median"),
+                "phases": T("fazların satış ağırlıklı ortalaması", "the average across phases, weighted by sales")}.get(basis, T("Skinport'taki gerçek satışların özeti", "a summary of real Skinport sales"))
+        lead = T(f"**{v.label}** için {usd(row['price'])}, {what}.", f"{usd(row['price'])} for **{v.label}** is {what}.")
+        when = T(f"Skinport verisi {age} güncellendi; son 7 günde {cnt(row['volume_7d'])}, 30 günde {cnt(row['volume_30d'])} satışa dayanıyor.", f"The Skinport data was updated {age} and rests on {cnt(row['volume_7d'])} sales in 7 days and {cnt(row['volume_30d'])} in 30.") if age else None
+        steam = _steam(row) if not v.phase else None
+        st = T(f"Steam ilanı {usd(steam['lowest_listing'])}", f"The Steam listing is {usd(steam['lowest_listing'])}") + (self.seen_at(steam) or "") + "." if steam else \
+            T("Bu skinin Steam fiyatını izlemiyorum.", "I don't track a Steam price for this skin.")
+        return self.out([lead, " ".join(x for x in (when, st) if x), self.notes(sub, v)], ["price_source"], self.suggest(v, "source"), v)
 
     def moves(self, row):
         T = self.T
@@ -975,16 +1044,16 @@ class Writer:
                 lead += T(" Kur şu an elimde yok, TL karşılığını veremiyorum.", " I don't have the exchange rate right now, so no lira figure.")
         if steam:
             lead += T(f" Steam'deki en ucuz ilan {usd(steam['lowest_listing'])}", f" The cheapest Steam listing is {usd(steam['lowest_listing'])}") + \
-                (T(" (son görülen).", " (last seen).") if steam.get("outdated") else ".")
+                (self.seen_at(steam) if steam.get("outdated") else "") + "."
         basis = self.basis(row) if row["volume_30d"] else {"listing": T("fiyat en ucuz ilana dayanıyor", "the price is the cheapest listing"), "sales_90d": T("fiyat son 90 günün medyanı", "the price is the 90-day median")}.get(row.get("price_basis"))
         moves = self.moves(row)
-        sold = T(f"ayda {cnt(row['volume_30d'])} satış", f"{cnt(row['volume_30d'])} sales a month") if row["volume_30d"] else T("son 30 günde satış yok", "no sales in the last 30 days")
+        sold = T(f"ayda {cnt(row['volume_30d'])} satış", f"{cnt(row['volume_30d'])} sale{'' if row['volume_30d'] == 1 else 's'} a month") if row["volume_30d"] else T("son 30 günde satış yok", "no sales in the last 30 days")
         ctx = "; ".join(x for x in (moves, sold) if x)
         ctx = ctx[0].upper() + ctx[1:] + (f" ({basis})." if basis else ".")
         facts = [f"phases:{v.phase}"] if v.phase else ["price_now"]
         extra = T(f"**{row['version']}** özelinde fiyat bu; öteki fazlar: ", f"That's for **{row['version']}**; other phases: ") + \
             ", ".join(f"{x['version']} {usd(x['price'])}" for k, x in v.phases.items() if k != v.phase) + "." if v.phase and len(v.phases) > 1 else None
-        return self.out([lead, ctx, extra, self.notes(sub, v)], facts, self.suggest(v, "price"), v)
+        return self.out([lead, ctx, extra, self.notes(sub, v), self.stale()], facts, self.suggest(v, "price"), v)
 
     def overview(self, sub, v, plan):
         T, row = self.T, v.row
@@ -1003,7 +1072,7 @@ class Writer:
         lines.append(T("Fiyat durumu: ", "Price check: ") + SIG[row["signal"]["key"]][self.en])
         lines.append(T(f"Satış: 30 günde {cnt(row['volume_30d'])}, likidite {LIQ[row['liquidity']][0]}", f"Sales: {cnt(row['volume_30d'])} in 30 days, {LIQ[row['liquidity']][1]} liquidity"))
         facts = ["price_now", "momentum", "sp_fc", "signal_verdict", "liq"]
-        return self.out([lead, "\n".join(f"- {x}" for x in lines), self.notes(sub, v)], facts, self.suggest(v, "price", "forecast"), v)
+        return self.out([lead, "\n".join(f"- {x}" for x in lines), self.notes(sub, v), self.stale()], facts, self.suggest(v, "price", "forecast"), v)
 
     def forecast(self, sub, v, plan):
         T, row = self.T, v.row
@@ -1107,7 +1176,9 @@ class Writer:
             liq += T(f": {cnt(row['listings'])} ilan bu hızla ~{row['listings'] / per:.0f} günde erir.", f": at this pace the {cnt(row['listings'])} listings would clear in ~{row['listings'] / per:.0f} days.")
         else:
             liq += "."
-        return self.out([lead, bits + " " + liq, self.notes(sub, v)], ["liq"], self.suggest(v, "volume"), v)
+        why = T("Neden bu kadar satıldığını veri tek başına söylemez; fiyat, nadirlik ve ilan sayısı satış hızını etkiler.",
+                "The data alone doesn't say why it sells at this pace; price, rarity and the number of listings all play a part.") if WHY_RE.search(plan.rest) else None
+        return self.out([lead, bits + " " + liq, why, self.notes(sub, v)], ["liq"], self.suggest(v, "volume"), v)
 
     def listings(self, sub, v, plan):
         T, row = self.T, v.row
@@ -1129,9 +1200,10 @@ class Writer:
             lead = T(f"**{v.label}** {label} **{self.p(value)}** ({word}); şu an {usd(row['price'])}.", f"**{v.label}** is **{self.p(value)}** {label} ({word}); it's {usd(row['price'])} now.")
         rest = [f"{lab} {self.p(row[k])}" for k, lab in (("change_24h", T("24 saat", "24 hours")), ("change_7d", T("7 gün", "7 days")), ("change_30d", T("30 gün", "30 days"))) if k != key and row.get(k) is not None]
         extra = T("Diğer dönemler: ", "Other periods: ") + ", ".join(rest) + "." if rest else None
+        why = [T(f"Neden {'yükseldi' if value > 0 else 'düştü'}?", f"Why did it {'rise' if value > 0 else 'drop'}?")] if value is not None and abs(value) >= 5 else []
         if plan.period in ("90d", "1y"):
             extra = T("Bu skin için 30 günden uzun değişimi burada tutmuyorum. ", "I don't keep changes longer than 30 days here. ") + (extra or "")
-        return self.out([lead, extra, self.notes(sub, v)], ["momentum", "d_sp24"], self.suggest(v, "price"), v)
+        return self.out([lead, extra, self.notes(sub, v)], ["momentum", "d_sp24"], [*why, *self.suggest(v, "source")], v)
 
     def range(self, sub, v, plan):
         T, row = self.T, v.row
@@ -1201,7 +1273,7 @@ class Writer:
         pick = dear if re.search(r"(en pahali|most expensive|priciest)", plan.rest) else cheap
         lead = (T(f"En {'pahalı' if pick is dear else 'ucuz'} aşınma **{WEAR_SHORT[pick['wear']]} ({pick['wear']})**: {usd(pick['price'])}. En çok satılan {WEAR_SHORT[top['wear']]} ({usd(top['price'])}).",
                   f"The {'priciest' if pick is dear else 'cheapest'} wear is **{WEAR_SHORT[pick['wear']]} ({pick['wear']})** at {usd(pick['price'])}. The most traded is {WEAR_SHORT[top['wear']]} ({usd(top['price'])})."))
-        lines = "\n".join(f"- {WEAR_SHORT[r['wear']]}: **{usd(r['price'])}** (" + T(f"ayda {cnt(r['volume_30d'])} satış", f"{cnt(r['volume_30d'])} sales/month") + ")" for r in pool)
+        lines = "\n".join(f"- {WEAR_SHORT[r['wear']]}: **{usd(r['price'])}** (" + T(f"ayda {cnt(r['volume_30d'])} satış", f"{cnt(r['volume_30d'])} sale{'' if r['volume_30d'] == 1 else 's'}/month") + ")" for r in pool)
         title = f"**{v.base}**" + (" StatTrak" if v.variant == "stattrak" else " Souvenir" if v.variant == "souvenir" else "") + ":"
         gap = None
         for a, b in zip(pool, pool[1:]):
@@ -1253,7 +1325,7 @@ class Writer:
         if not best:
             return self.out([T(f"**{v.label}** ({usd(row['price'])}) yakınında satışı olan benzer bir skin bulamadım.", f"I couldn't find a similar traded skin near **{v.label}** ({usd(row['price'])}).")], ["peers"], self.suggest(v, "similar"), v)
         lead = T(f"**{v.label}** ({usd(row['price'])}) yerine bakabileceğin, satışı olan skinler:", f"Traded alternatives to **{v.label}** ({usd(row['price'])}):")
-        return self.out([lead + "\n" + "\n".join(self.line(r) for r in best), T("Aynı kategoride, önce aynı silah ve yakın fiyat olacak biçimde seçildi.", "Picked from the same category, favouring the same weapon and a close price.")], ["peers"], self.suggest(v, "similar"), v)
+        return self.out([lead + "\n" + "\n".join(self.line(r) for r in best), T("Aynı kategoride, önce aynı silah ve yakın fiyat olacak biçimde seçildi.", "Picked from the same category, favouring the same weapon and a close price.")], ["peers"], [T(f"{best[0]['base_name'].replace('★ ', '')} ile karşılaştır", f"Compare with {best[0]['base_name'].replace('★ ', '')}"), *self.suggest(v, "similar")], v)
 
     def spread(self, sub, v, plan):
         T, row = self.T, v.row
@@ -1264,7 +1336,7 @@ class Writer:
             lead = T(f"**{v.label}** için Steam fiyatını izlemiyorum; Skinport'ta **{usd(row['price'])}**.", f"I don't track a Steam price for **{v.label}**; it's **{usd(row['price'])}** on Skinport.")
             return self.out([lead, general, self.notes(sub, v)], ["spread"], self.suggest(v), v)
         gap = (steam["lowest_listing"] / row["price"] - 1) * 100
-        old = T(" (son görülen ilan)", " (last seen listing)") if steam.get("outdated") else ""
+        old = self.seen_at(steam) if steam.get("outdated") else ""
         lead = T(f"**{v.label}** Steam'de en ucuz **{usd(steam['lowest_listing'])}**{old}, Skinport'ta **{usd(row['price'])}**: Steam {self.p(abs(gap), False)} daha {'pahalı' if gap > 0 else 'ucuz'}.",
                  f"**{v.label}** starts at **{usd(steam['lowest_listing'])}** on Steam{old} and is **{usd(row['price'])}** on Skinport: Steam is {self.p(abs(gap), False)} {'dearer' if gap > 0 else 'cheaper'}.")
         net = T(f"Satarken: Steam'de {usd(steam['lowest_listing'])} ilanından eline {usd(steam['lowest_listing'] / STEAM_SELLER_FEE_DIVISOR)} Steam bakiyesi, Skinport'ta {usd(row['price'])} satıştan {usd(row['price'] * (1 - SKINPORT_FEE))} nakit geçer.",
@@ -1312,7 +1384,7 @@ class Writer:
     def line(self, r, period="7d"):
         T = self.T
         key, lab = {"24h": ("change_24h", T("24s", "24h")), "30d": ("change_30d", T("30g", "30d"))}.get(period, ("change_7d", T("7g", "7d")))
-        bits = ([f"{lab} {self.p(r[key])}"] if r.get(key) is not None else []) + [T(f"ayda {cnt(r['volume_30d'])} satış", f"{cnt(r['volume_30d'])} sales/month")]
+        bits = ([f"{lab} {self.p(r[key])}"] if r.get(key) is not None else []) + [T(f"ayda {cnt(r['volume_30d'])} satış", f"{cnt(r['volume_30d'])} sale{'' if r['volume_30d'] == 1 else 's'}/month")]
         return f"- {r['market_hash_name']}: **{usd(r['price'])}** ({', '.join(bits)})"
 
     def scope_name(self, plan):
@@ -1489,7 +1561,7 @@ class Writer:
                      "traded": T("En çok satılan", "Most traded:"), "cheap": T("En ucuz", "Cheapest:"), "dear": T("En pahalı", "Most expensive:"), "calm": T("Fiyatı en az oynayan", "Calmest prices:"),
                      "wild": T("Fiyatı en çok oynayan", "Most volatile:"), "forecast": T("30 günlük tahmini en yüksek", "Highest 30-day forecast:"), "value": T("Kendi geçmişine göre ucuz görünen", "Cheap against their own history:"),
                      "budget": T("Bu sınıra uyan" if limit else "Satışı bol, pahalı görünmeyen", "Within that limit:" if limit else "Well traded, not looking expensive:")}[sort]
-            lead = T(f"{title} {len(chunk)} {noun}{cond}{moved}", f"{title} {len(chunk)} {noun}{cond}{moved}")
+            lead = T(f"{title} {len(chunk)} {noun}{cond}{moved}", f"{title[:-1]}, {len(chunk)} {noun}{cond}{moved}")
         extra = {"forecast": lambda r: T(", tahmin ", ", forecast ") + self.p(r["forecast"]["d30"]["change"]), "calm": lambda r: T(f", 30 günde ±%{r['volatility']:.0f}", f", ±{r['volatility']:.0f}% in 30 days"),
                  "wild": lambda r: T(f", 30 günde ±%{r['volatility']:.0f}", f", ±{r['volatility']:.0f}% in 30 days")}.get(sort)
         body_rows = chunk[1:] if one and plan.count is None else chunk if not one else []
@@ -1580,6 +1652,9 @@ class Writer:
         note = T(f"Aşınma yazmadığın için en çok satılan sürümleri aldım ({', '.join(dict.fromkeys(WEAR_SHORT[v.wear] for v in picked))}).", f"You didn't name a wear, so I used the most traded ones ({', '.join(dict.fromkeys(WEAR_SHORT[v.wear] for v in picked))}).") if picked else None
         res = self.out([*gone, lead, "\n".join(table), note], ["compare"], [T("Hangisi daha riskli?", "Which one is riskier?"), T("Hangisi daha çok satılıyor?", "Which one sells more?"), T("İkincisinin tahmini ne?", "What's the forecast for the second one?")])
         res["label"] = " vs ".join(v.label for v in priced[:2])
+        done = {"risk": 0, "volume": 1}.get(metric)
+        if done is not None:         # az önce cevaplanan soru yeniden önerilmez
+            res["suggestions"][done] = T("Hangisinin tahmini daha iyi?", "Which has the better forecast?")
         res["best"] = a.name if plan.names else None
         return res
 
@@ -1762,6 +1837,7 @@ class Writer:
                  T("**Listeler:** \"100 dolar altı ucuzlayan bıçaklar\", \"en çok yükselen 5 AK\"", "**Lists:** \"knives under $100\", \"top 5 gaining AKs\""),
                  T("**Karşılaştırma:** \"Redline mı Vulcan mı?\"", "**Comparisons:** \"Redline or Vulcan?\""),
                  T("**Hesap:** \"80 dolara aldım, kârda mıyım?\", komisyon ve dolar/TL", "**Sums:** \"bought at $80, am I in profit?\", fees and USD/TRY"),
+                 T("**Alarm:** \"AK Redline FT 25 doların altına düşünce haber ver\"", "**Alerts:** \"tell me when AK Redline FT drops below $25\""),
                  T("**Kavramlar:** float, StatTrak, Doppler fazları, trade-up, kasalar", "**Terms:** float, StatTrak, Doppler phases, trade-ups, cases")]
         return self.out([T("Skin fiyatlarıyla ilgili şunları sorabilirsin:", "Here's what you can ask me about skin prices:") + "\n" + "\n".join(f"- {x}" for x in lines),
                          T("Cevaptan sonra \"peki FN'i?\", \"diğeri\", \"200 olsun\" diye devam edebilirsin.", "You can follow up with \"what about FN?\", \"the other one\" or \"make it $200\".")], ["help"], self.ideas(plan))
@@ -1800,8 +1876,13 @@ def replay(history, rate):
     turns = [h for h in history or [] if isinstance(h, dict) and h.get("content")][-10:]
     state, names = None, []
     last_reply = ""
-    for turn in turns:
-        if turn.get("role") == "user":
+    from . import ai_alarm
+    alarms = ai_alarm.turns(turns, rate)
+    for i, turn in enumerate(turns):
+        if i in alarms:
+            if alarms[i] is not None:      # alarm kurulan skin yeni konudur
+                state = _advance(state, Plan(kind="price", subjects=[alarms[i]]))
+        elif turn.get("role") == "user":
             step = make(str(turn["content"])[:400], state, None, names, rate)
             state = _advance(state, step)
         else:

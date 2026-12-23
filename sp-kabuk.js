@@ -14,6 +14,8 @@
     const EN = document.documentElement.lang === "en";
     const L = (tr, en) => (EN ? en : tr);
     const $ = id => document.getElementById(id);
+    // theme.css yumuşak kaydırma açıyor: sekme değişince eski konumdan yukarı akmasın.
+    const toTop = () => window.scrollTo({ top: 0, left: 0, behavior: "instant" });
 
     // Sözlüğe bağlı olmayan sabit metinler: İngilizcesi data-en içinde.
     if (EN) document.querySelectorAll("[data-en]").forEach(el => { el.textContent = el.dataset.en; });
@@ -50,7 +52,7 @@
         const again = g.classList.contains("active");
         const target = again ? list[0] : list.find(t => t.dataset.tab === lastTab[g.dataset.group]) || list[0];
         if (!target.classList.contains("active")) target.click();
-        window.scrollTo(0, 0);
+        toTop();
     }));
 
     // kolaylik.js sekme tıklanınca adresi "#cases" yapar; ayrıntı bağlantısını bir kez geri koy.
@@ -64,7 +66,7 @@
         if (deep) deep = "";
         if (tab.dataset.tab === "market" && !event.isTrusted) setView("all");
         sync(tab);
-        if (event.isTrusted) window.scrollTo(0, 0);
+        if (event.isTrusted) toTop();
     });
     sync(nav.querySelector("[data-tab].active") || tabs[0]);
 

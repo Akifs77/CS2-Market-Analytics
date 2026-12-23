@@ -2,6 +2,7 @@
 
 import json
 import time
+from datetime import datetime, timezone
 
 import pytest
 
@@ -58,6 +59,8 @@ def env(monkeypatch):
 
     bots.init_tables()
     with get_connection() as conn:
+        # Piyasa tablosu az önce indirilmiş (bayat tabloyla alarm mesajı gitmez).
+        market_all._meta_set(conn, "market_fetched_at", datetime.now(timezone.utc).isoformat())
         for table in ("bot_chats", "bot_alerts", "bot_meta"):
             conn.execute(f"DELETE FROM {table}")
     bots._tg_limiter.clear()

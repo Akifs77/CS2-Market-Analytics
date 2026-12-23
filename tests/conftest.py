@@ -29,6 +29,13 @@ os.environ["CS2_ACCOUNTS_DB"] = str(Path(_tmp_dir) / "accounts.db")
 os.environ["CS2_SEED_DB"] = str(Path(_tmp_dir) / "seed-yok.db.gz")
 
 
+# Proje klasöründeki gerçek .env okunmasın: Steam çerezi varken testler Steam'i deneyip bekliyordu.
+import steam_history  # noqa: E402
+from server import assistant as _assistant  # noqa: E402
+
+steam_history.ENV_PATH = _assistant.ENV_PATH = Path(_tmp_dir) / "env-yok"
+
+
 def _offline(*args, **kwargs):
     raise requests.ConnectionError("Testlerde internet kapalı")
 

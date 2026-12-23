@@ -7,9 +7,9 @@ Alarm ve envanter kayıtları skini iki yoldan biriyle gösterir:
 
 from . import market_all
 from .db import get_connection
+from .schemas import MAX_SKIN_NAME as MAX_NAME
 from .skinport_fallback import MARKET_MAX_AGE_HOURS
 
-MAX_NAME = 120                 # en uzun gerçek ad 61 harf
 SKINPORT_FEE = 0.08            # ai_cevap.py ve sitedeki hesaplayıcılarla aynı
 
 

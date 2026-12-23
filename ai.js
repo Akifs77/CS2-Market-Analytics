@@ -146,13 +146,40 @@
             .replace(/'/g, "&#39;");
     }
 
-    // Çok küçük ve güvenli bir markdown: **kalın**, _italik satır_, "- " maddeler.
+    // Karşılaştırma cevabının başlığı: "**A** vs **B**" ya da "Sırayla: A, B, C". Sütun adlarını döndürür.
+    function compareHead(line) {
+        const pair = line.match(/^\*\*(.+?)\*\* vs \*\*(.+?)\*\*$/);
+        if (pair) return [pair[1], pair[2]];
+        const many = line.match(/^(?:Sırayla|In order): (.+)$/);
+        return many ? many[1].split(", ") : null;
+    }
+
+    // Çok küçük ve güvenli bir markdown: **kalın**, _italik satır_, "- " maddeler ve karşılaştırma tablosu.
+    // Metin önce kaçışlanır (esc); aşağıda eklenen etiketler dışında hiçbir HTML oluşmaz.
     function render(text) {
         const lines = esc(text).split("\n");
+        const strong = (t) => t.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
         let html = "";
         let inList = false;
-        for (const raw of lines) {
-            let line = raw.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
+        for (let i = 0; i < lines.length; i += 1) {
+            const cols = compareHead(lines[i].trim());
+            if (cols) {
+                const rows = [];
+                while (i + 1 < lines.length) {
+                    const cell = lines[i + 1].match(/^- ([^:]+): (.+)$/);
+                    const values = cell ? cell[2].split(" | ") : [];
+                    if (values.length !== cols.length) break;
+                    rows.push(`<tr><th scope="row">${cell[1]}</th>${values.map((v) => `<td>${strong(v)}</td>`).join("")}</tr>`);
+                    i += 1;
+                }
+                if (rows.length) {
+                    if (inList) { html += "</ul>"; inList = false; }
+                    html += `<div class="ai-table-wrap"><table class="ai-table"><thead><tr><td></td>${cols.map((c) =>
+                        `<th scope="col">${c}</th>`).join("")}</tr></thead><tbody>${rows.join("")}</tbody></table></div>`;
+                    continue;
+                }
+            }
+            let line = strong(lines[i]);
             if (/^_.+_$/.test(line.trim())) {
                 line = `<em>${line.trim().slice(1, -1)}</em>`;
             }
@@ -168,6 +195,25 @@
         if (inList) html += "</ul>";
         return html;
     }
+
+    const plain = (text) => String(text || "").replace(/\*\*/g, "").replace(/^_(.+)_$/gm, "$1");
+
+    async function copyText(text) {
+        try {
+            await navigator.clipboard.writeText(text);
+            return true;
+        } catch (_) { /* izin yok ya da güvenli olmayan adres: eski yol */ }
+        const box = el("textarea", { readonly: "", "aria-hidden": "true", class: "ai-copy-box" });
+        box.value = text;
+        panel.appendChild(box);
+        box.select();
+        let ok = false;
+        try { ok = document.execCommand("copy"); } catch (_) { /* desteklenmiyor */ }
+        box.remove();
+        return ok;
+    }
+
+    const money = (v) => "$" + Number(v).toLocaleString(LANG === "en" ? "en-US" : "tr-TR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
     // Sunucunun bazı hataları iki dillidir ("Türkçe cümle. / English sentence."): seçili dildeki yarısı gösterilir.
     function oneLanguage(text) {
@@ -226,7 +272,8 @@
             </div>
         </header>
         <div class="ai-context" id="aiContext"></div>
-        <div class="ai-log" id="aiLog" aria-live="polite"></div>
+        <div class="ai-log" id="aiLog" role="log" aria-live="polite" tabindex="0" data-no-i18n
+            aria-label="${esc(L("Sohbet", "Conversation"))}"></div>
         <div class="ai-consent" id="aiConsent" role="group" aria-labelledby="aiConsentTitle" data-no-i18n hidden></div>
         <div class="ai-chips" id="aiChips"></div>
         <form class="ai-form" id="aiForm" autocomplete="off">
@@ -282,30 +329,212 @@
 
     function bubble(msg) {
         // Mesaj metni sözlükle çevrilmez: sunucu zaten seçili dilde cevap verir.
-        const node = el("div", { class: `ai-msg ai-${msg.role}`, "data-no-i18n": "" });
+        const node = el("div", { class: `ai-msg ai-${msg.role}${msg.error ? " ai-error" : ""}`, "data-no-i18n": "" });
         node.innerHTML = msg.role === "user" ? `<p>${esc(msg.content)}</p>` : render(msg.content);
-        if (msg.role === "assistant" && !msg.error && (msg.source || msg.notice)) {
-            const meta = el("div", { class: "ai-meta" });
-            const src = msg.source === "claude" ? "Claude" : tr("kural motoru · ücretsiz");
-            meta.innerHTML = esc(src) + (msg.notice ? ` · <span class="ai-notice">${esc(msg.notice)}</span>` : "");
-            node.appendChild(meta);
+        if (msg.role !== "assistant") return node;
+        if (msg.error) {
+            const again = el("button", { type: "button", class: "ai-btn ai-retry" }, esc(L("Tekrar dene", "Try again")));
+            again.addEventListener("click", () => retry(msg));
+            node.appendChild(again);
+            return node;
         }
+        const action = msg.action && typeof msg.action === "object" ? msg.action : null;
+        if (action && action.type === "create_alert") node.appendChild(alertCard(msg));
+        if (action && action.type === "list_alerts") node.appendChild(alertList());
+        const meta = el("div", { class: "ai-meta" });
+        const src = msg.source === "claude" ? "Claude" : tr("kural motoru · ücretsiz");
+        meta.innerHTML = `<span>${esc(src)}${msg.notice ? ` · <span class="ai-notice">${esc(msg.notice)}</span>` : ""}</span>`;
+        const label = L("Kopyala", "Copy");
+        const copy = el("button", { type: "button", class: "ai-copy", "aria-label": L("Cevabı kopyala", "Copy answer") }, esc(label));
+        copy.addEventListener("click", async () => {
+            const ok = await copyText(plain(msg.content));
+            copy.textContent = ok ? L("Kopyalandı", "Copied") : L("Kopyalanamadı", "Couldn't copy");
+            setTimeout(() => { copy.textContent = label; }, 1800);
+        });
+        meta.appendChild(copy);
+        node.appendChild(meta);
         return node;
     }
 
-    function redraw() {
-        log.innerHTML = "";
-        let last = null;
-        for (const msg of state.messages) last = log.appendChild(bubble(msg));
+    // Kullanıcı yukarıda eski bir cevabı okuyorsa kaydırma konumuna dokunulmaz.
+    const atEnd = () => log.scrollHeight - log.scrollTop - log.clientHeight < 60;
+
+    function showEnd(last) {
         // Uzun cevapların başı görünsün: son mesajın üstüne kaydır.
         log.scrollTop = last && last.offsetHeight > log.clientHeight
             ? last.offsetTop - log.offsetTop - 8
             : log.scrollHeight;
     }
 
+    function redraw() {
+        log.innerHTML = "";
+        let last = null;
+        for (const msg of state.messages) last = log.appendChild(bubble(msg));
+        showEnd(last);
+    }
+
+    // Yeni mesaj eklenir; eskiler yeniden çizilmez (ekran okuyucu baştan okumaz, sayfa zıplamaz).
+    function add(msg, follow = true) {
+        state.messages.push(msg);
+        const node = log.appendChild(bubble(msg));
+        if (follow) showEnd(node);
+        save();
+    }
+
+    // Yarım kalan soru: hata mesajı ve soru silinip aynı soru yeniden sorulur.
+    function retry(msg) {
+        if (state.busy) return;
+        const at = state.messages.indexOf(msg);
+        if (at < 0) return;
+        const question = msg.retry;
+        const before = state.messages[at - 1];
+        const from = question && before && before.role === "user" && before.content === question ? at - 1 : at;
+        state.messages.splice(from, at - from + 1);
+        redraw();
+        save();
+        if (question) ask(question);
+        else intro();
+    }
+
+    /* ---------------- fiyat alarmı ---------------- */
+
+    const alertsHref = "market.html#alerts";
+
+    // Alarmlar bölümüne giden bağlantı; telefonda tam ekran panel bölümü örtmesin diye kapanır.
+    function alertsLink(text, href = alertsHref) {
+        const link = el("a", { class: "ai-link", href }, esc(text));
+        link.addEventListener("click", () => { if (fullscreen()) close(); });
+        return link;
+    }
+
+    const goal = (a) => a.condition === "above"
+        ? L(`${money(a.target_price)} ya da üstü`, `${money(a.target_price)} or more`)
+        : L(`${money(a.target_price)} ya da altı`, `${money(a.target_price)} or lower`);
+
+    // Sunucunun hazırladığı öneri. Alarm yalnızca buradaki düğmeye basınca, sitenin /alerts isteğiyle kurulur.
+    function alertCard(msg) {
+        const a = msg.action;
+        const name = String(a.item_name || a.market_hash_name || "");
+        const card = el("div", { class: "ai-card", role: "group", "aria-label": L("Fiyat alarmı önerisi", "Price alert proposal") });
+        card.innerHTML = `
+            <div class="ai-card-name">${esc(name)}</div>
+            <dl>
+                <div><dt>${esc(L("Haber ver", "Alert at"))}</dt><dd>${esc(goal(a))}</dd></div>
+                ${Number(a.current_price) > 0 ? `<div><dt>${esc(L("Hazırlanırken", "When prepared"))}</dt><dd>${esc(money(a.current_price))}${a.price_source ? ` (${esc(a.price_source)})` : ""}</dd></div>` : ""}
+            </dl>
+            <div class="ai-card-actions"></div>
+            <p class="ai-card-status" role="status"></p>`;
+        const actions = card.querySelector(".ai-card-actions");
+        const status = card.querySelector(".ai-card-status");
+
+        function paint() {
+            const st = a.state || "ready";
+            card.dataset.state = st;
+            actions.innerHTML = "";
+            status.textContent = a.note || "";
+            if (st === "ready" || st === "failed" || st === "saving") {
+                const ok = el("button", { type: "button", class: "ai-btn ai-btn-main" }, esc(st === "saving" ? L("Kuruluyor...", "Creating...")
+                    : st === "failed" ? L("Tekrar dene", "Try again") : L("Alarmı kur", "Create alert")));
+                const no = el("button", { type: "button", class: "ai-btn" }, esc(L("Vazgeç", "Cancel")));
+                ok.disabled = no.disabled = st === "saving";
+                ok.addEventListener("click", create);
+                no.addEventListener("click", () => set("cancelled", L("Alarm kurulmadı.", "No alert was created.")));
+                actions.append(ok, no);
+            }
+            if (st === "done" || st === "exists" || st === "unknown") actions.append(alertsLink(L("Alarmlarımı aç", "Open my alerts")));
+        }
+        let mine = false;
+        function set(state_, note) {
+            a.state = state_;
+            a.note = note || "";
+            const at = document.activeElement;
+            mine = card.contains(at) || (mine && at === log);   // "Kuruluyor..." sırasında düğmeler kapalı, odak sohbette bekler
+            paint();
+            save();
+            if (mine) (actions.querySelector("button:not(:disabled), a") || log).focus({ preventScroll: true });
+        }
+        card.replace = () => {
+            if (["ready", "failed"].includes(a.state || "ready")) set("replaced", L("Yerine aşağıda yeni öneri var.", "Replaced by the newer proposal below."));
+        };
+
+        async function create() {
+            if (a.state === "saving") return;
+            set("saving", "");
+            const ctrl = window.AbortController ? new AbortController() : null;
+            const timer = ctrl ? setTimeout(() => ctrl.abort(), 30000) : null;
+            try {
+                const skin = Number(a.item_id) > 0 ? { item_id: Number(a.item_id) } : { market_hash_name: String(a.market_hash_name) };
+                const r = await fetch(`${API_URL}/alerts`, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ ...skin, condition: a.condition, target_price: Number(a.target_price) }),
+                    signal: ctrl ? ctrl.signal : undefined
+                });
+                const data = await r.json().catch(() => ({}));
+                if (r.status === 409) {
+                    set("exists", L("Bu alarm zaten kurulu, ikincisi eklenmedi.", "You already have this alert, so no second one was added."));
+                } else if (!r.ok) {
+                    const why = typeof data.detail === "string" ? oneLanguage(tr(data.detail)) : `HTTP ${r.status}`;
+                    set("failed", L(`Alarm kurulamadı: ${why}`, `The alert wasn't created: ${why}`));
+                } else {
+                    set("done", data.triggered_now
+                        ? L("Alarm kuruldu ve hemen çaldı: fiyat zaten hedefteydi.", "Alert created and it went off right away: the price already met the target.")
+                        : L("Alarm kuruldu.", "Alert created."));
+                    // Tarayıcı kipinde public-store.js kendisi duyurur; sunucu kipinde açık listeler burada tazelenir.
+                    if (!(window.CS2Store && window.CS2Store.browserMode)) {
+                        if (window.SPAlarm && window.SPAlarm.refresh) window.SPAlarm.refresh();
+                        else document.dispatchEvent(new CustomEvent("cs2:alerts-changed"));
+                    }
+                    if (data.triggered_now && window.cs2Notify && window.cs2Notify.poll) window.cs2Notify.poll();
+                }
+            } catch (_) {   // cevap gelmedi: istek sunucuya ulaşmış olabilir, kurulmadı denemez
+                set("unknown", L("Cevap alınamadı. Alarmın kurulup kurulmadığını Alarmlar bölümünden kontrol et.",
+                    "No answer came back. Check under Alerts whether it was created."));
+            } finally {
+                if (timer) clearTimeout(timer);
+            }
+        }
+        if (a.state === "saving") { a.state = "unknown"; a.note = L("Sayfa yenilenirken sonuç alınamadı. Alarmlar bölümünden kontrol et.", "The page reloaded before the result arrived. Check under Alerts."); }
+        paint();
+        return card;
+    }
+
+    // Ziyaretçinin alarmları kendi tarayıcısındadır: orada okunur, sohbete ve sunucuya gitmez.
+    async function readAlerts() {
+        if (window.CS2Store && window.CS2Store.browserMode) {
+            const data = JSON.parse(localStorage.getItem("cs2PubAlerts") || "[]");
+            return Array.isArray(data) ? data : [];
+        }
+        const r = await fetch(`${API_URL}/alerts`);
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        return r.json();
+    }
+
+    function alertList() {
+        const box = el("div", { class: "ai-card" }, `<p class="ai-card-status">${esc(L("Alarmların okunuyor...", "Reading your alerts..."))}</p>`);
+        readAlerts().then((all) => {
+            const follow = atEnd();
+            const rank = (x) => (x.triggered_at ? 2 : x.is_active ? 0 : 1);
+            const rows = all.filter((x) => x && Number(x.target_price) > 0).sort((x, y) => rank(x) - rank(y));
+            const names = [L("aktif", "active"), L("duraklatıldı", "paused"), L("çaldı", "triggered")];
+            box.innerHTML = rows.length
+                ? `<ul class="ai-alerts">${rows.slice(0, 8).map((x) => `<li><strong>${esc(x.item_name || x.market_hash_name || `#${x.item_id}`)}</strong>
+                    <span>${esc(goal(x))} · ${esc(names[rank(x)])}</span></li>`).join("")}</ul>`
+                : `<p class="ai-card-status">${esc(L("Henüz alarmın yok.", "You have no alerts yet."))}</p>`;
+            if (rows.length > 8) box.appendChild(el("p", { class: "ai-card-status" }, esc(L(`ve ${rows.length - 8} alarm daha`, `and ${rows.length - 8} more`))));
+            box.appendChild(alertsLink(L("Alarmlarımı aç", "Open my alerts")));
+            if (follow) log.scrollTop = log.scrollHeight;
+        }).catch(() => {
+            box.innerHTML = `<p class="ai-card-status">${esc(L("Alarmların okunamadı.", "Your alerts couldn't be read."))}</p>`;
+            box.appendChild(alertsLink(L("Alarmlarımı aç", "Open my alerts")));
+        });
+        return box;
+    }
+
     function drawChips() {
         const box = $("aiChips");
         box.innerHTML = "";
+        box.scrollLeft = 0;
         // Sunucunun önerdiği (henüz konuşulmamış) sorular varsa onlar, yoksa varsayılanlar.
         const server = (state.suggestions || []).slice(0, 4);
         const defaults = (currentSkin() ? QUICK_ITEM : QUICK).map(tr);
@@ -318,16 +547,23 @@
         }
     }
 
+    let slowTimer = null;
     function setBusy(busy) {
         state.busy = busy;
         $("aiSend").disabled = busy;
         panel.querySelectorAll(".ai-chip").forEach((c) => { c.disabled = busy; });
+        log.setAttribute("aria-busy", String(busy));
+        clearTimeout(slowTimer);
         const old = log.querySelector(".ai-typing");
         if (old) old.remove();
         if (busy) {
-            log.appendChild(el("div", { class: "ai-msg ai-assistant ai-typing" },
-                "<span></span><span></span><span></span>"));
+            const wait = log.appendChild(el("div", { class: "ai-msg ai-assistant ai-typing" },
+                `<i></i><i></i><i></i><span class="ai-wait">${esc(L("Cevap hazırlanıyor", "Preparing the answer"))}</span>`));
             log.scrollTop = log.scrollHeight;
+            slowTimer = setTimeout(() => {   // ücretsiz barındırmada sunucu uykudan uyanıyor olabilir
+                wait.classList.add("ai-slow");
+                wait.querySelector(".ai-wait").textContent = L("Sunucu uyanıyor olabilir, birkaç saniye daha...", "The server may be waking up, a few more seconds...");
+            }, 4000);
         }
     }
 
@@ -405,23 +641,23 @@
             const r = await fetch(`${API_URL}/assistant/explain${q}`);
             if (!r.ok) throw new Error(`HTTP ${r.status}`);
             const data = await r.json();
-            state.messages.push({
+            setBusy(false);
+            add({
                 role: "assistant", content: data.reply, source: "rules", intro: true,
                 facts: data.facts || [], ctxKey: data.ctx_key || null
             });
             state.suggestions = data.suggestions || [];
             drawChips();
         } catch (error) {
-            state.messages.push({
+            setBusy(false);
+            add({
                 role: "assistant",
                 content: tr(offlineHint("Sunucuya ulaşamadım. Backend açık mı? (python -m uvicorn main:app --reload)")),
                 source: "rules",
                 error: true
             });
         }
-        setBusy(false);
         save();
-        redraw();
     }
 
     // Sunucu uykudan uyanırken (ücretsiz barındırma) ilk istek 502/503 ya da ağ hatası
@@ -471,8 +707,7 @@
             .slice(-20)
             .map((m) => ({ role: m.role, content: String(m.content).slice(0, 8000) }));
 
-        state.messages.push({ role: "user", content: message });
-        redraw();
+        add({ role: "user", content: message });
         input.value = "";
         autosize();
         setBusy(true);
@@ -496,14 +731,20 @@
                 throw new Error(typeof detail.detail === "string" ? oneLanguage(detail.detail) : `HTTP ${r.status}`);
             }
             const data = await r.json();
-            state.messages.push({
+            const follow = atEnd();
+            setBusy(false);
+            if (data.action && data.action.type === "create_alert") {
+                log.querySelectorAll(".ai-card").forEach((c) => c.replace && c.replace());   // eski öneri yanlışlıkla onaylanmasın
+            }
+            add({
                 role: "assistant",
                 content: data.reply,
                 source: data.source,
                 notice: data.notice || null,
                 facts: data.facts || [],
-                ctxKey: data.ctx_key || null
-            });
+                ctxKey: data.ctx_key || null,
+                action: data.action || null
+            }, follow);
             if (askedOn !== null) {
                 if (data.skin) pageFocus = { page: askedOn, skin: data.skin };
             } else if (!currentSkin()) {
@@ -519,8 +760,10 @@
                 setMode();
             }
         } catch (error) {
-            state.messages.push({
+            setBusy(false);
+            add({
                 role: "assistant",
+                retry: message,
                 content: tr("Cevap alınamadı: {x}").replace("{x}", error instanceof TypeError
                     ? L("sunucuya bağlanılamadı. İnternetini kontrol edip tekrar dene.", "couldn't reach the server. Check your connection and try again.")
                     : error.message),
@@ -529,9 +772,7 @@
             });
         }
 
-        setBusy(false);
         save();
-        redraw();
         if (panel.hidden) return;
         if (!touch()) input.focus();
         else if (!panel.contains(document.activeElement)) panel.focus();
@@ -618,7 +859,7 @@
     const fullscreen = () => !!(window.matchMedia && window.matchMedia("(max-width: 480px), (max-height: 480px) and (pointer: coarse)").matches);
     panel.addEventListener("keydown", (e) => {
         if (e.key !== "Tab" || !fullscreen()) return;
-        const items = [...panel.querySelectorAll("button, textarea")].filter((n) => !n.disabled && n.offsetParent !== null);
+        const items = [...panel.querySelectorAll("button, textarea, a[href], .ai-log")].filter((n) => !n.disabled && n.offsetParent !== null);
         if (!items.length) return;
         const first = items[0], last = items[items.length - 1];
         const at = document.activeElement;
@@ -656,6 +897,14 @@
     });
     input.addEventListener("input", autosize);
     input.addEventListener("keydown", (e) => {
+        if (e.key === "ArrowUp" && !input.value) {   // son soruyu düzeltip yeniden sormak için
+            const last = [...state.messages].reverse().find((m) => m.role === "user");
+            if (last) {
+                e.preventDefault();
+                input.value = last.content;
+                autosize();
+            }
+        }
         if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
             e.preventDefault();
             ask(input.value);

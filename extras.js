@@ -468,6 +468,7 @@
                     .sort((a, b) => Number(a.id) - Number(b.id));
 
                 fresh.slice(-5).forEach(entry => this.show(entry));
+                if (fresh.length) document.dispatchEvent(new CustomEvent("cs2:alerts-fired"));
                 if (fresh.length > 5) toast(`${fresh.length - 5} alarm daha tetiklendi. Bildirim geçmişine bak.`, "info");
                 if (maxId > last) localStorage.setItem(LS.lastNotification, String(maxId));
             } catch (error) {
@@ -493,11 +494,12 @@
                 (page ? `<br><a href="${esc(page)}">Skine git →</a>` : ""),
                 entry.condition === "below" ? "success" : "warn", 12000);
 
-            if (this.permission() === "granted") {
+            if (this.permission() === "granted" && entry.via !== "push") {     // push bildirimi zaten gösterildi
                 try {
                     const notification = new Notification(title, {
                         body,
-                        tag: `cs2-alert-${entry.id}`
+                        tag: `cs2-alert-${entry.alert_id || entry.id}`,
+                        data: { url: page ? "/" + page : "/market.html#alerts" }
                     });
                     notification.onclick = () => {
                         window.focus();
@@ -560,6 +562,7 @@
             default: "Fiyat alarmları için bildirimleri aç",
             unsupported: "Tarayıcı bildirim desteklemiyor"
         }[state];
+        document.dispatchEvent(new CustomEvent("cs2:notify-state"));
     }
 
     // script.js'teki eski bildirim fonksiyonlarını tek sisteme bağla.

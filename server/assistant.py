@@ -28,7 +28,7 @@ from datetime import date, datetime, timedelta, timezone
 import analysis
 import market_events
 
-from . import ai_cevap, ai_engine, ai_plus, nlu, skin_profile
+from . import ai_alarm, ai_cevap, ai_engine, ai_plus, nlu, skin_profile
 
 from .config import BASE_DIR, WEAR_ORDER, WEAR_SHORT, STEAM_SELLER_FEE_DIVISOR
 from .db import get_connection, load_item_series
@@ -1754,12 +1754,31 @@ def _direct_answer(message, item_id, skin, focus, history, lang, seen, seen_map)
         return None
     if ans is None or ans.get("legacy") or ans.get("rephrase"):
         return ans
+    return _as_reply(ans, lang, focus or page)
+
+
+def _alarm_answer(message, item_id, skin, focus, history, lang) -> dict | None:
+    """Alarm istekleri (server/ai_alarm.py). Claude açıkken de burada yanıtlanır: öneri kartı için kesin alanlar gerekir."""
+    try:
+        page = _page_skin(item_id, skin)[0]
+        ans = ai_alarm.respond(message, lang, focus or page, history, _usdtry_cached())
+    except Exception as error:
+        print(f"Alarm isteği okunamadı: {type(error).__name__}: {error}")
+        return None
+    return None if ans is None else {**_as_reply(ans, lang, focus or page), "notice": None}
+
+
+def _as_reply(ans, lang, current):
+    """ai_cevap / ai_alarm cevabını API biçimine çevirir."""
     if lang == "tr":
         ans["text"] = ai_engine.tr_numbers(ans["text"])
         ans["suggestions"] = [ai_engine.tr_numbers(x) for x in ans["suggestions"]]
     name = ans["skin"]
-    return {"reply": ans["text"], "source": "rules", "facts": ans["facts"], "suggestions": ans["suggestions"], "skin": name,
-            "skin_label": ans["label"], "switched": bool(name) and name != (focus or page), "ctx_key": name or "@market"}
+    out = {"reply": ans["text"], "source": "rules", "facts": ans["facts"], "suggestions": ans["suggestions"], "skin": name,
+           "skin_label": ans["label"], "switched": bool(name) and name != current, "ctx_key": name or "@market"}
+    if ans.get("action"):
+        out["action"] = ans["action"]
+    return out
 
 
 def chat(message: str, item_id: int | None = None, history=None, mode: str = "auto", lang: str = "tr",
@@ -1768,6 +1787,10 @@ def chat(message: str, item_id: int | None = None, history=None, mode: str = "au
     message = _WEAR_SUFFIX_RE.sub(r"\1'\2", (message or "").strip()[:MAX_MESSAGE_CHARS])
     if not message:
         return {**explain(item_id, lang, skin), "notice": None}
+
+    alarm = _alarm_answer(message, item_id, skin, focus, history, lang)
+    if alarm is not None:
+        return alarm
 
     use_claude = mode != "rules" and status(lang)["claude_enabled"]
     forced_skin = None

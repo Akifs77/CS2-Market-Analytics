@@ -36,6 +36,8 @@
     // Grafik çizilmeden (boyut ölçülmeden) önce boş durumu kaldır,
     // silinince geri koy.
     if (window.Chart && window.Chart.register) {
+        // Grafik yazıları da sayfanın yazı tipiyle (yoksa Arial çiziliyor)
+        window.Chart.defaults.font.family = getComputedStyle(document.documentElement).getPropertyValue("--sp-body").trim() || window.Chart.defaults.font.family;
         window.Chart.register({
             id: "spEmptyState",
             beforeInit: function (chart) {

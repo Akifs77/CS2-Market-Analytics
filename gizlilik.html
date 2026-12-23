@@ -23,8 +23,8 @@
         })();
     </script>
     <style>
-        :root { --bg:#141619; --panel:#1a1d21; --line:#2a2f36; --text:#e9e7e2; --muted:#a5abb4; --y:#f4c20d; color-scheme: dark; }
-        html[data-theme="light"] { --bg:#f1f2f4; --panel:#fff; --line:#d6dadf; --text:#16181b; --muted:#525962; --y:#7a5d00; color-scheme: light; }
+        :root { --bg:#15171a; --panel:#1c1f23; --line:#2a2f36; --text:#e9e7e2; --muted:#a5abb4; --y:#f4c20d; color-scheme: dark; }
+        html[data-theme="light"] { --bg:#fbfbf9; --panel:#f1f1ed; --line:#d3d5cf; --text:#16181b; --muted:#525962; --y:#7a5d00; color-scheme: light; }
         html { scroll-padding-top: 76px; }
         body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.65 "IBM Plex Sans", "Segoe UI", system-ui, sans-serif; }
         .ust { position: sticky; top: 0; background: var(--bg); border-bottom: 1px solid var(--line); padding: env(safe-area-inset-top) 0 0; }
@@ -62,7 +62,7 @@
             <p>SkinPulse'ı Mehmet Akif Sümer işletir. Gizlilikle ilgili her konu için: <a href="mailto:vortex33tr@gmail.com">vortex33tr@gmail.com</a></p>
 
             <h2>Üye olmadan kullanırken</h2>
-            <p>Favorilerin, fiyat alarmların, bildirim geçmişin, envanter kayıtların, skin notların, son aramaların, filtrelerin, dil, tema ve para birimi seçimin telefonunda ya da tarayıcında saklanır. Alarmını ya da envanterinin değerini hesaplamak için ilgili kayıtlar sunucuya gönderilir; sunucu hesabı yapıp cevabı döner, kayıtları saklamaz.</p>
+            <p>Favorilerin, fiyat alarmların, bildirim geçmişin, envanter kayıtların, skin notların, son aramaların, filtrelerin, dil, tema ve para birimi seçimin telefonunda ya da tarayıcında saklanır. Alarmını ya da envanterinin değerini hesaplamak için ilgili kayıtlar sunucuya gönderilir; sunucu hesabı yapıp cevabı döner, kayıtları saklamaz. Tek istisna: tarayıcı bildirimlerini açarsan alarm listen sunucuda da tutulur (aşağıda "Bildirimler").</p>
 
             <h2>Hesap açarsan</h2>
             <ul>
@@ -73,7 +73,7 @@
             <p>Bunları hesabın durduğu sürece tutarız ve yalnızca hesabını çalıştırmak için kullanırız.</p>
 
             <h2 id="yapay-zeka">Yapay zeka asistanı</h2>
-            <p>Asistan iki şekilde cevap verir: sitenin kendi hesaplarıyla ya da Anthropic şirketinin (ABD) Claude yapay zekasıyla. Claude açık olduğunda, ilk sorundan önce sana sorarız. İzin verirsen yazdığın soru, aynı sohbetteki son mesajlar, konuştuğun skin ve sitenin fiyat verileri Anthropic'e gönderilir. Kullanıcı adın, IP adresin, envanterin ve alarmların gönderilmez.</p>
+            <p>Asistan iki şekilde cevap verir: sitenin kendi hesaplarıyla ya da Anthropic şirketinin (ABD) Claude yapay zekasıyla. Claude açık olduğunda, ilk sorundan önce sana sorarız. İzin verirsen yazdığın soru, aynı sohbetteki son mesajlar, konuştuğun skin ve sitenin fiyat verileri Anthropic'e gönderilir. Kullanıcı adın, IP adresin, envanterin ve alarmların gönderilmez. Asistan alarm önerebilir; sen onaylamadan alarm kurulmaz.</p>
             <p>İzin vermezsen hiçbir mesajın Anthropic'e gitmez, asistan sitenin kendi hesaplarıyla cevap verir. Kararını sohbet panelinden değiştirebilirsin. Biz sohbeti sunucuda saklamayız; açık olduğu sürece telefonunda durur. Anthropic'in veriyi nasıl işlediği <a href="https://www.anthropic.com/legal/privacy" target="_blank" rel="noopener">kendi gizlilik politikasında</a> yazar. Sohbete kişisel bilgi yazma.</p>
 
             <h2>Steam envanter analizi</h2>
@@ -81,7 +81,8 @@
 
             <h2>Bildirimler</h2>
             <ul>
-                <li><b>Tarayıcı bildirimleri:</b> izin verirsen tarayıcının verdiği bildirim adresi, aktif alarmların ve dilin sunucuda saklanır. Bildirimleri kapatınca abonelik silinir.</li>
+                <li><b>Tarayıcı bildirimleri:</b> izin verirsen tarayıcının verdiği bildirim adresi ve şifreleme anahtarları, dilin ve alarm listen sunucuda saklanır. Listede her alarmın skini, hedef fiyatı, yönü ve açık olup olmadığı, yazdıysan kısa notu bulunur. Çalan alarmın fiyatı ve saati de, siteyi tekrar açtığında göstermek için tutulur. Bildirim, tarayıcının kendi bildirim hizmeti (Google, Mozilla, Microsoft ya da Apple) üzerinden şifreli gelir.</li>
+                <li><b>Bu kayıt ne zaman silinir:</b> hesabını silerken "Bu cihazdaki favori, alarm, envanter ve notlarımı da sil" seçeneğini işaretlersen hemen. Bildirim iznini tarayıcı ayarlarından kaldırırsan, sunucunun sonraki bildirimi ulaşmayınca. Sildiğin alarm, site açıkken listeden çıkar. Sunucu yeniden başladığında da kayıt silinebilir; izin açıksa siteyi açtığında yeniden oluşur.</li>
                 <li><b>Telegram ve Discord botu:</b> botu kullanırsan sohbet, kanal ve kullanıcı numaran, dilin ve kurduğun alarmlar saklanır. Bu kayıtların bir yedeği işletenin özel Telegram sohbetinde durur.</li>
             </ul>
 
@@ -95,6 +96,7 @@
                 <li><b>Cloudflare:</b> Render'ın önündeki ağ; istekler üzerinden geçer.</li>
                 <li><b>Steam görsel sunucuları ve GitHub:</b> skin görselleri ve skin kataloğu doğrudan buralardan yüklenir. Web sitesi grafik kodunu jsDelivr'den alır. Bu şirketler isteği yapan IP adresini görür.</li>
                 <li><b>Anthropic:</b> yalnızca yapay zeka izni verdiysen.</li>
+                <li><b>Tarayıcının bildirim hizmeti</b> (Google, Mozilla, Microsoft ya da Apple): yalnızca tarayıcı bildirimlerini açtıysan.</li>
                 <li><b>GoatCounter:</b> yalnızca web sitesinde.</li>
             </ul>
             <p>Bu hizmetlerin bir kısmı Türkiye dışındadır.</p>
@@ -121,7 +123,7 @@
             <p>SkinPulse is run by Mehmet Akif Sümer. For anything about privacy, write to <a href="mailto:vortex33tr@gmail.com">vortex33tr@gmail.com</a></p>
 
             <h2>Using SkinPulse without an account</h2>
-            <p>Your favourites, price alerts, notification history, inventory records, skin notes, recent searches, filters, and your language, theme and currency choices are stored on your phone or in your browser. To check an alert or value your inventory, the relevant records are sent to our server. It does the calculation, returns the answer and does not store the records.</p>
+            <p>Your favourites, price alerts, notification history, inventory records, skin notes, recent searches, filters, and your language, theme and currency choices are stored on your phone or in your browser. To check an alert or value your inventory, the relevant records are sent to our server. It does the calculation, returns the answer and does not store the records. The one exception: if you turn on browser notifications, your alert list is also kept on the server (see "Notifications" below).</p>
 
             <h2>If you create an account</h2>
             <ul>
@@ -132,7 +134,7 @@
             <p>We keep these for as long as you have the account and use them only to run it.</p>
 
             <h2>AI assistant</h2>
-            <p>The assistant answers in one of two ways: with the site's own calculations, or with Claude, an AI service run by Anthropic (USA). When Claude is switched on, we ask you before your first question. If you allow it, your question, the recent messages in the same chat, the skin you're discussing and the site's price data are sent to Anthropic. Your username, IP address, inventory and alerts are not sent.</p>
+            <p>The assistant answers in one of two ways: with the site's own calculations, or with Claude, an AI service run by Anthropic (USA). When Claude is switched on, we ask you before your first question. If you allow it, your question, the recent messages in the same chat, the skin you're discussing and the site's price data are sent to Anthropic. Your username, IP address, inventory and alerts are not sent. The assistant can suggest an alert; none is set until you confirm.</p>
             <p>If you don't allow it, none of your messages go to Anthropic and the assistant uses the site's own calculations. You can change your choice in the chat panel. We don't store the chat on our server; it stays on your device while it is open. Anthropic explains how it handles data in <a href="https://www.anthropic.com/legal/privacy" target="_blank" rel="noopener">its own privacy policy</a>. Please don't type personal details in the chat.</p>
 
             <h2>Steam inventory analysis</h2>
@@ -140,7 +142,8 @@
 
             <h2>Notifications</h2>
             <ul>
-                <li><b>Browser notifications:</b> if you allow them, the push address issued by your browser, your active alerts and your language are stored on the server. Turning notifications off deletes the subscription.</li>
+                <li><b>Browser notifications:</b> if you allow them, the push address and encryption keys issued by your browser, your language and your alert list are stored on the server. For each alert the list holds the skin, target price, direction, whether it is on, and your short note if you wrote one. When an alert goes off, its price and time are also kept so the site can show them when you come back. Notifications arrive encrypted through your browser's own push service (Google, Mozilla, Microsoft or Apple).</li>
+                <li><b>When this record is deleted:</b> right away if you tick "Also delete my favorites, alerts, inventory and notes on this device" while deleting your account. If you remove the notification permission in your browser settings, once the server's next notification can't be delivered. An alert you delete leaves the list while the site is open. A server restart can also delete the record; if the permission is still on, it is created again when you open the site.</li>
                 <li><b>Telegram and Discord bot:</b> if you use the bot, your chat, channel and user IDs, your language and your alerts are stored. A backup of these records is kept in the operator's private Telegram chat.</li>
             </ul>
 
@@ -154,6 +157,7 @@
                 <li><b>Cloudflare:</b> the network in front of Render that requests pass through.</li>
                 <li><b>Steam image servers and GitHub:</b> skin images and the skin catalogue load directly from them. The website loads its chart code from jsDelivr. These companies see the IP address that makes the request.</li>
                 <li><b>Anthropic:</b> only if you have allowed AI.</li>
+                <li><b>Your browser's push service</b> (Google, Mozilla, Microsoft or Apple): only if you turned on browser notifications.</li>
                 <li><b>GoatCounter:</b> website only.</li>
             </ul>
             <p>Some of these services are outside your country.</p>

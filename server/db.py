@@ -173,6 +173,10 @@ def init_db():
             )
         """)
 
+        # Alarm notu, başlangıç fiyatı ve takip edilmeyen skin alarmları (server/alert_store.py).
+        from . import alert_store
+        alert_store.migrate(conn)
+
         # --------------------------------------------------
         # BAŞLANGIÇ SKINLERİ
         # --------------------------------------------------

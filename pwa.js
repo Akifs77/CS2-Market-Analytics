@@ -266,7 +266,9 @@
             return Array.isArray(list) ? list.slice(0, 200).map((a) => ({
                 id: a.id, item_id: Number(a.item_id) || null, market_hash_name: a.market_hash_name || null,
                 condition: a.condition,
-                target_price: Number(a.target_price), is_active: a.is_active ? 1 : 0,
+                target_price: Number(a.target_price),
+                is_active: a.is_active && !a.triggered_at ? 1 : 0,
+                paused: !a.is_active && !a.triggered_at && a.triggered_price == null,
             })).filter((a) => (a.item_id > 0 || a.market_hash_name) && a.target_price > 0) : [];
         } catch { return []; }
     }
@@ -303,10 +305,19 @@
     let syncTimer = null;
     let syncing = null;
 
+    // Sekmeler sırayla eşitler: eski listeyi taşıyan istek yenisinden sonra varmasın.
+    const inTurn = (work) => navigator.locks ? navigator.locks.request("sp-push-sync", work) : work();
+
     async function sync() {
         if (!pushSupported() || Notification.permission !== "granted" || read(LS.off) === "1") return null;
-        if (syncing) return syncing;
-        syncing = (async () => {
+        if (syncing) {
+            // Süren istek eski listeyle gitmiş olabilir: bitince bir kez daha.
+            syncing.again = true;
+            return syncing.promise;
+        }
+        const job = { again: false };
+        syncing = job;
+        job.promise = inTurn(async () => {
             const sub = await subscription(true);
             if (!sub) return null;
             const json = sub.toJSON();
@@ -328,8 +339,11 @@
             store(LS.endpoint, json.endpoint);
             if (data.fired && data.fired.length) applyFired(data.fired);
             return data;
-        })().finally(() => { syncing = null; });
-        return syncing;
+        }).finally(() => {
+            syncing = null;
+            if (job.again) syncSoon(300);
+        });
+        return job.promise;
     }
 
     function syncSoon(delay = 1500) {
@@ -346,20 +360,24 @@
             notifs = JSON.parse(read(LS.notifs) || "[]");
         } catch { return; }
         if (!Array.isArray(alerts) || !Array.isArray(notifs)) return;
-        const known = new Set(notifs.map((n) => String(n.alert_id)));
+        const keyOf = (n) => `${n.alert_id}|${n.condition}|${Number(n.target_price)}`;
+        const known = new Set(notifs.map(keyOf));
+        let nextId = Math.max(Date.now() * 100, ...notifs.map((n) => Number(n.id) || 0));
         let changed = false;
         for (const entry of list) {
             const id = String(entry.alert_id);
-            const alert = alerts.find((a) => String(a.id) === id);
-            if (alert && alert.is_active) {
+            const alert = alerts.find((a) => a && String(a.id) === id);
+            // Bu arada düzenlenen ya da duraklatılan alarm tetiklenmiş sayılmaz.
+            if (alert && alert.is_active && !alert.triggered_at && alert.condition === entry.condition
+                && Number(alert.target_price) === Number(entry.target_price)) {
                 alert.is_active = 0;
                 alert.triggered_at = entry.triggered_at;
                 alert.triggered_price = entry.triggered_price;
                 changed = true;
             }
-            if (!known.has(id)) {
+            if (!known.has(keyOf(entry))) {
                 notifs.unshift({
-                    id: Date.now() * 100 + Math.floor(Math.random() * 100),
+                    id: ++nextId,
                     alert_id: alert ? alert.id : entry.alert_id,
                     item_id: entry.item_id,
                     market_hash_name: entry.market_hash_name || null,
@@ -369,9 +387,10 @@
                     triggered_price: entry.triggered_price,
                     triggered_at: entry.triggered_at,
                     created_at: alert ? alert.created_at : entry.triggered_at,
-                    via: "push",
+                    // Telefona ulaştıysa sayfa aynı bildirimi bir daha göstermesin.
+                    via: entry.sent ? "push" : "sync",
                 });
-                known.add(id);
+                known.add(keyOf(entry));
                 changed = true;
             }
         }
@@ -379,6 +398,9 @@
         store(LS.alerts, JSON.stringify(alerts));
         store(LS.notifs, JSON.stringify(notifs.slice(0, 500)));
         document.dispatchEvent(new CustomEvent("cs2:alerts-updated", { detail: { source: "push" } }));
+        // Sunucu da öğrensin: tarayıcının bildiği alarmın bekleyen bildirimi düşer.
+        document.dispatchEvent(new CustomEvent("cs2:alerts-changed"));
+        document.dispatchEvent(new CustomEvent("cs2:alerts-fired", { detail: { ids: list.map((e) => String(e.alert_id)) } }));
         if (typeof window.loadAlerts === "function") { try { window.loadAlerts(); } catch { /* yok */ } }
     }
 
@@ -448,7 +470,7 @@
             } catch (error) {
                 // Android Chrome: "Illegal constructor" -> registration.showNotification
                 const opts = Object.assign({ icon: "/images/pwa/icon-192.png", badge: "/images/pwa/badge-96.png" }, options || {});
-                opts.data = { url: location.pathname + location.search };
+                opts.data = opts.data || { url: location.pathname + location.search };
                 ready.then((reg) => reg && reg.showNotification(title, opts)).catch(() => null);
                 return { close() {}, set onclick(fn) {}, addEventListener() {} };
             }
@@ -474,9 +496,9 @@
         // Açık sekmede push gelirse alarm listesini yenile.
         if (supportsSW) {
             navigator.serviceWorker.addEventListener("message", (event) => {
-                if (event.data && event.data.type === "sp-push" && event.data.data && event.data.data.alert) {
-                    applyFired([event.data.data.alert]);
-                }
+                const push = event.data && event.data.type === "sp-push" && event.data.data;
+                if (push && push.alert) applyFired([{ ...push.alert, sent: 1 }]);
+                else if (push && push.kind === "alerts") syncSoon(0);      // özet: ayrıntılar sunucudan gelir
             });
         }
         // Daha önce izin verildiyse her açılışta eşitle (sunucu yeniden başladıysa kendini onarır).

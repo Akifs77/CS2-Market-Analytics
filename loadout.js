@@ -20,6 +20,27 @@
     let data = null;
     let chosen = {};   // slot -> seçili skin (alternatiflerden değiştirilebilir)
     let seq = 0;
+    let budgetUsd = Number($("loBudget").value) || 200;      // USD saklanır, kutu seçili para birimini gösterir
+
+    const fxRate = () => (window.cs2Currency?.active?.() ? Number(window.cs2Currency.rate) || 1 : 1);
+
+    function paintBudget() {
+        const rate = fxRate();
+        const sign = rate !== 1 ? "₺" : "$";
+        $("loBudget").value = Math.round(budgetUsd * rate);
+        const label = $("loBudget").closest("label").firstChild;
+        if (label) label.nodeValue = `${T("Bütçe")} (${sign})`;
+        panel.querySelectorAll(".lo-quick [data-b]").forEach((b) => {
+            b.textContent = sign + Math.round(Number(b.dataset.b) * rate).toLocaleString(en() ? "en-US" : "tr-TR");
+        });
+    }
+
+    function readBudget() {
+        const typed = Number($("loBudget").value) || 0;
+        // Kutuya dokunulmadıysa yuvarlanmış karşılığı değil asıl tutarı kullan
+        if (typed === Math.round(budgetUsd * fxRate())) return;
+        budgetUsd = Math.min(1000000, Math.max(1, Math.round((typed / fxRate()) * 100) / 100));
+    }
 
     function esc(v) {
         return String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -39,7 +60,7 @@
 
     function settings() {
         return {
-            budget: Math.max(1, Math.round(Number($("loBudget").value) || 0)),
+            budget: budgetUsd,
             side: $("loSide").value,
             wear: $("loWear").value,
             knife: $("loKnife").checked,
@@ -52,7 +73,7 @@
         try {
             const s = JSON.parse(localStorage.getItem(STORE) || "null");
             if (!s) return;
-            if (s.budget > 0) $("loBudget").value = s.budget;
+            if (s.budget > 0) budgetUsd = Math.min(1000000, Math.max(1, Number(s.budget)));
             if (["both", "t", "ct"].includes(s.side)) $("loSide").value = s.side;
             if (["any", "ft", "clean", "fn"].includes(s.wear)) $("loWear").value = s.wear;
             $("loKnife").checked = s.knife !== false;
@@ -109,10 +130,13 @@
     }
 
     async function build() {
+        readBudget();
+        paintBudget();
         const s = settings();
-        $("loBudget").value = s.budget;
         try { localStorage.setItem(STORE, JSON.stringify(s)); } catch (e) { /* kota */ }
         const my = ++seq;
+        $("loGrid").setAttribute("aria-busy", "true");
+        $("loTotal").hidden = true;      // eski setin toplamı yeni istekle karışmasın
         $("loGrid").innerHTML = `<p class="tu-empty">${esc(T("Loadout kuruluyor…"))}</p>`;
         const qs = new URLSearchParams({
             budget: String(s.budget), side: s.side, wear: s.wear,
@@ -123,18 +147,23 @@
             if (!res.ok) throw new Error(res.status);
             const json = await res.json();
             if (my !== seq) return;
+            $("loGrid").removeAttribute("aria-busy");
             data = json;
             chosen = {};
             render();
         } catch (e) {
             if (my !== seq) return;
-            $("loGrid").innerHTML = `<p class="tu-empty">${esc(T("Loadout şu an kurulamadı. Bağlantını kontrol edip tekrar dene."))}</p>`;
+            data = null;
+            $("loGrid").removeAttribute("aria-busy");
+            $("loGrid").innerHTML = `<p class="tu-empty">${esc(T("Loadout şu an kurulamadı. Bağlantını kontrol edip tekrar dene."))}<br><button type="button" class="ma-btn-sm" data-lo-retry>${esc(en() ? "Try again" : "Tekrar dene")}</button></p>`;
         }
     }
 
+    $("loBudget").addEventListener("input", () => { if ($("loBudget").value) readBudget(); });
     $("loForm").addEventListener("submit", (e) => { e.preventDefault(); build(); });
     panel.querySelectorAll(".lo-quick [data-b]").forEach((b) => b.addEventListener("click", () => {
-        $("loBudget").value = b.dataset.b;
+        budgetUsd = Number(b.dataset.b);
+        paintBudget();
         build();
     }));
     ["loSide", "loWear", "loKnife", "loGloves", "loSt"].forEach((id) => $(id).addEventListener("change", build));
@@ -147,12 +176,17 @@
         const all = [pick, ...(pick.alternatives || [])];
         chosen[pick.slot] = all.find((o) => o.market_hash_name === sel.value) || pick;
         render();
+        // Kartlar yeniden çizildi: klavye odağı aynı kutuda kalsın
+        Array.from($("loGrid").querySelectorAll("select[data-slot]")).find((x) => x.dataset.slot === pick.slot)?.focus({ preventScroll: true });
     });
     $("loGrid").addEventListener("click", (e) => {
+        if (e.target.closest("[data-lo-retry]")) { build(); return; }
         const btn = e.target.closest(".lo-open");
         if (btn && window.MarketAll && typeof window.MarketAll.openSkin === "function") window.MarketAll.openSkin(btn.dataset.mhn);
     });
-    document.addEventListener("cs2:currency", render);
+    document.addEventListener("cs2:currency", () => { paintBudget(); render(); });
+    $("loTotal").setAttribute("role", "status");
+    paintBudget();
 
     // Sekme ilk açıldığında kur (sayfa açılışını yavaşlatmasın).
     let started = false;

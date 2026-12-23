@@ -134,3 +134,10 @@
 html[data-theme=light] .fx-panel { background: #fff; }
 html[data-theme=light] .fx-split > div, html[data-theme=light] .fx-acc > div { background: #f6f7f9; }
 html[data-theme=light] .fx-type { color: #fff; }
+
+/* Tarihler "2026-12-" / "30" diye bölünmesin; dar ekranda tablo kendi içinde kayar */
+.fx-scen td small { white-space: nowrap; }
+.fx-panel { font-variant-numeric: tabular-nums; }
+/* Kutular sitenin geri kalanı gibi düz köşeli */
+.fx-acc > div { border-radius: 4px; }
+.fx-risks li { border-radius: 0; }

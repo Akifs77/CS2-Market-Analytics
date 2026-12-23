@@ -14,6 +14,7 @@ import time
 from .config import (
     CACHE_MINUTES,
     ESTIMATE_CACHE_MINUTES,
+    KEEP_STEAM_HOURS,
     NO_MARKET_RECHECK_HOURS,
     STEAM_COOLDOWN_SECONDS,
     STEAM_GAP_SECONDS,
@@ -255,112 +256,11 @@ def parse_price(price_text: str):
 # --------------------------------------------------
 
 
-def check_price_alerts(item_id: int, current_price: float):
+def check_price_alerts(item_id: int, current_price: float) -> list[int]:
+    """Takip edilen skinin yeni fiyatı: hedefe ulaşan alarmları tetikler (server/alert_store.py)."""
+    from . import alert_store            # döngüsel içe aktarmayı önlemek için burada
 
-    now_text = datetime.now(timezone.utc).isoformat()
-
-    with get_connection() as conn:
-
-        item = conn.execute("""
-            SELECT name
-            FROM items
-            WHERE id = ?
-        """, (item_id,)).fetchone()
-
-        if item is None:
-            return []
-
-        item_name = item["name"]
-
-        alerts = conn.execute("""
-            SELECT *
-            FROM price_alerts
-            WHERE item_id = ?
-              AND is_active = 1
-        """, (item_id,)).fetchall()
-
-        triggered_alerts = []
-        triggered_entries = []
-
-        for alert in alerts:
-
-            target_price = float(alert["target_price"])
-            condition = alert["condition"]
-
-            should_trigger = False
-
-            if condition == "below" and current_price <= target_price:
-                should_trigger = True
-
-            elif condition == "above" and current_price >= target_price:
-                should_trigger = True
-
-            if should_trigger:
-
-                # Alarmı pasif hale getir ve tetiklenme
-                # zamanını/fiyatını kaydet.
-                conn.execute("""
-                    UPDATE price_alerts
-                    SET is_active = 0,
-                        triggered_at = ?,
-                        triggered_price = ?
-                    WHERE id = ?
-                      AND is_active = 1
-                """, (
-                    now_text,
-                    current_price,
-                    alert["id"]
-                ))
-
-                # Kalıcı bildirim geçmişine ekle.
-                # alert_id UNIQUE olduğu için aynı alarm
-                # ikinci kez geçmişe eklenemez.
-                conn.execute("""
-                    INSERT OR IGNORE INTO notification_history (
-                        alert_id,
-                        item_id,
-                        item_name,
-                        condition,
-                        target_price,
-                        triggered_price,
-                        triggered_at,
-                        created_at
-                    )
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                """, (
-                    alert["id"],
-                    item_id,
-                    item_name,
-                    condition,
-                    target_price,
-                    current_price,
-                    now_text,
-                    now_text
-                ))
-
-                triggered_alerts.append(alert["id"])
-                triggered_entries.append({
-                    "alert_id": alert["id"], "item_id": item_id, "item_name": item_name,
-                    "condition": condition, "target_price": target_price,
-                    "triggered_price": current_price, "triggered_at": now_text,
-                })
-
-                print(
-                    f"PRICE ALERT TETİKLENDİ: "
-                    f"Alert #{alert['id']} - "
-                    f"Item #{item_id} - "
-                    f"${current_price}"
-                )
-
-    if triggered_entries:
-        # Telefon/masaüstü bildirimi (uygulama kapalıyken de) — server/push.py
-        try:
-            from .push import notify_server_alerts_async
-            notify_server_alerts_async(triggered_entries)
-        except Exception as error:
-            print(f"Web Push bildirimi atlanamadı: {error}")
-
-    return triggered_alerts
+    return alert_store.check(("item_id", item_id), current_price)
 
 
 # --------------------------------------------------
@@ -471,25 +371,24 @@ def _hours_since(text):
     return (datetime.now(timezone.utc) - moment).total_seconds() / 3600
 
 
-def current_item_price(item_id: int):
-    """Bilinen en güncel fiyat: Steam cache > son günlük kayıt > items.price."""
+def item_price_info(item_id: int) -> tuple[float | None, bool]:
+    """(bilinen en güncel fiyat, alarm tetikleyecek kadar yeni mi).
+
+    Sıra: Steam önbelleği > son günlük kayıt > Steam günlük satışı > items.price.
+    KEEP_STEAM_HOURS'tan eski (ya da zamanı bilinmeyen) fiyat gösterilir ama
+    alarm tetiklemez: sunucu uyuyup uyandığında dünkü fiyatla bildirim gitmesin."""
+
+    def is_fresh(moment) -> bool:
+        age = _hours_since(moment)
+        return age is not None and -0.1 <= age <= KEEP_STEAM_HOURS
 
     with get_connection() as conn:
         cache = conn.execute(
-            "SELECT lowest_price FROM steam_cache WHERE item_id = ?",
+            "SELECT lowest_price, fetched_at FROM steam_cache WHERE item_id = ?",
             (item_id,)
         ).fetchone()
-
-        if cache and cache["lowest_price"]:
-            try:
-                value = parse_price(str(cache["lowest_price"]))
-                if value > 0:
-                    return value
-            except HTTPException:
-                pass
-
         live = conn.execute("""
-            SELECT price FROM price_history
+            SELECT price, recorded_at FROM price_history
             WHERE item_id = ? ORDER BY recorded_at DESC, id DESC LIMIT 1
         """, (item_id,)).fetchone()
         daily = conn.execute("""
@@ -500,8 +399,19 @@ def current_item_price(item_id: int):
             "SELECT price FROM items WHERE id = ?", (item_id,)
         ).fetchone()
 
-    for row in (live, daily, item):
-        if row and row["price"] and float(row["price"]) > 0:
-            return float(row["price"])
+    known = []
+    if cache and cache["lowest_price"]:
+        try:
+            known.append((parse_price(str(cache["lowest_price"])), is_fresh(cache["fetched_at"])))
+        except HTTPException:
+            pass
+    if live:
+        known.append((float(live["price"] or 0), is_fresh(live["recorded_at"])))
+    known += [(float(row["price"] or 0), False) for row in (daily, item) if row]
+    known = [(price, fresh) for price, fresh in known if price > 0 and math.isfinite(price)]
+    return next((k for k in known if k[1]), known[0] if known else (None, False))
 
-    return None
+
+def current_item_price(item_id: int):
+    """Bilinen en güncel fiyat (yoksa None)."""
+    return item_price_info(item_id)[0]

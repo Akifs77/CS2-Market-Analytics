@@ -62,7 +62,7 @@ app.add_middleware(
         "POST",
         "PUT",
         "DELETE"
-    ],
+    , "PATCH"],
     allow_headers=[
         "Content-Type",
         "X-Admin-Token",

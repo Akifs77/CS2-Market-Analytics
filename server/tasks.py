@@ -5,7 +5,7 @@ import time
 
 import steam_history
 
-from . import config, history_store, market_all
+from . import alert_store, config, history_store, market_all
 from .db import get_connection
 from .pricing import _start_steam_cooldown
 from .routes.items import steam_price
@@ -187,9 +187,11 @@ async def automatic_alert_watcher():
             with get_connection() as conn:
                 ids = [
                     row["item_id"] for row in conn.execute(
-                        "SELECT DISTINCT item_id FROM price_alerts WHERE is_active = 1"
+                        "SELECT DISTINCT item_id FROM price_alerts"
+                        " WHERE is_active = 1 AND triggered_at IS NULL"
                     )
                 ]
+            await asyncio.to_thread(alert_store.check_named)      # takip edilmeyen skinler
             for item_id in ids:
                 try:
                     await asyncio.to_thread(steam_price, item_id)

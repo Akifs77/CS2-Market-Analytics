@@ -16,7 +16,7 @@
      POST, AI sohbeti, bildirim, Steam envanteri: asla önbelleğe alınmaz
 ========================================================= */
 
-const VERSION = "sp-pwa-5";
+const VERSION = "sp-pwa-6";
 const SHELL = `${VERSION}-shell`;
 const STATIC = `${VERSION}-static`;
 const API = `${VERSION}-api`;
@@ -207,15 +207,17 @@ self.addEventListener("push", (event) => {
     const options = {
         body: data.body || "",
         tag: data.tag || "skinpulse",
-        renotify: Boolean(data.tag),
         icon: "/images/pwa/icon-192.png",
         badge: "/images/pwa/badge-96.png",
         lang: data.lang || undefined,
         timestamp: Date.now(),
         data: { url: data.url || "/market.html", kind: data.kind || "", alert: data.alert || null },
-        actions: data.kind === "alert" ? [{ action: "open", title: "Skine git / Open" }] : [],
+        actions: data.kind === "alert" ? [{ action: "open", title: data.lang === "en" ? "Open skin" : "Skine git" }] : [],
     };
     event.waitUntil((async () => {
+        // Aynı bildirim ekranda duruyorsa (yinelenen gönderim) sessizce yenilenir.
+        const shown = await self.registration.getNotifications({ tag: options.tag }).catch(() => []);
+        options.renotify = shown.length === 0;
         await self.registration.showNotification(title, options);
         // Açık sekme varsa alarm listesini hemen güncellesin.
         const list = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
@@ -240,7 +242,7 @@ self.addEventListener("notificationclick", (event) => {
             if (new URL(client.url).origin === self.location.origin && "navigate" in client) {
                 try {
                     await client.focus();
-                    return client.navigate(target);
+                    return await client.navigate(target);
                 } catch { /* başka sekmeye geç */ }
             }
         }

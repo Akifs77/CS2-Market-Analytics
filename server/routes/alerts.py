@@ -1,12 +1,12 @@
 """Fiyat alarmları ve bildirim geçmişi uç noktaları."""
 
 from fastapi import APIRouter, HTTPException
-from datetime import datetime, timezone
+from datetime import datetime
+from typing import Literal
 
-
+from .. import alert_store
 from ..db import get_connection
-from ..pricing import check_price_alerts, current_item_price
-from ..schemas import ItemId, PriceAlertCreate
+from ..schemas import ItemId, PriceAlertCreate, PriceAlertRearm, PriceAlertUpdate
 
 router = APIRouter()
 
@@ -52,7 +52,8 @@ def get_notification_history(
         SELECT
             id,
             alert_id,
-            item_id,
+            NULLIF(item_id, 0) AS item_id,
+            market_hash_name,
             item_name,
             condition,
             target_price,
@@ -115,118 +116,71 @@ def clear_notification_history():
     }
 
 
+# ---------- alarmlar (kayıt ve tetikleme: server/alert_store.py) ----------
+
+
+def _call(work, *args):
+    try:
+        return work(*args)
+    except alert_store.AlertError as error:
+        raise HTTPException(error.status, error.message)
+
+
+def _target(value: float) -> float:
+    if value > alert_store.MAX_TARGET:
+        raise HTTPException(400, "Hedef fiyat çok büyük.")
+    return value
+
+
+def _note(value: str | None) -> str | None:
+    """Not düz metindir (HTML'i sayfa kaçırır); görünmez denetim karakterleri atılır."""
+    text = " ".join("".join(c if c.isprintable() else " " for c in value or "").split())
+    if len(text) > alert_store.MAX_NOTE:
+        raise HTTPException(400, f"Not en fazla {alert_store.MAX_NOTE} karakter olabilir.")
+    return text or None
+
+
 @router.post("/alerts")
 def create_price_alert(alert: PriceAlertCreate):
-
-    if alert.condition not in ("below", "above"):
-        raise HTTPException(
-            status_code=400,
-            detail="Koşul below veya above olmalı."
-        )
-
-    if alert.target_price <= 0:
-        raise HTTPException(
-            status_code=400,
-            detail="Hedef fiyat sıfırdan büyük olmalı."
-        )
-
-    with get_connection() as conn:
-
-        item = conn.execute("""
-            SELECT id
-            FROM items
-            WHERE id = ?
-        """, (alert.item_id,)).fetchone()
-
-        if item is None:
-            raise HTTPException(
-                status_code=404,
-                detail="Skin bulunamadı."
-            )
-
-        cursor = conn.execute("""
-            INSERT INTO price_alerts (
-                item_id,
-                condition,
-                target_price,
-                created_at
-            )
-            VALUES (?, ?, ?, ?)
-        """, (
-            alert.item_id,
-            alert.condition,
-            alert.target_price,
-            datetime.now(timezone.utc).isoformat()
-        ))
-
-        new_alert = conn.execute("""
-            SELECT
-                price_alerts.*,
-                items.name AS item_name
-            FROM price_alerts
-            JOIN items
-                ON items.id = price_alerts.item_id
-            WHERE price_alerts.id = ?
-        """, (cursor.lastrowid,)).fetchone()
-
-    result = dict(new_alert)
-
-    # Hedef zaten geçilmişse alarmı hemen tetikle (30 dk beklemesin).
-    try:
-        current = current_item_price(alert.item_id)
-        if current:
-            fired = check_price_alerts(alert.item_id, current)
-            result["triggered_now"] = result["id"] in fired
-            if result["triggered_now"]:
-                result["is_active"] = 0
-                result["triggered_price"] = current
-            result["current_price"] = current
-    except Exception as error:
-        print(f"Anlık alarm kontrolü yapılamadı: {error}")
-
-    return result
+    ref = (("item_id", alert.item_id) if alert.item_id else
+           ("market_hash_name", alert.market_hash_name))
+    return _call(alert_store.create, ref, alert.condition, _target(alert.target_price), _note(alert.note))
 
 
 @router.get("/alerts")
 def get_price_alerts():
+    return alert_store.list_all()
 
-    with get_connection() as conn:
 
-        alerts = conn.execute("""
-            SELECT
-                price_alerts.*,
-                items.name AS item_name
-            FROM price_alerts
-            JOIN items
-                ON items.id = price_alerts.item_id
-            ORDER BY price_alerts.created_at DESC
-        """).fetchall()
+@router.patch("/alerts/{alert_id}")
+def update_price_alert(alert_id: ItemId, body: PriceAlertUpdate):
+    changes = body.model_dump(exclude_none=True)
+    if "note" in body.model_fields_set:
+        changes["note"] = _note(body.note)
+    if not changes:
+        raise HTTPException(400, "Değiştirilecek bir alan gönderilmedi.")
+    if "target_price" in changes:
+        _target(changes["target_price"])
+    return _call(alert_store.update, alert_id, changes)
 
-    return [dict(alert) for alert in alerts]
+
+@router.post("/alerts/{alert_id}/rearm")
+def rearm_price_alert(alert_id: ItemId, body: PriceAlertRearm | None = None):
+    changes = body.model_dump(exclude_none=True) if body else {}
+    if "target_price" in changes:
+        _target(changes["target_price"])
+    return _call(alert_store.rearm, alert_id, changes)
+
+
+@router.delete("/alerts")
+def delete_triggered_alerts(state: Literal["triggered"]):
+    """Yalnızca tetiklenmiş alarmları toplu siler (state zorunlu: hepsi yanlışlıkla silinmesin)."""
+    return {"success": True, "deleted_count": alert_store.delete_triggered()}
 
 
 @router.delete("/alerts/{alert_id}")
 def delete_price_alert(alert_id: ItemId):
-
-    with get_connection() as conn:
-
-        alert = conn.execute("""
-            SELECT id
-            FROM price_alerts
-            WHERE id = ?
-        """, (alert_id,)).fetchone()
-
-        if alert is None:
-            raise HTTPException(
-                status_code=404,
-                detail="Alarm bulunamadı."
-            )
-
-        conn.execute("""
-            DELETE FROM price_alerts
-            WHERE id = ?
-        """, (alert_id,))
-
+    _call(alert_store.delete, alert_id)
     return {
         "success": True,
         "message": "Fiyat alarmı silindi."

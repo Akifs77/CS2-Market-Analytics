@@ -143,11 +143,7 @@
             b.classList.toggle("active", b.dataset.kind === state.kind);
             b.setAttribute("aria-pressed", String(b.dataset.kind === state.kind));
         });
-        const sort = $("csSort");
-        if (sort) {
-            const value = `${state.sort}:${state.order}`;
-            if (Array.from(sort.options).some(o => o.value === value)) sort.value = value;
-        }
+        UI.paintSort?.($("csSort"), `${state.sort}:${state.order}`);
         UI.paintHeads?.($("csTableHead"), state.sort, state.order);
     }
 
@@ -156,6 +152,7 @@
     async function loadCases() {
         const body = $("csTableBody");
         if (!body) return;
+        syncControls();      // seçim, cevap beklenmeden görünsün
         if (controller) controller.abort();
         const mine = controller = new AbortController();
         $("casesPanel")?.classList.add("ma-loading");
@@ -332,6 +329,7 @@
                 window.MarketAll.openSkin(skin.dataset.skin);
                 return;
             }
+            if (event.target.closest("[data-case-retry]")) { openCase(current); return; }
             if (event.target.closest("[data-deep-refresh]")) loadDeep(current, true);
             const tab = event.target.closest("[data-cs-tab]");
             if (tab) showContents(tab.dataset.csTab);
@@ -371,7 +369,8 @@
             loadDeep(name, false);
         } catch (error) {
             if (current !== name) return;
-            body.innerHTML = `<div class="ma-empty">${esc(error.status === 404 ? T("Kasa bulunamadı.") : hint(error))}</div>`;
+            body.innerHTML = `<div class="ma-empty">${esc(error.status === 404 ? T("Kasa bulunamadı.") : hint(error))}
+                ${error.status === 404 ? "" : `<br><button type="button" class="ma-btn-sm ma-retry" data-case-retry>${esc(L("Tekrar dene", "Try again"))}</button>`}</div>`;
         }
     }
 
@@ -528,16 +527,19 @@
 
     let deep = null;       // { series, preds }: grafiğe tahmin çizgisi ayrıntı açılınca eklenir
 
+    let deepSeq = 0;
+
     async function loadDeep(name, refresh) {
         const body = $("csDeepBody");
         if (!body || !name) return;
+        const seq = ++deepSeq;
         body.textContent = T("Fiyat geçmişi yükleniyor...");
         try {
             const data = await getJSON(`/cases/detail?name=${encodeURIComponent(name)}&history=1${refresh ? "&refresh=1" : ""}`);
-            if (current !== name) return;
+            if (current !== name || seq !== deepSeq) return;
             renderDeep(data.history);
         } catch (error) {
-            if (current === name) body.textContent = hint(error);
+            if (current === name && seq === deepSeq) body.textContent = hint(error);
         }
     }
 

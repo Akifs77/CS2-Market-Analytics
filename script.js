@@ -2708,157 +2708,18 @@ function renderDirectionAccuracyChart(metrics, predictions) {
    PRICE ALERTS
 ========================================================= */
 
-// Seçilen skinin bugünkü fiyatı ve alarmın hangi fiyata bakacağı.
-document.addEventListener("cs2:skin-picked", event => {
-    const { kind, item } = event.detail || {};
-    const note = $("alertNow");
-    if (kind !== "alert" || !note) return;
-
-    if (!item) {
-        note.textContent = "Takip edilen skinlerde Steam fiyatı ya da tahmini, diğerlerinde Skinport fiyatı izlenir.";
-        return;
-    }
-    const now = item.price ? `$${Number(item.price).toFixed(2)}` : "--";
-    note.textContent = item.ref.startsWith("id:")
-        ? `Şu anki fiyat: ${now}. Alarm Steam fiyatına ya da tahminine bakar.`
-        : `Şu anki fiyat: ${now}. Alarm Skinport fiyatına bakar.`;
-});
-
+// Alarm formu ve listesi alarm.js'dedir. Bu adlar kalır: extras.js ve kolaylik.js
+// createAlert'i sarar, pwa.js ve sekmeler loadAlerts'i çağırır.
 async function createAlert() {
-    const skin = window.SkinRef?.body($("alertItem")?.value);
-    const condition = $("alertCondition")?.value;
-    const targetPrice = Number($("alertTargetPrice")?.value);
-
-    if (
-        !skin ||
-        !condition ||
-        !Number.isFinite(targetPrice) ||
-        targetPrice <= 0
-    ) {
-        setMessage(
-            "alertMessage",
-            "Please enter a valid skin and target price.",
-            "error"
-        );
-        return;
-    }
-
-    try {
-        await apiRequest("/alerts", {
-            method: "POST",
-            body: JSON.stringify({
-                ...skin,
-                condition,
-                target_price: targetPrice
-            })
-        });
-
-        setMessage(
-            "alertMessage",
-            "Price alert created successfully.",
-            "success"
-        );
-
-        $("alertTargetPrice").value = "";
-
-        await loadAlerts();
-        await loadNotificationHistory();
-
-    } catch (error) {
-        setMessage(
-            "alertMessage",
-            showError(error),
-            "error"
-        );
-    }
+    await window.SPAlarm?.submit();
 }
 
 async function loadAlerts() {
-    try {
-        const alerts = await apiRequest("/alerts");
-
-        displayAlerts(alerts);
-
-    } catch (error) {
-        console.error("Alert loading error:", error);
-    }
+    await window.SPAlarm?.refresh();
 }
 
-function displayAlerts(alerts) {
-    const container = $("alertsContainer");
-
-    if (!container) return;
-
-    if (!Array.isArray(alerts) || alerts.length === 0) {
-        container.innerHTML = `
-            <p class="empty-state">No price alerts found.</p>
-        `;
-        return;
-    }
-
-    container.innerHTML = alerts.map(alert => `
-        <div class="alert-card">
-
-            <div>
-                <h3><a class="alert-skin-link" href="${escapeHTML(window.SkinRef.href(alert))}" data-no-i18n>${escapeHTML(alert.item_name || alert.market_hash_name)}</a></h3>
-
-                <p>
-                    ${
-                        alert.condition === "below"
-                            ? "Price falls below"
-                            : "Price rises above"
-                    }
-                    <strong>${formatPrice(alert.target_price)}</strong>
-                </p>
-
-                <p>
-                    Status:
-                    <strong>
-                        ${alert.is_active ? "Active" : "Triggered"}
-                    </strong>
-                </p>
-
-                ${
-                    alert.is_active && alert.current_price
-                        ? `<p>${alert.market_hash_name
-                            ? `Şu anki Skinport fiyatı: ${formatPrice(alert.current_price)}`
-                            : `Şu anki fiyat: ${formatPrice(alert.current_price)}`}</p>`
-                        : ""
-                }
-
-                ${
-                    alert.triggered_price != null
-                        ? `<p>Triggered at: ${formatPrice(alert.triggered_price)}</p>`
-                        : ""
-                }
-            </div>
-
-            <button
-                class="delete-alert-button"
-                onclick="deleteAlert(${Number(alert.id)})"
-            >
-                Delete
-            </button>
-
-        </div>
-    `).join("");
-}
-
-async function deleteAlert(alertId) {
-    if (!confirm("Are you sure you want to delete this alert?")) {
-        return;
-    }
-
-    try {
-        await apiRequest(`/alerts/${Number(alertId)}`, {
-            method: "DELETE"
-        });
-
-        await loadAlerts();
-
-    } catch (error) {
-        alert(showError(error));
-    }
+function deleteAlert(alertId) {
+    window.SPAlarm?.remove([alertId]);
 }
 /* =========================================================
    BROWSER NOTIFICATIONS
@@ -3062,36 +2923,19 @@ function displayNotificationHistory(history) {
         return;
     }
 
-    container.innerHTML = history.map(record => `
-        <div class="notification-history-card">
-
-            <h3>${escapeHTML(record.item_name)}</h3>
-
-            <p>
-                ${
-                    record.condition === "below"
-                        ? "Price falls below"
-                        : "Price rises above"
-                }
-                <strong>${formatPrice(record.target_price)}</strong>
-            </p>
-
-            <p>
-                Triggered Price:
-                <strong>${formatPrice(record.triggered_price)}</strong>
-            </p>
-
-            <p>
-                Date:
-                ${escapeHTML(
-                    record.triggered_at
-                        ? new Date(record.triggered_at).toLocaleString(window.I18N ? I18N.locale : undefined)
-                        : "N/A"
-                )}
-            </p>
-
-        </div>
-    `).join("");
+    container.innerHTML = history.map(record => {
+        const below = record.condition === "below";
+        const time = new Date(record.triggered_at);
+        const shown = Number.isNaN(time.getTime()) ? "--"
+            : time.toLocaleString(window.I18N ? I18N.locale : undefined, { dateStyle: "medium", timeStyle: "short" });
+        return `
+        <div class="sa-hist-row">
+            <i class="${below ? "sa-down" : "sa-up"}" aria-hidden="true">${below ? "▼" : "▲"}</i>
+            <a href="${escapeHTML(window.SkinRef.href(record))}" data-no-i18n>${escapeHTML(record.item_name)}</a>
+            <span><span>${below ? "Price falls below" : "Price rises above"}</span> <b>${formatPrice(record.target_price)}</b> · <span>Tetiklendiği fiyat</span> <b>${formatPrice(record.triggered_price)}</b></span>
+            <time datetime="${escapeHTML(record.triggered_at)}" data-no-i18n>${escapeHTML(shown)}</time>
+        </div>`;
+    }).join("");
 }
 
 async function clearNotificationHistory() {
@@ -3694,20 +3538,9 @@ function initializeEventListeners() {
     );
 
     // PRICE ALERTS
-    $("createAlertButton")?.addEventListener(
-        "click",
-        createAlert
-    );
-
     $("refreshAlertsButton")?.addEventListener(
         "click",
         loadAlerts
-    );
-
-    // BROWSER NOTIFICATIONS
-    $("enableNotificationsButton")?.addEventListener(
-        "click",
-        enableNotifications
     );
 
     // EXPLORER SEARCH
