@@ -12,11 +12,13 @@ from . import config
 
 @contextmanager
 def get_connection():
-    conn = sqlite3.connect(config.DB_PATH)
+    conn = sqlite3.connect(config.DB_PATH, timeout=config.SQLITE_TIMEOUT_SECONDS)
     conn.row_factory = sqlite3.Row
 
     # SQLite foreign key kontrollerini etkinleştir.
     conn.execute("PRAGMA foreign_keys = ON")
+    if config.SQLITE_WAL:
+        conn.execute("PRAGMA synchronous = NORMAL")     # WAL ile güvenli, daha az disk bekler
 
     try:
         yield conn
@@ -33,7 +35,32 @@ def get_connection():
 # --------------------------------------------------
 
 
+def drop_orphan_journal() -> None:
+    """Veritabanı silinmiş ama -wal / -shm dosyaları kalmışsa temizler.
+
+    Yeni kurulan (tohum) veritabanı eski günlükle açılırsa bozulabilir."""
+    if config.DB_PATH.exists():
+        return
+    for suffix in ("-wal", "-shm", "-journal"):
+        config.DB_PATH.with_name(config.DB_PATH.name + suffix).unlink(missing_ok=True)
+
+
+def enable_wal() -> None:
+    """Kip dosyada kalıcıdır; açılışta bir kez ayarlamak yeter."""
+    if not config.SQLITE_WAL:
+        return
+    conn = sqlite3.connect(config.DB_PATH, timeout=config.SQLITE_TIMEOUT_SECONDS)
+    try:
+        conn.execute("PRAGMA journal_mode = WAL")
+    except sqlite3.OperationalError as error:      # dosya sistemi desteklemiyorsa eski kip
+        print(f"SQLite WAL açılamadı: {error}")
+    finally:
+        conn.close()
+
+
 def init_db():
+    enable_wal()
+
     with get_connection() as conn:
 
         # --------------------------------------------------
@@ -87,6 +114,12 @@ def init_db():
                 FOREIGN KEY (item_id) REFERENCES items(id)
             )
         """)
+
+        # source: NULL = gerçek fiyat, 'skinport' = tahmin.
+        if "source" not in {
+            row["name"] for row in conn.execute("PRAGMA table_info(price_history)")
+        }:
+            conn.execute("ALTER TABLE price_history ADD COLUMN source TEXT")
 
         # --------------------------------------------------
         # STEAM CACHE TABLOSU

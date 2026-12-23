@@ -68,12 +68,14 @@ def test_movers_price_range(monkeypatch):
                 "volume_30d": 100, "volume_7d": 20, "rarity_color": None, "tracked_id": None,
                 "signal": {"key": "neutral"}}
 
-    rows = [row("Ucuz", 0.6, 110), row("Orta", 25, 40), row("Pahalı", 900, -20)]
+    rows = [row("Ucuz", 0.6, 90), row("Orta", 25, 40), row("Pahalı", 900, -20)]
     monkeypatch.setattr(market_all, "_load_index", lambda: None)
     monkeypatch.setitem(market_all._state, "rows", rows)
 
     everything = market_all.movers(limit=5)
-    assert everything["gainers"][0]["market_hash_name"] == "Ucuz"
+    assert everything["gainers"][0]["market_hash_name"] == "Orta"     # 3$ altı öne çıkarılmaz
+    cheap = market_all.movers(limit=5, list_max=1)                     # kullanıcı isterse görünür
+    assert [r["market_hash_name"] for r in cheap["gainers"]] == ["Ucuz"]
 
     ranged = market_all.movers(limit=5, list_min=10, list_max=100)
     names = {r["market_hash_name"] for r in ranged["gainers"] + ranged["losers"] + ranged["most_traded"]}

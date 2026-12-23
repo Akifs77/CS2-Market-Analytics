@@ -1,0 +1,174 @@
+/* =========================================================
+   SKINPULSE - SKİN DETAY SAYFASI (item-page.css)
+   Yalnızca item.html yükler, en son. Renkler theme.css / sp-ui.css
+   değişkenlerinden gelir; yeni renk tanımlanmaz.
+========================================================= */
+
+.ip-muted { margin: 10px 0 0; font-size: 13px; line-height: 1.5; color: var(--t-muted); }
+.ip-muted:empty, .ip-summary:empty, .ip-fc-conf:empty { display: none; }
+.ip-summary { margin: 0 0 12px; font-size: 14px; line-height: 1.5; color: var(--t-text); max-width: 80ch; }
+.ip-sr { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* ---------- Markete dönüş: uygulamada tarayıcının geri düğmesi yok ---------- */
+.detail-page .back-link { display: inline-flex; align-items: center; min-height: 44px; margin-bottom: 4px; font-size: 15px; }
+.detail-page .ip-back-bottom { margin-top: 28px !important; }
+
+/* ---------- Başlık: fiyat, değişim, verinin yaşı ---------- */
+.detail-page .detail-hero { padding-top: 12px !important; padding-bottom: 20px !important; align-items: center; }
+.detail-page .detail-image-area { height: auto; padding: 0 !important; }
+.detail-page .detail-image-area img { max-height: 300px; }
+.ip-title { display: flex; flex-direction: column; align-items: flex-start; }
+.ip-title #itemWear { order: 1; margin: 4px 0 12px; }
+.ip-title .kl-item-tools { order: 2; }
+.detail-page #itemName { margin: 0; line-height: 1.2; color: var(--t-text) !important; }
+.detail-page .detail-label { margin: 18px 0 2px; }
+.ip-price { margin: 0; font-weight: 600; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.ip-changes { display: flex; flex-wrap: wrap; gap: 6px 26px; margin: 10px 0 12px; }
+.ip-changes > div:not([hidden]) { display: flex; align-items: baseline; gap: 7px; }
+.ip-changes span { font-size: 13px; color: var(--t-muted); }
+.ip-changes .detail-change { margin: 0; font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--t-text); }
+.ip-changes .positive { color: var(--t-green) !important; }
+.ip-changes .negative { color: var(--t-red) !important; }
+
+/* ---------- Ana tahmin ---------- */
+.ip-forecast .chart-heading { align-items: center; margin-bottom: 14px; }
+.ip-forecast .chart-heading h2 { text-align: left; }
+.detail-page .ip-link { background: none !important; border: 0 !important; padding: 0 !important; min-height: 44px; color: var(--t-yellow) !important; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.ip-fc-lead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; }
+.ip-fc-lead .ip-muted { margin: 0; font-size: 14px; }
+.ip-fc-range { font-size: 28px; font-weight: 600; line-height: 1.2; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; }
+.ip-fc-bar { position: relative; height: 6px; margin: 20px 0 12px; border-radius: 3px; background: var(--t-border); }
+.ip-fc-bar i { position: absolute; }
+.ip-fc-band { top: 0; bottom: 0; border-radius: 3px; background: var(--t-yellow-2); opacity: .55; }
+.ip-fc-mid { top: -4px; width: 2px; height: 14px; margin-left: -1px; background: var(--t-text); }
+.ip-fc-now { top: -4px; width: 14px; height: 14px; margin-left: -7px; border-radius: 50%; background: var(--t-bg); border: 3px solid var(--t-text); }
+.ip-fc-key { display: flex; flex-wrap: wrap; gap: 4px 20px; font-size: 13px; color: var(--t-muted); }
+.ip-fc-key span { display: inline-flex; align-items: center; gap: 7px; }
+.ip-fc-key span::before { content: ""; box-sizing: border-box; }
+.ip-fc-key-now::before { width: 11px; height: 11px; border-radius: 50%; border: 2.5px solid var(--t-text); }
+.ip-fc-key-mid::before { width: 2px; height: 12px; background: var(--t-text); }
+.ip-fc-key-band::before { width: 16px; height: 6px; border-radius: 3px; background: var(--t-yellow-2); opacity: .55; }
+.ip-fc-conf { margin: 14px 0 0; font-size: 14px; line-height: 1.5; color: var(--t-text); }
+
+/* Sinyal rozeti: kenar çizgisi yazının üstünden geçiyordu */
+.detail-page .x-signal-badge { box-shadow: none !important; color: var(--t-text) !important; }
+.detail-page .x-factor { box-shadow: none !important; }
+
+/* ---------- Grafikler ---------- */
+.ip-legend { display: flex; flex-wrap: wrap; gap: 0 18px; margin-bottom: 6px; }
+.detail-page .ip-legend button { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 !important; background: none !important; border: 0 !important; box-shadow: none !important; font-size: 13px; font-weight: 400; color: var(--t-text) !important; }
+.ip-legend i { width: 20px; height: 0; }
+.detail-page .ip-legend button[aria-pressed="false"] { color: var(--t-muted) !important; text-decoration: line-through; }
+.detail-page .main-chart-container, .detail-page .x-wear-chart { padding-top: 6px !important; }
+.detail-page canvas { touch-action: pan-y; }
+.detail-page canvas:focus-visible { outline: 2px solid var(--t-yellow); outline-offset: 4px; }
+
+/* style.css bu yazıyı hep gizliyordu: yükleniyor ve hata mesajları hiç görünmüyordu */
+.detail-page .chart-message:not([hidden]):not(:empty) { display: flex; flex-wrap: wrap; gap: 12px; text-align: center; font-size: 14px; color: var(--t-muted); background: var(--t-bg); z-index: 2; }
+.detail-page .chart-message[hidden] { display: none; }
+.detail-page .chart-message button { pointer-events: auto; min-height: 44px; padding: 0 16px; }
+
+.detail-page .chart-footer, .detail-page .forecast-footer { font-size: 13px; font-weight: 400; letter-spacing: 0; color: var(--t-muted); border-color: var(--t-border); }
+.ip-period { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 20px; }
+.ip-period p { margin: 0; font-size: 14px; color: var(--t-muted); }
+.detail-page .analysis-panel { box-shadow: none !important; }
+.detail-page .insight-row { border-color: var(--t-border) !important; font-size: 14px; }
+.detail-page .insight-row span, .detail-page .insight-row strong, .detail-page .trend-indicator p { font-size: 13px; }
+.detail-page .trend-indicator { background: none !important; border: 0 !important; padding: 0 !important; }
+.detail-page .trend-indicator strong { color: var(--t-text); }
+.detail-page .trend-label { font-size: 13px; font-weight: 400; letter-spacing: 0; color: var(--t-muted); margin-bottom: 4px; }
+
+/* ---------- Tahmin sekmesi ---------- */
+.detail-page .ip-fc-stats { grid-template-columns: 1.6fr repeat(4, 1fr); margin-bottom: 0; }
+.detail-page .ip-fc-stats strong { font-size: 20px !important; overflow-wrap: anywhere; }
+.detail-page .ip-fc-stats .detail-stat-card { min-height: 0 !important; padding: 12px 8px 12px 0 !important; }
+.detail-page .ip-fc-stats #forecastChange { color: var(--t-text) !important; }
+.detail-page .ip-fc-stats #forecastModel { font-size: 15px !important; }
+.detail-page #forecastConfidence { margin-bottom: 18px; }
+.detail-page .forecast-warning p { font-size: 13px; }
+
+/* ---------- Skin bilgisi: diğer sekmelerle aynı düz görünüm ---------- */
+.detail-page .skin-specs-section { background: none !important; border: 0 !important; box-shadow: none !important; padding-left: 0; padding-right: 0; }
+.detail-page .skin-spec-card { border-left-width: 1px !important; border-left-color: var(--t-border) !important; }
+
+/* ---------- Skin yok / bulunamadı ---------- */
+.detail-page.ip-problem > :not(.back-link):not(.ip-empty), .detail-page.ip-problem > .ip-back-bottom { display: none !important; }
+.ip-empty { max-width: 620px; padding: 12px 0 40px; }
+.ip-empty[hidden] { display: none; }
+.ip-empty h1 { margin: 0 0 8px; font-size: 28px; font-weight: 600; line-height: 1.2; }
+.ip-empty > p { margin: 0 0 20px; font-size: 16px; line-height: 1.5; color: var(--t-muted); }
+.ip-empty label { display: block; margin-bottom: 6px; font-size: 14px; }
+.ip-empty form > div { display: flex; gap: 8px; }
+.detail-page .ip-empty input { flex: 1; min-width: 0; min-height: 46px; padding: 0 14px; font-size: 16px !important; border-radius: 4px; }
+.detail-page .ip-empty button { min-height: 46px; padding: 0 20px; }
+.ip-empty h2 { margin: 26px 0 6px; font-size: 16px; font-weight: 600; }
+.ip-empty h2:empty { display: none; }
+.ip-empty ul { list-style: none; margin: 0; padding: 0; }
+.ip-empty li a { display: flex; justify-content: space-between; align-items: center; gap: 14px; min-height: 46px; border-bottom: 1px solid var(--t-border); color: var(--t-text); text-decoration: none; }
+.ip-empty li a:hover b { text-decoration: underline; }
+.ip-empty li b { font-weight: 500; }
+.ip-empty li span { color: var(--t-muted); font-variant-numeric: tabular-nums; }
+.ip-empty .ip-empty-links { display: flex; flex-wrap: wrap; gap: 4px 24px; margin-top: 20px; }
+.ip-empty-links a { display: inline-flex; align-items: center; min-height: 44px; color: var(--t-yellow); }
+
+@media (max-width: 900px) {
+    .detail-page .ip-fc-stats { grid-template-columns: 1fr 1fr; }
+    .detail-page .ip-fc-stats .ip-wide { grid-column: 1 / -1; }
+}
+
+@media (max-width: 640px) {
+    .detail-page { padding-left: max(12px, env(safe-area-inset-left)) !important; padding-right: max(12px, env(safe-area-inset-right)) !important; padding-bottom: calc(70px + env(safe-area-inset-bottom)); }
+    .detail-page .detail-hero { padding-top: 0 !important; gap: 10px !important; }
+    .detail-page .detail-image-area img { max-height: 150px; }
+    .detail-page .detail-label { margin-top: 14px; }
+    .detail-page .ip-forecast .chart-heading { align-items: flex-start; gap: 0; margin-bottom: 8px; }
+    .ip-fc-range { font-size: 25px; }
+    .detail-page .chart-buttons button, .detail-page .lt-tabs button { min-height: 44px; }
+    .ip-period .chart-buttons { width: 100%; }
+    .detail-page .indicator-card strong { overflow-wrap: anywhere; }
+}
+
+/* Telefonda dokunma alanı en az 44px (düğmeleri kolaylik.js, pratik.js, vitrin.js ve rahat.js ekler) */
+@media (max-width: 640px), (pointer: coarse) {
+    .detail-page .kl-item-tools button, .detail-page .pr-item-tools button, .detail-page .vt-card-btn, .detail-page .pr-cmp-add { min-height: 44px !important; }
+    .detail-page .kl-star#klItemStar { width: 44px !important; }
+    .detail-page .rh-fee summary, .detail-page .pr-item-tools summary { min-height: 44px; align-items: center; }
+    .detail-page .detail-info input { min-height: 44px; font-size: 16px !important; }
+    .detail-page .x-event-head .x-switch, .detail-page .x-wear-card a { display: inline-flex; align-items: center; min-height: 44px; }
+}
+
+@media (max-width: 400px) {
+    .detail-page .rh-fee-body { overflow-x: auto; }
+    .detail-page .lt-pane { overflow-x: clip; }
+}
+
+/* iPhone çentiği: viewport-fit=cover ile sayfa ekranın tepesine kadar uzanır. Başlık yapışkan
+   olduğu için boşluk ona verilir; kaydırınca da yazılar çentiğin altında kalmaz. */
+.detail-body .site-header { padding-top: calc(10px + env(safe-area-inset-top, 0px)) !important; }
+@media (max-width: 900px) {
+    .detail-body .site-header {
+        padding-left: max(14px, env(safe-area-inset-left, 0px)) !important;
+        padding-right: max(14px, env(safe-area-inset-right, 0px)) !important;
+    }
+}
+
+/* Boş durum: başlıklar sitenin yazı renginde, düğmeler sitenin ana düğmesi gibi */
+.detail-page .ip-empty h1, .detail-page .ip-empty h2 { color: var(--t-text) !important; }
+.detail-page .ip-empty button { background: #f5c211 !important; color: #17181c !important; border: 1px solid #f5c211 !important; font-weight: 600; }
+
+/* Logo yazısı artık h1 değil (sayfanın h1'i skin adı); yalnız dizilişi burada, görünüşü defter.css .brand-name */
+.detail-body .brand-name { display: block; text-transform: none; }
+
+/* Telefonda üst bar düğmeleri 44x44. Çerçevesiz ki 320px'te de sıkışmasın;
+   bildirim zili market sayfasındaki gibi gizli (Alarmlar sekmesinde aynısı var). */
+@media (max-width: 760px) {
+    .detail-body .site-header { gap: 0 8px !important; grid-template-columns: auto minmax(0, 1fr) !important; }
+    .detail-body .site-header .brand { padding-bottom: 0; min-width: 44px; min-height: 44px; }
+    .detail-body .site-header .x-header-tools { justify-self: end; padding-bottom: 0; margin: 0; gap: 0 !important; flex-wrap: nowrap; }
+    .detail-body .site-header .x-header-tools > button { height: 44px !important; min-width: 44px !important; padding: 0 5px !important; border-color: transparent !important; background: none !important; justify-content: center; }
+    .detail-body .site-header #notifyToggle { display: none; }
+    .detail-body .site-header #headerTools { gap: 0 !important; }
+    .detail-body .site-header .main-nav { min-height: 44px; align-items: stretch; }
+    .detail-body .site-header .main-nav a { display: inline-flex; align-items: center; min-height: 44px; }
+    .detail-body .site-header .rh-nav-search { width: 44px; min-width: 44px; height: 44px; min-height: 44px; }
+}

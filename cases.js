@@ -25,7 +25,6 @@
         unknown: { label: "Veri az", cls: "ma-sig-unknown" }
     };
     const LIQ = { high: "Yüksek", medium: "Orta", low: "Düşük", none: "Satış yok" };
-    const CONF = { high: "güven yüksek", medium: "güven orta", low: "güven düşük" };
     const FACTOR_LABEL = {
         vs30: "30 günlük medyana göre",
         vs90: "90 günlük medyana göre",
@@ -42,6 +41,10 @@
     const KIND_LABEL = { case: "Silah kasası", capsule: "Kapsül", souvenir: "Hatıra paketi", other: "Diğer" };
 
     // ---------- yardımcılar ----------
+
+    // Tahmin kutusu, tablo başlıkları ve hata metinleri market-all.js ile ortaktır.
+    const UI = (window.MarketAll && window.MarketAll.ui) || {};
+    const L = UI.L || (tr => tr);
 
     function esc(value) {
         return String(value ?? "").replace(/[&<>"']/g, ch => ({
@@ -64,7 +67,9 @@
         if (value < -0.05) return "ma-down";
         return "ma-muted";
     }
-    function num(value) { return Number(value || 0).toLocaleString(LOCALE); }
+    function num(value) { return value === null || value === undefined ? "—" : Number(value || 0).toLocaleString(LOCALE); }
+    // Türkçede ondalık ayırıcı virgüldür: %79,92 (kasa sayfalarıyla aynı)
+    const dec = value => (window.I18N && window.I18N.lang === "en" ? String(value) : String(value).replace(".", ","));
     function ago(iso) {
         if (!iso) return "—";
         const minutes = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
@@ -93,8 +98,7 @@
         if (error && error.status === 404 && IS_LOCAL) {
             return T("Yeni özellik için backend'i yeniden başlatın (python -m uvicorn main:app --reload).");
         }
-        if (error && error.status === 403) return T("Bu işlem herkese açık sitede kapalı.");
-        return T("Piyasa verisi alınamadı.") + (error && error.message ? ` (${error.message})` : "");
+        return UI.errorText ? UI.errorText(error) : T("Piyasa verisi alınamadı.");
     }
     function signalBadge(sig) {
         const meta = SIGNAL[(sig && sig.key) || "unknown"] || SIGNAL.unknown;
@@ -135,16 +139,16 @@
         } catch (e) { /* boş */ }
     }
     function syncControls() {
-        document.querySelectorAll("#csKinds [data-kind]").forEach(b => b.classList.toggle("active", b.dataset.kind === state.kind));
+        document.querySelectorAll("#csKinds [data-kind]").forEach(b => {
+            b.classList.toggle("active", b.dataset.kind === state.kind);
+            b.setAttribute("aria-pressed", String(b.dataset.kind === state.kind));
+        });
         const sort = $("csSort");
         if (sort) {
             const value = `${state.sort}:${state.order}`;
             if (Array.from(sort.options).some(o => o.value === value)) sort.value = value;
         }
-        document.querySelectorAll("#csTableHead th[data-sort]").forEach(th => {
-            th.classList.toggle("sorted", th.dataset.sort === state.sort);
-            th.dataset.order = th.dataset.sort === state.sort ? state.order : "";
-        });
+        UI.paintHeads?.($("csTableHead"), state.sort, state.order);
     }
 
     // ---------- liste ----------
@@ -153,12 +157,12 @@
         const body = $("csTableBody");
         if (!body) return;
         if (controller) controller.abort();
-        controller = new AbortController();
+        const mine = controller = new AbortController();
         $("casesPanel")?.classList.add("ma-loading");
         const qs = new URLSearchParams({ kind: state.kind, sort: state.sort, order: state.order });
         if (state.q) qs.set("q", state.q);
         try {
-            const data = await getJSON(`/cases?${qs}`, { signal: controller.signal });
+            const data = await getJSON(`/cases?${qs}`, { signal: mine.signal });
             loadedOnce = true;
             renderSummary(data.summary || {}, data.status || {});
             renderHighlights(data.summary || {});
@@ -167,10 +171,10 @@
             renderStatus(data.status || {});
         } catch (error) {
             if (error.name === "AbortError") return;
-            body.innerHTML = `<tr><td colspan="9" class="ma-empty">${esc(hint(error))}</td></tr>`;
+            body.innerHTML = `<tr><td colspan="9" class="ma-empty">${esc(hint(error))}<br><button type="button" class="ma-btn-sm ma-retry" data-retry>${esc(L("Tekrar dene", "Try again"))}</button></td></tr>`;
             $("csCount").textContent = "";
         } finally {
-            $("casesPanel")?.classList.remove("ma-loading");
+            if (controller === mine) $("casesPanel")?.classList.remove("ma-loading");
         }
     }
 
@@ -184,7 +188,7 @@
         const el = $("csStatus");
         if (!el) return;
         let text = `${num(st.count)} ${T("kasa/kapsül")} · ${T("Kaynak")}: Skinport · ${T("güncellendi")} ${ago(st.fetched_at || st.market_fetched_at)}`;
-        if (st.last_error) text += ` · ⚠ ${T(st.last_error)}`;
+        if (st.last_error && UI.staleHint) text += ` · ${UI.staleHint(st)}`;
         el.textContent = text;
     }
 
@@ -222,15 +226,15 @@
             spans[2].style.width = `${(s.down / total) * 100}%`;
         }
         set("csVolume", num(s.volume_30d));
-        set("csVolumeSub", `${num(s.count)} ${esc(T("eşya"))} · ${esc(T("ilandaki toplam değer"))} ${money(s.market_value_listed)}`);
+        set("csVolumeSub", `${num(s.count)} ${esc(T("eşya"))} · ${esc(T("ilandaki toplam değer"))} ${s.market_value_listed > 0 ? money(s.market_value_listed) : "—"}`);
         set("csKey", money(s.key_price || st.key_price));
     }
 
-    function highlightCard(label, icon, r, extra) {
+    function highlightCard(label, r, extra) {
         if (!r) return "";
         return `
             <div role="button" tabindex="0" class="ws-card cs-card" data-case="${esc(r.market_hash_name)}">
-                <span class="ws-label">${icon} ${esc(T(label))}</span>
+                <span class="ws-label">${esc(T(label))}</span>
                 <span class="ws-img">${r.image ? `<img src="${esc(r.image)}" alt="" loading="lazy">` : ""}</span>
                 <span class="ws-name" data-no-i18n>${esc(r.market_hash_name)}</span>
                 <span class="ws-price">${money(r.price)} <span class="${pctClass(r.change_7d)}">${pct(r.change_7d)}</span></span>
@@ -242,12 +246,12 @@
         const box = $("csHighlights");
         if (!box) return;
         const cards = [
-            highlightCard("Haftanın yükseleni", "▲", s.gainer, `${esc(T("7 günde"))} ${pct(s.gainer && s.gainer.value)}`),
-            highlightCard("Haftanın düşeni", "▼", s.loser, `${esc(T("7 günde"))} ${pct(s.loser && s.loser.value)}`),
-            highlightCard("En çok işlem gören", "◆", s.traded, `${num(s.traded && s.traded.value)} ${esc(T("satış"))} · 30G`),
+            highlightCard("Haftanın yükseleni", s.gainer, `${esc(T("7 günde"))} ${pct(s.gainer && s.gainer.value)}`),
+            highlightCard("Haftanın düşeni", s.loser, `${esc(T("7 günde"))} ${pct(s.loser && s.loser.value)}`),
+            highlightCard("En çok işlem gören", s.traded, `${num(s.traded && s.traded.value)} ${esc(T("satış"))} · 30G`),
             s.ev_best
-                ? highlightCard("Açma değeri en yüksek", "★", s.ev_best, `${esc(T("ortalama dönüş"))} %${Math.round((s.ev_best.value || 0) * 100)}`)
-                : highlightCard("En ucuz görünen", "●", s.cheap, `${esc(T("sinyal puanı"))} ${s.cheap ? s.cheap.value : ""}`)
+                ? highlightCard("Açma değeri en yüksek", s.ev_best, `${esc(T("ortalama dönüş"))} %${Math.round((s.ev_best.value || 0) * 100)}`)
+                : highlightCard("En ucuz görünen", s.cheap, `${esc(T("sinyal puanı"))} ${s.cheap ? s.cheap.value : ""}`)
         ].filter(Boolean);
         box.innerHTML = cards.join("");
         box.hidden = !cards.length;
@@ -270,7 +274,7 @@
             let text;
             if (!st.count) {
                 text = st.last_error && !st.loading
-                    ? `${T("Piyasa verisi alınamadı.")} ${T(st.last_error)}`
+                    ? L("Kasa fiyatları şu an alınamıyor. Biraz sonra tekrar dene.", "Case prices are not available right now. Try again in a little while.")
                     : T("Kasa fiyatları ilk kez yükleniyor, birkaç saniye içinde gelecek...");
                 scheduleRetry();
             } else {
@@ -281,21 +285,21 @@
         }
         body.innerHTML = rows.map(r => `
             <tr data-case="${esc(r.market_hash_name)}" tabindex="0">
-                <td class="ma-skin">
+                <td class="ma-c-name"><div class="ma-skin">
                     <span class="ma-thumb cs-thumb">${r.image ? `<img src="${esc(r.image)}" alt="" loading="lazy">` : ""}</span>
                     <span class="ma-skin-text">
                         <b data-no-i18n>${esc(r.market_hash_name)}</b>
-                        <small>${esc(T(KIND_LABEL[r.kind] || ""))}${yearOf(r) ? ` · <span data-no-i18n>${esc(yearOf(r))}</span>` : ""}${r.listings ? ` · ${num(r.listings)} ${esc(T("ilan"))}` : ""}</small>
+                        <small><span class="ma-d">${esc(T(KIND_LABEL[r.kind] || ""))}${yearOf(r) ? ` · <span data-no-i18n>${esc(yearOf(r))}</span>` : ""}${r.listings ? ` · ${num(r.listings)} ${esc(T("ilan"))}` : ""}</span><span class="ma-m">${num(r.volume_30d)} ${L("satış", "sales")}${r.kind === "case" && r.ev_ratio != null ? ` · ${esc(L("açma değeri", "opening value"))} %${Math.round(r.ev_ratio * 100)}` : ""}</span></small>
                     </span>
-                </td>
-                <td class="ma-num"><b>${money(r.price)}</b></td>
-                <td class="ma-num ${pctClass(r.change_24h)}">${pct(r.change_24h)}</td>
-                <td class="ma-num ${pctClass(r.change_7d)}">${pct(r.change_7d)}</td>
-                <td class="ma-num ${pctClass(r.change_30d)}">${pct(r.change_30d)}</td>
-                <td class="ma-num">${num(r.volume_30d)}<small class="ma-muted ma-liq-${esc(r.liquidity)}">${esc(T(LIQ[r.liquidity] || ""))}</small></td>
-                <td class="ma-num ma-fc">${forecastCell(r.forecast)}</td>
-                <td>${signalBadge(r.signal)}</td>
-                <td class="ma-num">${r.kind === "case" ? ratioCell(r.ev_ratio) : `<span class="ma-muted">—</span>`}</td>
+                </div></td>
+                <td class="ma-num ma-c-price"><b>${money(r.price)}</b>${UI.phoneChange ? UI.phoneChange(r) : ""}</td>
+                <td class="ma-num ma-c-24h ${pctClass(r.change_24h)}">${pct(r.change_24h)}</td>
+                <td class="ma-num ma-c-7d ${pctClass(r.change_7d)}">${pct(r.change_7d)}</td>
+                <td class="ma-num ma-c-30d ${pctClass(r.change_30d)}">${pct(r.change_30d)}</td>
+                <td class="ma-num ma-c-vol">${num(r.volume_30d)}<small class="ma-muted ma-liq-${esc(r.liquidity)}">${esc(T(LIQ[r.liquidity] || ""))}</small></td>
+                <td class="ma-num ma-fc ma-c-fc">${forecastCell(r.forecast)}</td>
+                <td class="ma-c-sig">${signalBadge(r.signal)}</td>
+                <td class="ma-num ma-c-last">${r.kind === "case" ? ratioCell(r.ev_ratio) : `<span class="ma-muted">—</span>`}</td>
             </tr>`).join("");
     }
 
@@ -313,7 +317,7 @@
         modal.hidden = true;
         modal.innerHTML = `
             <div class="ma-modal-card" role="dialog" aria-modal="true">
-                <button type="button" class="ma-modal-close" title="${esc(T("Kapat"))}">✕</button>
+                <button type="button" class="ma-modal-close" title="${esc(T("Kapat"))}" aria-label="${esc(T("Kapat"))}">✕</button>
                 <div class="ma-modal-body" id="csModalBody"></div>
             </div>`;
         document.body.appendChild(modal);
@@ -330,28 +334,32 @@
             const tab = event.target.closest("[data-cs-tab]");
             if (tab) showContents(tab.dataset.csTab);
         });
-        document.addEventListener("keydown", event => {
-            if (event.key === "Escape" && modal && !modal.hidden) closeCase();
+        // role="button" kutular Enter / boşluk ile de açılsın
+        modal.addEventListener("keydown", event => {
+            if ((event.key === "Enter" || event.key === " ") && event.target.matches("[role=button]")) { event.preventDefault(); event.target.click(); }
         });
+        modal.addEventListener("toggle", event => {
+            if (event.target.id === "csDeepFc" && deep) drawChart(deep.series, event.target.open ? deep.preds : []);
+        }, true);
         return modal;
     }
 
     function closeCase() {
         if (!modal) return;
         modal.hidden = true;
-        document.body.classList.remove("ma-modal-open");
+        window.SPDialog?.close(modal);
         if (chart) { chart.destroy(); chart = null; }
         current = null;
-        if (location.hash.startsWith("#case=")) history.replaceState(null, "", location.pathname + location.search + "#cases");
     }
 
     async function openCase(name) {
         if (!name) return;
         ensureModal();
         current = name;
+        deep = null;
         modal.hidden = false;
-        document.body.classList.add("ma-modal-open");
-        history.replaceState(null, "", "#case=" + encodeURIComponent(name));
+        window.SPDialog?.open(modal, { label: name, onClose: closeCase, hash: "#case=" + encodeURIComponent(name), home: "#cases" });
+        modal.scrollTop = 0;
         const body = $("csModalBody");
         body.innerHTML = `<div class="ma-empty">${esc(T("Yükleniyor..."))}</div>`;
         try {
@@ -360,6 +368,7 @@
             renderCase(data);
             loadDeep(name, false);
         } catch (error) {
+            if (current !== name) return;
             body.innerHTML = `<div class="ma-empty">${esc(error.status === 404 ? T("Kasa bulunamadı.") : hint(error))}</div>`;
         }
     }
@@ -374,7 +383,7 @@
         const rows = op.breakdown.map(b => `
             <tr style="--rarity:${TIER_COLOR[b.tier] || "#555"}">
                 <td><span class="cs-dot"></span>${b.tier === "rare" ? "★ " : ""}${esc(T(TIER_LABEL[b.tier] || b.tier))}</td>
-                <td class="ma-num">%${b.odds}</td>
+                <td class="ma-num">%${dec(b.odds)}</td>
                 <td class="ma-num">${b.count}</td>
                 <td class="ma-num">${money(b.avg)}</td>
                 <td class="ma-num ma-muted">${b.min !== null ? `${money(b.min)} – ${money(b.max)}` : "—"}</td>
@@ -391,9 +400,9 @@
                 <h4>${esc(T("Kasa açma analizi"))} <small class="ma-muted">(${esc(T("içerikteki skinlerin güncel fiyatlarıyla"))})</small></h4>
                 <div class="ma-stats ma-stats-sm">
                     ${statBox("Maliyet", money(op.cost), `${esc(T("kasa"))} ${money(op.case_price)} + ${esc(T("anahtar"))} ${money(op.key_price)}`)}
-                    ${statBox("Beklenen değer", ev !== null ? money(ev) : `~${money(op.partial_value)}`, ev === null ? `${esc(T("kapsama"))} %${op.coverage}` : esc(T("açılış başına ortalama")))}
+                    ${statBox("Beklenen değer", ev !== null ? money(ev) : `~${money(op.partial_value)}`, ev === null ? `${esc(T("kapsama"))} %${dec(op.coverage)}` : esc(T("açılış başına ortalama")))}
                     ${statBox("Açma değeri", op.ratio !== null && op.ratio !== undefined ? `%${Math.round(op.ratio * 100)}` : "—", esc(T("harcanan 1$ başına dönen")), op.ratio >= 1 ? "ma-up" : "ma-down")}
-                    ${statBox("Maliyeti çıkarma ihtimali", op.profit_chance !== null && op.profit_chance !== undefined ? `%${op.profit_chance}` : "—", esc(T("çıkan eşya maliyetten değerli")))}
+                    ${statBox("Maliyeti çıkarma ihtimali", op.profit_chance !== null && op.profit_chance !== undefined ? `%${dec(op.profit_chance)}` : "—", esc(T("çıkan eşya maliyetten değerli")))}
                 </div>
                 <div class="ma-table-wrap cs-tier-wrap">
                     <table class="ma-table cs-tier-table">
@@ -424,7 +433,10 @@
     function showContents(which) {
         const grid = $("csItems");
         if (!grid || !contentsData) return;
-        document.querySelectorAll("[data-cs-tab]").forEach(b => b.classList.toggle("active", b.dataset.csTab === which));
+        document.querySelectorAll("[data-cs-tab]").forEach(b => {
+            b.classList.toggle("active", b.dataset.csTab === which);
+            b.setAttribute("aria-pressed", String(b.dataset.csTab === which));
+        });
         const list = which === "rare" ? contentsData.rare_items : contentsData.items;
         grid.innerHTML = (list || []).map(itemTile).join("") || `<p class="ma-muted">${esc(T("İçerik bilgisi yok."))}</p>`;
     }
@@ -461,9 +473,10 @@
                     <h2 data-no-i18n>${esc(d.market_hash_name)}</h2>
                     <div class="ma-hero-price">
                         <b>${money(m && m.price)}</b>
-                        ${m ? `<span class="${pctClass(m.change_7d)}">7G ${pct(m.change_7d)}</span>` : ""}
+                        ${m ? `<span class="${pctClass(m.change_7d)}">${esc(T("7G"))} ${pct(m.change_7d)}</span>` : ""}
                         ${m ? signalBadge(m.signal) : ""}
                     </div>
+                    ${m ? `<small class="ma-src">${esc(UI.priceSource ? UI.priceSource(m) : "")}</small>` : ""}
                     <div class="ma-hero-actions">
                         <a class="ma-btn ma-btn-ghost" href="${steamLink(d.market_hash_name)}" target="_blank" rel="noopener">Steam Market ↗</a>
                         <a class="ma-btn ma-btn-ghost" href="https://skinport.com/market?search=${encodeURIComponent(d.market_hash_name)}" target="_blank" rel="noopener">Skinport ↗</a>
@@ -477,18 +490,14 @@
                 ${statBox("7 gün", pct(m.change_7d), `${num(m.volume_7d)} ${esc(T("satış"))}`, pctClass(m.change_7d))}
                 ${statBox("30 gün", pct(m.change_30d), `${num(m.volume_30d)} ${esc(T("satış"))}`, pctClass(m.change_30d))}
                 ${statBox("30 gün aralığı", `${money(m.range_30d[0])} – ${money(m.range_30d[1])}`, m.volatility !== null ? `${esc(T("oynaklık"))} ~${m.volatility}%` : "")}
-                ${statBox("Likidite", esc(T(LIQ[m.liquidity] || "—")), `${num(m.listings)} ${esc(T("ilan"))} · ${esc(T("en ucuz"))} ${money(m.min_price)}`)}
+                ${statBox("Likidite", esc(T(LIQ[m.liquidity] || "—")), m.listings == null ? esc(L("ilan bilgisi yok", "no listing data")) : `${num(m.listings)} ${esc(T("ilan"))} · ${esc(T("en ucuz"))} ${money(m.min_price)}`)}
                 ${statBox("90 gün ortalama", money(m.avg_90d), `${num(m.volume_90d)} ${esc(T("satış"))}`)}
             </div>
 
             <div class="ma-grid2">
                 <div class="ma-box">
-                    <h4>${esc(T("Kısa vadeli tahmin"))} <small class="ma-muted">(${esc(T("satış özetinden"))})</small></h4>
-                    ${fc ? `
-                    <div class="ma-fc-row"><span>7 ${esc(T("gün"))}</span><b>${money(fc.d7.price)}</b><span class="${pctClass(fc.d7.change)}">${pct(fc.d7.change)}</span><small>${money(fc.d7.low)} – ${money(fc.d7.high)}</small></div>
-                    <div class="ma-fc-row"><span>30 ${esc(T("gün"))}</span><b>${money(fc.d30.price)}</b><span class="${pctClass(fc.d30.change)}">${pct(fc.d30.change)}</span><small>${money(fc.d30.low)} – ${money(fc.d30.high)}</small></div>
-                    <small class="ma-muted">%90 ${esc(T("aralık"))} · ${esc(T(CONF[fc.confidence] || ""))}</small>`
-                    : `<p class="ma-muted">${esc(T("Tahmin için yeterli satış yok."))}</p>`}
+                    <h4>${esc(L("Fiyat tahmini", "Price forecast"))} <small class="ma-muted">${esc(L("Skinport satışlarından", "from Skinport sales"))}</small></h4>
+                    ${UI.forecastBox ? UI.forecastBox(fc, d.forecast_explain) : ""}
                 </div>
                 <div class="ma-box">
                     <h4>${esc(T("Sinyal"))} ${signalBadge(m.signal)} <small class="ma-muted">${esc(T("puan"))} ${m.signal.score}</small></h4>
@@ -499,10 +508,14 @@
             ${d.kind === "case" ? openingBox(op, m) : ""}
 
             <div class="ma-box ma-deep" id="csDeep">
-                <h4>${esc(T("Derin analiz"))} <small class="ma-muted" id="csDeepSource"></small>
-                    <button type="button" class="ma-btn-sm" data-deep-refresh title="${esc(T("Steam'den yeniden çek"))}">↻</button></h4>
-                <div id="csDeepBody" class="ma-muted">${esc(T("Fiyat geçmişi yükleniyor..."))}</div>
-                <div class="ma-chart-wrap" id="csChartWrap"><canvas id="csDeepChart"></canvas></div>
+                <h4>${esc(L("Fiyat geçmişi", "Price history"))} <small class="ma-muted" id="csDeepSource"></small>
+                    <button type="button" class="ma-btn-sm" data-deep-refresh title="${esc(T("Steam'den yeniden çek"))}" aria-label="${esc(T("Steam'den yeniden çek"))}">↻</button></h4>
+                <div id="csDeepBody" class="ma-muted" role="status">${esc(T("Fiyat geçmişi yükleniyor..."))}</div>
+                <div class="ma-chart-wrap" id="csChartWrap" hidden><canvas id="csDeepChart" role="img" aria-label="${esc(L("Fiyat geçmişi grafiği", "Price history chart"))}"></canvas></div>
+                <details class="ma-more" id="csDeepFc" hidden>
+                    <summary></summary>
+                    <p class="ma-note"></p>
+                </details>
             </div>
 
             ${contents}
@@ -510,6 +523,8 @@
             <p class="ma-disclaimer">${esc(T("Fiyatlar Skinport satışlarından (USD) gelir ve Steam fiyatından farklı olabilir. Tahminler geçmiş verilere dayalı istatistiksel tahminlerdir; yatırım tavsiyesi değildir."))}</p>`;
         showContents("items");
     }
+
+    let deep = null;       // { series, preds }: grafiğe tahmin çizgisi ayrıntı açılınca eklenir
 
     async function loadDeep(name, refresh) {
         const body = $("csDeepBody");
@@ -530,7 +545,7 @@
         const wrap = $("csChartWrap");
         if (!h || !h.points) {
             body.textContent = h && String(h.status || "").startsWith("error")
-                ? T("Steam geçmişi alınamadı.") + " " + h.status.replace(/^error:\s*/, "")
+                ? L("Steam geçmişi şu an alınamadı. Biraz sonra ↻ ile tekrar dene.", "Steam history is not available right now. Try ↻ again in a little while.")
                 : T("Bu kasa için uzun geçmiş henüz yok. Site her gün kendi kaydını tutar; birkaç gün sonra burada grafik oluşur.");
             if (wrap) wrap.hidden = true;
             return;
@@ -551,12 +566,26 @@
         if (ind.change_90d_percent !== undefined && ind.change_90d_percent !== null) add("90 gün", pct(ind.change_90d_percent), pctClass(ind.change_90d_percent));
         if (ind.rsi_14 !== undefined && ind.rsi_14 !== null) add("RSI (14)", Number(ind.rsi_14).toFixed(0));
         if (ind.all_time_high) add("Zirve", money(ind.all_time_high));
-        if (last) add("30 gün tahmini", money(last.predicted_price), pctClass(last.predicted_price - (fc.current_price || 0)));
-        if (fc.model) add("Model", esc(fc.model));
         if (sig.label) add("Sinyal (geçmiş)", esc(T(sig.label)));
         body.innerHTML = chips.length ? `<div class="ma-stats ma-stats-sm">${chips.join("")}</div>` : "";
         if (fc.message && !fc.success) body.innerHTML += `<p class="ma-muted">${esc(T(fc.message))}</p>`;
-        drawChart(h.series || [], preds);
+        // İkinci tahmin (geçmişten) ayrıntıda: pencerede tek ana tahmin vardır.
+        const box = $("csDeepFc");
+        if (box) {
+            box.hidden = !(fc.success && last);
+            if (!box.hidden) {
+                const steam = h.source === "steam";
+                const change = fc.current_price ? (last.predicted_price / fc.current_price - 1) * 100 : null;
+                box.querySelector("summary").innerHTML = `${esc(steam
+                    ? L("Steam fiyatı için ayrı tahmin", "Separate forecast for the Steam price")
+                    : L("Günlük kayıtlardan ayrı tahmin", "Separate forecast from daily records"))}
+                    <span class="ma-muted">30 ${esc(T("gün"))}: ${money(last.predicted_price)} <span class="${pctClass(change)}">${pct(change)}</span></span>`;
+                box.querySelector(".ma-note").textContent = `${L("Yukarıdaki ana tahmin Skinport satışlarından, bu tahmin geçmiş kayıtlardan hesaplanır. İki pazarın fiyatı aynı olmak zorunda değildir.",
+                    "The main forecast above uses Skinport sales, this one uses the price history. Prices on the two markets can differ.")}${fc.model ? ` Model: ${T(fc.model)}.` : ""}`;
+            }
+        }
+        deep = { series: h.series || [], preds };
+        drawChart(deep.series, box && box.open ? preds : []);
     }
 
     function drawChart(series, preds) {
@@ -621,7 +650,11 @@
     function setup() {
         if (!$("casesPanel")) return;
         loadFilters();
+        UI.setupHeads?.($("csTableHead"));
         syncControls();
+        $("csCount")?.setAttribute("role", "status");
+        $("csSearch")?.setAttribute("aria-label", L("Kasa ara", "Search cases"));
+        $("csSort")?.setAttribute("aria-label", T("Sırala"));
 
         $("csKinds")?.addEventListener("click", event => {
             const b = event.target.closest("[data-kind]");
@@ -652,9 +685,13 @@
         $("csRefresh")?.addEventListener("click", refreshCases);
 
         const open = event => {
+            if (event.target.closest("[data-retry]")) { if (event.type === "click") loadCases(); return; }
             const el = event.target.closest("[data-case]");
             if (!el) return;
-            if (event.type === "keydown" && event.key !== "Enter") return;
+            if (event.type === "keydown") {
+                if (event.key !== "Enter" && event.key !== " ") return;
+                event.preventDefault();
+            }
             openCase(el.dataset.case);
         };
         ["click", "keydown"].forEach(type => {
@@ -668,11 +705,25 @@
         });
         document.addEventListener("cs2:currency", () => { if (loadedOnce) loadCases(); });
 
-        if (location.hash === "#cases" || location.hash.startsWith("#case=")) {
-            document.querySelector('.main-nav [data-tab="cases"]')?.click();
-            if (!loadedOnce) loadCases();
-            if (location.hash.startsWith("#case=")) openCase(decodeURIComponent(location.hash.slice(6)));
-        }
+        if (location.hash === "#cases") showTab();
+        openFromHash();
+        // Sayfa açıkken adres #case=... olursa (link, ileri tuşu) pencere açılır
+        window.addEventListener("hashchange", openFromHash);
+    }
+
+    function showTab() {
+        const tab = document.querySelector('.main-nav [data-tab="cases"]');
+        if (tab && !tab.classList.contains("active")) tab.click();
+        if (!loadedOnce) loadCases();
+    }
+
+    function openFromHash() {
+        if (!location.hash.startsWith("#case=")) return;
+        let name = location.hash.slice(6);
+        try { name = decodeURIComponent(name); } catch (e) { /* bozuk bağlantı */ }
+        if (!name || name === current) return;
+        showTab();
+        openCase(name);
     }
 
     window.Cases = { open: openCase, reload: loadCases };

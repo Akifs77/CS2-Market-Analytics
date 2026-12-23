@@ -26,7 +26,9 @@ PERIODS = {
     "30d": ("change_30d", "volume_30d"),
 }
 # Bir dönemde kutuya girmek için en az satış (24 saatte daha az satış olur).
-MIN_SALES = {"24h": 3, "7d": 4, "30d": 10}
+MIN_SALES = {"24h": 3, "7d": market_all.MIN_WEEKLY_SALES, "30d": 10}
+# Bu kadar (yüzde) altındaki değişim "yatay" sayılır; 7 gün eşiği market_all.breadth_7d ile aynı.
+FLAT_BAND = {"24h": 0.5, "7d": 1, "30d": 1}
 HEATMAP_TILES = 150
 # Az satışlı sıçramalar haritayı boyamasın: değişim bu aralığa kırpılır.
 CHANGE_CAP = 60.0
@@ -93,8 +95,8 @@ def _heatmap_build(period: str, category: str):
             "value": round(value, 2),
             "share": round(share * 100, 2),
             "count": len(items),
-            "up": sum(1 for x in items if x[1] >= 0.5),
-            "down": sum(1 for x in items if x[1] <= -0.5),
+            "up": sum(1 for x in items if x[1] >= FLAT_BAND[period]),
+            "down": sum(1 for x in items if x[1] <= -FLAT_BAND[period]),
             "change": round(weighted, 2) if weighted is not None else None,
             "median_change": round(_median([x[1] for x in items]), 2) if items else None,
             "other_value": round(value - shown_value, 2),
@@ -156,8 +158,8 @@ def _reading(period: str):
     if len(pool) < 30:
         return None
     changes = [ch for _, ch, _ in pool]
-    up = sum(1 for c in changes if c >= 0.5)
-    down = sum(1 for c in changes if c <= -0.5)
+    up = sum(1 for c in changes if c >= FLAT_BAND[period])
+    down = sum(1 for c in changes if c <= -FLAT_BAND[period])
     breadth = 100 * up / (up + down) if up + down else 50.0
     med = _median(changes) or 0.0
     scale = {"24h": 2.5, "7d": 4.0, "30d": 8.0}[period]

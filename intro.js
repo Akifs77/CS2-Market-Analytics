@@ -3,7 +3,7 @@
    config.js'ten SONRA yüklenir (API_URL, IS_LOCAL_SITE ...).
 
    - Hero arama kutusu: /market/search ile anında öneri; seçilen
-     skin piyasa ekranında kendi penceresiyle açılır (#skin=...).
+     skinin kendi fiyat sayfası (/skin/...) açılır, oradan uygulamaya geçilir.
    - "Bu hafta piyasada" tahtası: /market/movers (yükselen, düşen,
      en çok satılan) + /market/mood (piyasa havası).
    - Son 7 gün özeti cümlesi ve yükselen/düşen oranı çubuğu.
@@ -82,17 +82,45 @@
         }
     }
 
-    const skinUrl = (mhn) => `market.html#skin=${encodeURIComponent(mhn)}`;
+    // Skinin taranabilir fiyat sayfası. Kısa ad sunucudan gelmezse server/seo.py slugify ile
+    // aynı kurallarla üretilir. Adında Latin dışı harf olanlarda kısa ad çakışabildiği için
+    // (Sunset Storm 壱 / 弐) piyasa ekranındaki pencere açılır. iPhone uygulamasında da
+    // hep o pencere kullanılır: /skin/ sayfaları yalnızca sunucuda vardır.
+    function skinUrl(r) {
+        const base = String(r.base_name || "").replace(/[★™|]/g, " ").normalize("NFKD").replace(/[\u0300-\u036f]/g, "");
+        const slug = window.SP_NATIVE ? "" : r.slug || (/[^\x00-\x7f]/.test(base) ? ""
+            : base.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, ""));
+        if (!slug) return `/market.html#skin=${encodeURIComponent(r.market_hash_name || r.base_name || "")}`;
+        return `${API_URL}${isEn() ? "/en" : ""}/skin/${encodeURIComponent(slug)}`;
+    }
 
-    function ago(iso) {
+    if (window.SP_NATIVE) {
+        document.querySelectorAll(".iv-try a[data-skin], .sp-popular a").forEach((a) => {
+            a.removeAttribute("data-sp-skins");
+            a.href = skinUrl({ base_name: a.dataset.skin || a.querySelector(".sp-popular-name")?.textContent });
+        });
+    }
+
+    const rarityColor = (c) => (/^#[0-9a-f]{6}$/i.test(c || "") ? c : "transparent");
+
+    // Bu süreden eski fiyat "canlı" sayılmaz: nokta sarı olur, gecikme yazıyla da söylenir.
+    const LATE_MINUTES = 120;
+
+    function freshness(iso) {
         const t = Date.parse(iso || "");
-        if (!isFinite(t)) return null;
+        if (!isFinite(t)) return { text: null, state: "" };
         const min = Math.max(0, Math.round((Date.now() - t) / 60000));
-        if (min < 2) return T("Fiyatlar az önce güncellendi");
-        if (min < 60) return T(`Fiyatlar ${min} dakika önce güncellendi`);
         const h = Math.round(min / 60);
-        if (h < 48) return T(`Fiyatlar ${h} saat önce güncellendi`);
-        return T(`Fiyatlar ${Math.round(h / 24)} gün önce güncellendi`);
+        if (min > LATE_MINUTES) {
+            return {
+                state: "late",
+                text: h < 48 ? T(`Fiyatlar gecikmeli: ${h} saat önce güncellendi`)
+                    : T(`Fiyatlar gecikmeli: ${Math.round(h / 24)} gün önce güncellendi`),
+            };
+        }
+        if (min < 2) return { state: "live", text: T("Fiyatlar az önce güncellendi") };
+        if (min < 60) return { state: "live", text: T(`Fiyatlar ${min} dakika önce güncellendi`) };
+        return { state: "live", text: T(`Fiyatlar ${h} saat önce güncellendi`) };
     }
 
     /* =====================================================
@@ -103,6 +131,7 @@
     const input = $("ivSearchInput");
     const list = $("ivResults");
     let results = [];
+    let resultsFor = "";     // results hangi aramaya ait
     let active = -1;
     let searchCtrl = null;
     let timer = null;
@@ -124,7 +153,7 @@
         }
     }
 
-    function renderResults(query) {
+    function renderResults() {
         if (!results.length) {
             list.innerHTML = `<li class="iv-res-empty">${esc(T("Bu aramayla eşleşen skin bulunamadı. Silah adını veya skin adının bir kısmını yaz."))}</li>`;
         } else {
@@ -133,47 +162,51 @@
                 const range = r.price_min != null && r.price_max != null && r.price_max > r.price_min
                     ? `${money(r.price_min)} – ${money(r.price_max)}` : money(r.price);
                 const chg = r.change_7d;
-                return `<li role="option" id="ivRes${i}" aria-selected="false" data-i="${i}">
+                return `<li role="none"><a role="option" tabindex="-1" id="ivRes${i}" aria-selected="false" href="${esc(skinUrl(r))}">
                     <span class="iv-res-img">${img ? `<img src="${esc(img)}" alt="" loading="lazy">` : ""}</span>
                     <span class="iv-res-name" data-no-i18n>${esc(r.base_name || r.market_hash_name)}
-                        <small style="--rc:${/^#[0-9a-f]{6}$/i.test(r.rarity_color || "") ? r.rarity_color : "transparent"}">${esc(r.rarity || "")}</small></span>
+                        <small style="--rc:${rarityColor(r.rarity_color)}">${esc(r.rarity || "")}</small></span>
                     <span class="iv-res-price">${range}</span>
                     <span class="iv-res-chg ${trendClass(chg)}">${chg == null ? "" : pct(chg)}</span>
-                </li>`;
+                </a></li>`;
             }).join("");
         }
         list.hidden = false;
         input.setAttribute("aria-expanded", "true");
         active = -1;
-        list.dataset.q = query;
     }
 
     async function runSearch(query) {
+        clearTimeout(timer);   // bekleyen otomatik arama bu aramayı kesmesin
         if (searchCtrl) searchCtrl.abort();
-        searchCtrl = new AbortController();
+        const ctrl = searchCtrl = new AbortController();
+        form.setAttribute("aria-busy", "true");
         try {
-            const data = await getJson(`/market/search?q=${encodeURIComponent(query)}&limit=6`, 8000, searchCtrl.signal);
+            const data = await getJson(`/market/search?q=${encodeURIComponent(query)}&limit=6`, 8000, ctrl.signal);
             if (input.value.trim() !== query) return;
             results = data.results || [];
-            renderResults(query);
+            resultsFor = query;
+            renderResults();
         } catch (err) {
-            if (err && err.name === "AbortError") return;
+            if (ctrl.signal.aborted) return;   // yerini yeni bir arama aldı
             results = [];
+            resultsFor = "";
             list.innerHTML = `<li class="iv-res-empty">${esc(T("Arama şu an yapılamadı. Piyasa ekranındaki tabloyu kullanabilirsin."))}</li>`;
             list.hidden = false;
+            input.setAttribute("aria-expanded", "true");
+        } finally {
+            if (searchCtrl === ctrl) form.removeAttribute("aria-busy");
         }
     }
 
     function openResult(i) {
-        const r = results[i];
-        if (!r) return;
-        location.href = skinUrl(r.market_hash_name || r.base_name);
+        if (results[i]) location.href = skinUrl(results[i]);
     }
 
     input.addEventListener("input", () => {
         clearTimeout(timer);
         const q = input.value.trim();
-        if (q.length < 2) { closeResults(); return; }
+        if (q.length < 2) { if (searchCtrl) searchCtrl.abort(); closeResults(); return; }
         timer = setTimeout(() => runSearch(q), 160);
     });
 
@@ -186,30 +219,17 @@
     });
 
     list.addEventListener("mousedown", (e) => e.preventDefault()); // odak kutuda kalsın
-    list.addEventListener("click", (e) => {
-        const li = e.target.closest("[role=option]");
-        if (li) openResult(Number(li.dataset.i));
-    });
 
     input.addEventListener("blur", () => setTimeout(closeResults, 120));
-    input.addEventListener("focus", () => { if (results.length && input.value.trim().length >= 2) renderResults(input.value.trim()); });
+    input.addEventListener("focus", () => { if (results.length && input.value.trim() === resultsFor) renderResults(); });
 
     form.addEventListener("submit", async (e) => {
         e.preventDefault();
         const q = input.value.trim();
         if (!q) { input.focus(); return; }
         if (active >= 0) { openResult(active); return; }
-        if (results.length && list.dataset.q === q) { openResult(0); return; }
-        await runSearch(q);
-        if (results.length) openResult(0);
-    });
-
-    document.querySelectorAll(".iv-try button[data-q]").forEach((btn) => {
-        btn.addEventListener("click", () => {
-            input.value = btn.dataset.q;
-            input.focus();
-            runSearch(input.value.trim());
-        });
+        if (resultsFor !== q) await runSearch(q);
+        if (resultsFor === q) openResult(0);
     });
 
     /* =====================================================
@@ -221,22 +241,25 @@
 
     function renderBoard() {
         const board = $("ivBoard");
+        board.removeAttribute("aria-busy");
         const rows = (movers && movers[currentList]) || [];
         if (!rows.length) {
             board.innerHTML = `<li class="iv-board-empty">${esc(T("Bu liste için yeterli satış verisi yok."))}</li>`;
             return;
         }
-        board.innerHTML = rows.slice(0, 6).map((r) => {
+        board.innerHTML = rows.slice(0, 6).map((r, i) => {
             const img = safeImg(r.image);
             const wear = r.wear_short ? ` <small>${esc(r.wear_short)}</small>` : "";
             const st = r.variant === "stattrak" ? '<small class="st">ST</small> ' : "";
             const extra = currentList === "most_traded"
                 ? `<span class="iv-vol">${esc(T(`${int(r.volume_30d)} satış`))}</span>` : "";
-            return `<li><a href="${esc(skinUrl(r.market_hash_name))}">
-                <span class="iv-b-img">${img ? `<img src="${esc(img)}" alt="" loading="lazy" width="64" height="48">` : ""}</span>
+            // İlk satır büyük gösterilir (.iv-b-top); çizgi rengi skinin nadirliğidir.
+            const top = i === 0;
+            return `<li${top ? ' class="iv-b-top"' : ""} style="--rc:${rarityColor(r.rarity_color)}"><a href="${esc(skinUrl(r))}">
+                <span class="iv-b-img">${img ? `<img src="${esc(img)}" alt="" ${top ? 'fetchpriority="high" width="256" height="192"' : 'loading="lazy" width="64" height="48"'}>` : ""}</span>
                 <span class="iv-b-name" data-no-i18n>${st}${esc(r.base_name)}${wear}</span>
                 <span class="iv-b-price">${money(r.price)}${extra}</span>
-                <span class="iv-b-chg ${trendClass(r.change_7d)}">${pct(r.change_7d)}</span>
+                <span class="iv-b-chg ${trendClass(r.change_7d)}">${pct(r.change_7d)}${top ? ` <small>${esc(T("7 gün"))}</small>` : ""}</span>
             </a></li>`;
         }).join("");
     }
@@ -245,7 +268,7 @@
         btn.addEventListener("click", () => {
             currentList = btn.dataset.list;
             document.querySelectorAll(".iv-tabs [data-list]").forEach((b) =>
-                b.setAttribute("aria-selected", b === btn ? "true" : "false"));
+                b.setAttribute("aria-pressed", b === btn ? "true" : "false"));
             renderBoard();
         });
     });
@@ -284,17 +307,21 @@
         $("ivMood").hidden = false;
     }
 
-    async function loadBoard() {
+    async function loadBoard(retry = true) {
         try {
             movers = await getJson("/market/movers?limit=6&min_volume=30&min_price=3");
             renderBoard();
             renderBreadth(movers);
-            const status = ago(movers.fetched_at);
-            $("ivStatusText").textContent = status
-                ? `${status} · ${T(`${int(movers.total)} fiyat`)}`
-                : T(`${int(movers.total)} skin fiyatı`);
-            $("ivStatus").classList.add("live");
+            const fresh = freshness(movers.fetched_at);
+            // Gecikme varsa yalnızca o söylenir (telefonda tek satırda kalsın).
+            $("ivStatusText").textContent = fresh.state === "late" ? fresh.text : fresh.text
+                ? `${fresh.text} · ${T(`${int(movers.total)} fiyat`)}`
+                : T(`${int(movers.total)} fiyat`);
+            $("ivStatus").classList.toggle("live", fresh.state === "live");
+            $("ivStatus").classList.toggle("late", fresh.state === "late");
         } catch (err) {
+            // Uykudan uyanan sunucu ilk isteği kaçırabilir: bir kez daha dene.
+            if (retry) { setTimeout(() => loadBoard(false), 2500); return; }
             showOffline();
             return;
         }
@@ -320,11 +347,20 @@
         const line = pts.map(([x, yy], i) => `${i ? "L" : "M"}${x.toFixed(1)},${yy.toFixed(1)}`).join(" ");
         const area = `${line} L${W},${H} L0,${H} Z`;
         const up = vals[vals.length - 1] >= 100;
+        // Kayıt olmayan günler kesik çizilir (değer son bilinen günden taşınmıştır).
+        let segments = "";
+        for (let i = 1, start = 0; i < pts.length; i++) {
+            const kind = !!index[i].carried;
+            if (i + 1 < pts.length && !!index[i + 1].carried === kind) continue;
+            const d = pts.slice(start, i + 1).map(([x, yy], k) => `${k ? "L" : "M"}${x.toFixed(1)},${yy.toFixed(1)}`).join(" ");
+            segments += `<path class="line${kind ? " carried" : ""}" d="${d}" stroke="${up ? css("--i-green") : css("--i-red")}"/>`;
+            start = i;
+        }
         const color = up ? css("--i-green") : css("--i-red");
         svg.innerHTML = `
             <line class="base" x1="0" x2="${W}" y1="${y(100)}" y2="${y(100)}"/>
             <path class="area" d="${area}" fill="${color}" fill-opacity="0.10"/>
-            <path class="line" d="${line}" stroke="${color}"/>
+            ${segments}
             <circle cx="${pts[pts.length - 1][0]}" cy="${pts[pts.length - 1][1]}" r="4" fill="${color}"/>`;
     }
 
@@ -341,6 +377,11 @@
             if (s.index_members) parts.push(T(`${s.index_members} skinin ortak fiyat endeksi`));
             if (s.average_volatility) parts.push(T(`ortalama oynaklık %${s.average_volatility}`));
             if (parts.length) $("pulseText").textContent = parts.join(", ") + ".";
+            if (s.index_missing_days) {
+                const missing = document.createElement("span");
+                missing.textContent = T(`${s.index_missing_days} gün için kayıt yok (kesik çizgi).`);
+                $("pulseText").append(" ", missing);
+            }
         }
     }
 
@@ -362,6 +403,7 @@
             ? offlineHint("Canlı fiyatlar için backend'i başlat (python -m uvicorn main:app --reload).")
             : T("Canlı fiyatlar şu an alınamadı.");
         $("ivStatusText").textContent = hint;
+        $("ivBoard").removeAttribute("aria-busy");
         $("ivBoard").innerHTML = `<li class="iv-board-empty"></li>`;
         $("ivBoard").firstChild.textContent = hint;
         $("ivBreadthText").textContent = "";
@@ -372,7 +414,10 @@
         try {
             const s = await getJson("/bot/status", 6000);
             const url = s && s.telegram && s.telegram.url;
-            if (url && /^https:\/\/t\.me\/[A-Za-z0-9_]{3,64}$/.test(url)) $("ivTgLink").href = url;
+            if (url && /^https:\/\/t\.me\/[A-Za-z0-9_]{3,64}$/.test(url)) {
+                $("ivTgLink").href = $("ivTgBtn").href = url;
+                $("ivTgBtn").hidden = !s.telegram.enabled;
+            }
         } catch (e) { /* önemli değil */ }
     }
 

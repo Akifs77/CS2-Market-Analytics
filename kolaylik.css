@@ -539,3 +539,16 @@ html[data-theme="light"] .terminal-main .kl-star.on { color: #d49b00; }
 .ai-chips, .ov-side { scrollbar-color: #343d4a transparent; }
 html[data-theme="light"] .ai-chips, html[data-theme="light"] .ov-side,
 html[data-theme="light"] .ws-strip { scrollbar-color: #c9ced6 transparent; }
+
+/* ---------- Telefon ve iPhone uygulaması ---------- */
+.kl-help { z-index: 2500; padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
+@media (max-width: 720px) {
+    .kl-modal-tools { top: calc(12px + env(safe-area-inset-top, 0px)); right: 64px; }
+    .kl-modal-tools .kl-star { width: 44px; height: 44px; }
+    .kl-modal-tools .kl-btn { min-height: 44px; padding: 5px 12px; }
+    .kl-row .kl-x, .kl-row .kl-star { min-width: 44px; min-height: 44px; }
+    .kl-totop { bottom: calc(70px + env(safe-area-inset-bottom)); width: 44px; height: 44px; }
+    #klQuickAlert :is(input, select) { font-size: 16px !important; }
+}
+/* Bildirim, telefondaki alt bölüm çubuğunu örtmesin */
+@media (max-width: 720px) { .kl-toast { bottom: calc(14px + var(--sp-bar, 0px) + env(safe-area-inset-bottom, 0px)); } }

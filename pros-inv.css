@@ -221,3 +221,11 @@
     .pi-search { min-width: 0; width: 100%; }
     .pi-table-wrap { max-height: 520px; }
 }
+
+/* ---------- Telefon ve iPhone uygulaması: ad + toplam + 7G, kalan bilgi alt satırda ---------- */
+@media (max-width: 720px) {
+    .pi-item { min-width: 0; gap: 8px; }
+    .pi-item-text b, .pi-item-text small { max-width: 100%; }
+    .pi-tab, .pi-toggle button, .terminal-main .pi-chips .ma-chip, .pi-search { min-height: 44px !important; }
+    .pi-table-wrap { max-height: none; overflow: visible; }
+}

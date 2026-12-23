@@ -2,7 +2,7 @@
 <html lang="tr">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>SkinPulse | Skin Detayı</title>
     <meta name="theme-color" content="#0a0c10">
     <link rel="icon" href="favicon.svg" type="image/svg+xml">
@@ -12,8 +12,6 @@
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black">
     <meta name="apple-mobile-web-app-title" content="SkinPulse">
-    <link rel="stylesheet" href="pwa.css">
-    <script src="pwa.js" defer></script>
     <meta property="og:type" content="website">
     <meta property="og:site_name" content="SkinPulse">
     <meta property="og:title" content="SkinPulse | Skin Detayı">
@@ -24,6 +22,21 @@
     <meta property="og:image:alt" content="SkinPulse - CS2 Skin Market Analytics">
     <meta name="twitter:card" content="summary_large_image">
     <meta name="twitter:image" content="https://cs2-market-analytics.onrender.com/images/og-image.png">
+    <script>
+        // Sunucu og:image'a skinin görselini yazar (server/site.py): beklemeden indirmeye başla.
+        (function () {
+            var src = (document.querySelector('meta[property="og:image"]') || {}).content || "";
+            if (!/[?&]id=\d/.test(location.search) || src.indexOf("steamstatic.com/economy/image/") < 0) return;
+            src = src.replace(/\/\d+fx\d+f$/, "");   // og:image küçük boydur; sayfadaki tam boy
+            window.SP_EARLY_IMAGE = src;
+            var link = document.createElement("link");
+            link.rel = "preload"; link.as = "image"; link.href = src;
+            link.setAttribute("fetchpriority", "high");
+            document.head.appendChild(link);
+        })();
+    </script>
+    <link rel="stylesheet" href="pwa.css">
+    <script src="pwa.js" defer></script>
     <!-- Yazı tipleri sitenin kendi sunucusundan (fonts.css): ayrı Google bağlantısı yok; önce sistem yazısıyla çizilir, gelince değişir -->
     <link rel="preload" href="fonts/ibm-plex-sans-latin-868a23.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="fonts.css">
@@ -38,7 +51,6 @@
     <link rel="stylesheet" href="kolaylik.css">
     <link rel="stylesheet" href="yayin.css">
     <link rel="stylesheet" href="forecast-explain.css">
-    <link rel="stylesheet" href="bg-pattern.css">
     <link rel="stylesheet" href="sp-ui.css">
     <link rel="stylesheet" href="rahat.css">
     <link rel="stylesheet" href="sp-polish.css">
@@ -46,6 +58,8 @@
     <link rel="stylesheet" href="vitrin.css">
     <link rel="stylesheet" href="telegram.css">
     <link rel="stylesheet" href="hesap.css">
+    <link rel="stylesheet" href="defter.css">
+    <link rel="stylesheet" href="item-page.css">
     <script src="i18n-dict.js"></script>
     <script src="i18n.js"></script>
     <script>
@@ -56,16 +70,16 @@
 <body class="detail-body">
 
     <header class="site-header">
-        <a class="brand" href="index.html" style="text-decoration:none">
+        <a class="brand" href="/" style="text-decoration:none">
             <img class="brand-icon brand-logo" src="images/skinpulse-mark.svg" alt="" width="42" height="42">
             <div>
-                <h1 data-no-i18n>SKIN<span>PULSE</span></h1>
+                <span class="brand-name" data-no-i18n>SKIN<span>PULSE</span></span>
                 <p data-no-i18n>CS2 SKIN MARKET ANALYTICS</p>
             </div>
         </a>
         <nav class="main-nav">
             <a href="market.html">Genel Bakış</a>
-            <a class="active" href="item.html">Skin Detayı</a>
+            <a class="active" aria-current="page">Skin Detayı</a>
         </nav>
     </header>
 
@@ -73,20 +87,47 @@
 
         <a class="back-link" href="market.html">← Markete dön</a>
 
+        <!-- Adreste skin yoksa, skin bulunamazsa ya da sunucuya ulaşılamazsa (item.js) -->
+        <section class="ip-empty" id="itemProblem" data-no-i18n hidden>
+            <h1 id="itemProblemTitle"></h1>
+            <p id="itemProblemText"></p>
+            <button type="button" id="itemProblemRetry" data-ip-en="Try again" hidden>Tekrar dene</button>
+            <form id="itemProblemForm" role="search">
+                <label for="itemProblemInput" data-ip-en="Skin name">Skin adı</label>
+                <div>
+                    <input type="search" id="itemProblemInput" placeholder="AK-47 Redline" autocomplete="off" enterkeyhint="search">
+                    <button type="submit" data-ip-en="Search">Ara</button>
+                </div>
+            </form>
+            <h2 id="itemProblemListTitle" aria-live="polite"></h2>
+            <ul id="itemProblemList"></ul>
+            <p class="ip-empty-links">
+                <a href="market.html" data-ip-en="Open the market">Markete git</a>
+                <a href="/skins" data-sp-skins="/skins" data-ip-en="All skin prices">Tüm skin fiyatları</a>
+            </p>
+        </section>
+
         <section class="detail-hero">
             <div class="detail-image-area">
                 <div class="image-glow"></div>
-                <img id="itemImage" src="" alt="Skin görseli">
+                <img id="itemImage" alt="Skin görseli" fetchpriority="high">
+                <script>if (window.SP_EARLY_IMAGE) document.getElementById("itemImage").src = window.SP_EARLY_IMAGE;</script>
             </div>
 
             <div class="detail-info">
                 <span class="detail-eyebrow">CS2 SKIN</span>
-                <h2 id="itemName" data-no-i18n>Yükleniyor...</h2>
-                <p id="itemWear" class="detail-condition">&nbsp;</p>
+                <div class="ip-title">
+                    <h1 id="itemName" data-no-i18n>Yükleniyor...</h1>
+                    <p id="itemWear" class="detail-condition">&nbsp;</p>
+                </div>
 
-                <p class="detail-label">GÜNCEL PİYASA FİYATI</p>
-                <h1 id="itemPrice">--</h1>
-                <p id="itemChange" class="detail-change">--</p>
+                <p class="detail-label" id="itemPriceLabel" data-no-i18n data-ip-en="Steam price">Steam fiyatı</p>
+                <p id="itemPrice" class="ip-price">--</p>
+                <div class="ip-changes" data-no-i18n>
+                    <div data-ip-change hidden><span data-ip-en="7 days">7 gün</span><strong id="itemChange" class="detail-change"></strong></div>
+                    <div data-ip-change hidden><span data-ip-en="30 days">30 gün</span><strong id="itemChange30" class="detail-change"></strong></div>
+                    <div data-ip-change hidden><span data-ip-en="1 year">1 yıl</span><strong id="itemChange365" class="detail-change"></strong></div>
+                </div>
 
                 <span id="priceStatus" class="price-status">VERİ YÜKLENİYOR</span>
                 <p id="priceMessage" class="price-message">Piyasa verisi yükleniyor...</p>
@@ -94,20 +135,29 @@
                 <div class="lt-hero-meta">
                     <div><span>STEAM MEDYAN</span><strong id="detailMedianPrice">--</strong></div>
                     <div><span>SATIŞ (24 SAAT)</span><strong id="detailMarketVolume">--</strong></div>
-                    <div><span>SON GÜNCELLEME</span><strong id="detailMarketUpdated">--</strong></div>
+                    <div><span>SON GÜNCELLEME</span><strong id="detailMarketUpdated" data-no-i18n>--</strong></div>
                 </div>
             </div>
         </section>
 
         <nav class="lt-tabs" id="detailTabs" role="tablist">
-            <button type="button" role="tab" data-tab="genel" class="active">Genel Bakış</button>
-            <button type="button" role="tab" data-tab="analiz">Analiz</button>
-            <button type="button" role="tab" data-tab="tahmin">Tahmin</button>
-            <button type="button" role="tab" data-tab="asinma">Aşınma</button>
-            <button type="button" role="tab" data-tab="bilgi">Skin Bilgisi</button>
+            <button type="button" role="tab" id="tab-genel" aria-controls="pane-genel" data-tab="genel" class="active">Genel Bakış</button>
+            <button type="button" role="tab" id="tab-analiz" aria-controls="pane-analiz" data-tab="analiz">Analiz</button>
+            <button type="button" role="tab" id="tab-tahmin" aria-controls="pane-tahmin" data-tab="tahmin">Tahmin</button>
+            <button type="button" role="tab" id="tab-asinma" aria-controls="pane-asinma" data-tab="asinma">Aşınma</button>
+            <button type="button" role="tab" id="tab-bilgi" aria-controls="pane-bilgi" data-tab="bilgi">Skin Bilgisi</button>
         </nav>
 
-        <div class="lt-pane active" data-pane="genel" role="tabpanel">
+        <div class="lt-pane active" data-pane="genel" id="pane-genel" role="tabpanel" aria-labelledby="tab-genel">
+        <!-- ANA TAHMİN: sayfadaki tek ana tahmin (30 gün); sinyal de bunu kullanır -->
+        <section class="x-panel ip-forecast" id="mainForecast" data-no-i18n>
+            <div class="chart-heading">
+                <h2 data-ip-en="Where could it be in 30 days?">30 gün sonra nerede olabilir?</h2>
+                <button type="button" class="ip-link" onclick="DetailTabs.show('tahmin')" data-ip-en="Forecast details">Tahminin ayrıntıları</button>
+            </div>
+            <div id="mainForecastBody" aria-live="polite"><p class="ip-muted" data-ip-en="Calculating...">Hesaplanıyor...</p></div>
+        </section>
+
         <!-- AL / SAT SİNYALİ ÖZETİ -->
         <section class="x-panel x-signal-section" id="signalSection">
             <div class="chart-heading">
@@ -125,6 +175,7 @@
             </div>
             <div class="x-signal-factors" id="signalFactors"></div>
             <p class="x-caution" id="signalCaution" hidden></p>
+            <p class="ip-muted" id="signalSource" data-no-i18n></p>
             <p class="x-disclaimer" id="signalDisclaimer">Yatırım tavsiyesi değildir.</p>
         </section>
 
@@ -145,11 +196,8 @@
                 </div>
             </div>
 
-            <div class="chart-legend">
-                <span><i class="legend-dot price-dot"></i> Market price</span>
-                <span><i class="legend-dot average-dot"></i> 7 günlük ortalama</span>
-                <span><i class="legend-dot sma30-dot"></i> 30 günlük ortalama</span>
-            </div>
+            <p class="ip-summary" id="priceChartSummary" data-no-i18n></p>
+            <div class="ip-legend" id="priceChartLegend" data-no-i18n></div>
 
             <div class="chart-container main-chart-container">
                 <canvas id="priceChart"></canvas>
@@ -159,9 +207,10 @@
             </div>
 
             <div class="chart-footer">
-                <span id="chartPeriodLabel">LAST 7 DAYS</span>
-                <span id="chartRecordCount">0 observations</span>
+                <span id="chartPeriodLabel" data-no-i18n></span>
+                <span id="chartRecordCount" data-no-i18n></span>
             </div>
+            <p class="ip-muted" id="priceChartNote" data-no-i18n></p>
 
             <div class="x-events" id="priceEvents" hidden></div>
         </section>
@@ -211,7 +260,7 @@
         </section>
         </div>
 
-        <div class="lt-pane" data-pane="analiz" role="tabpanel" hidden>
+        <div class="lt-pane" data-pane="analiz" id="pane-analiz" role="tabpanel" aria-labelledby="tab-analiz" hidden>
 <section class="insight-section" id="insightSection">
     <div class="chart-heading">
         <div>
@@ -281,10 +330,21 @@
         </div>
         <div class="indicator-card">
             <span>LİKİDİTE</span><strong id="indLiquidity">--</strong>
-            <small>Ne kadar kolay alınıp satıldığı</small>
+            <small id="indLiquidityNote" data-no-i18n data-ip-en="How easily it can be bought and sold">Ne kadar kolay alınıp satıldığı</small>
         </div>
     </div>
 </section>
+
+        <div class="ip-period">
+            <p id="analysisPeriod" data-no-i18n></p>
+            <div class="chart-buttons">
+                <button data-days="7" onclick="changeChart(7)">7D</button>
+                <button data-days="30" onclick="changeChart(30)">30D</button>
+                <button data-days="90" onclick="changeChart(90)">90D</button>
+                <button data-days="365" onclick="changeChart(365)">1Y</button>
+                <button data-days="9999" onclick="changeChart(9999)">TÜMÜ</button>
+            </div>
+        </div>
 
         <section class="analysis-grid">
 
@@ -303,6 +363,7 @@
                         Waiting for sufficient price data...
                     </p>
                 </div>
+                <p class="ip-muted" id="returnsSummary" data-no-i18n></p>
             </div>
 
             <div class="analysis-panel insight-panel">
@@ -341,7 +402,7 @@
         </section>
         </div>
 
-        <div class="lt-pane" data-pane="tahmin" role="tabpanel" hidden>
+        <div class="lt-pane" data-pane="tahmin" id="pane-tahmin" role="tabpanel" aria-labelledby="tab-tahmin" hidden>
 <section class="forecast-section">
     <div class="chart-heading">
         <div>
@@ -351,37 +412,35 @@
         </div>
 
         <div class="chart-buttons">
-            <button class="active" onclick="loadPrediction(7)">7D</button>
-            <button onclick="loadPrediction(14)">14D</button>
-            <button onclick="loadPrediction(30)">30D</button>
+            <button data-forecast-days="7" onclick="loadPrediction(7)">7D</button>
+            <button data-forecast-days="14" onclick="loadPrediction(14)">14D</button>
+            <button data-forecast-days="30" class="active" onclick="loadPrediction(30)">30D</button>
         </div>
     </div>
 
-    <div class="forecast-stats">
-        <div class="detail-stat-card">
-            <span>CURRENT PRICE</span>
-            <strong id="forecastCurrentPrice">--</strong>
-            <small>Latest recorded price</small>
+    <div class="forecast-stats ip-fc-stats" data-no-i18n>
+        <div class="detail-stat-card ip-wide">
+            <span data-ip-en="Likely range">Olası aralık</span>
+            <strong id="forecastRange">--</strong>
         </div>
-
         <div class="detail-stat-card">
-            <span>EXPECTED PRICE</span>
+            <span data-ip-en="Middle estimate">Orta tahmin</span>
             <strong id="forecastExpectedPrice">--</strong>
-            <small>Final forecast value</small>
         </div>
-
         <div class="detail-stat-card">
-            <span>EXPECTED CHANGE</span>
+            <span data-ip-en="Difference from today">Bugüne göre fark</span>
             <strong id="forecastChange">--</strong>
-            <small>Projected percentage change</small>
         </div>
-
         <div class="detail-stat-card">
-            <span>MODEL</span>
+            <span data-ip-en="Steam price now">Şu anki Steam fiyatı</span>
+            <strong id="forecastCurrentPrice">--</strong>
+        </div>
+        <div class="detail-stat-card">
+            <span data-ip-en="Calculation method">Hesaplama yöntemi</span>
             <strong id="forecastModel">--</strong>
-            <small>Prediction algorithm</small>
         </div>
     </div>
+    <p class="ip-fc-conf" id="forecastConfidence" data-no-i18n></p>
 
     <div class="forecast-chart-container">
         <canvas id="forecastChart"></canvas>
@@ -391,9 +450,9 @@
     </div>
 
     <div class="forecast-footer">
-        <span id="forecastPeriod">7 DAY FORECAST</span>
-        <span id="forecastConfidence">Confidence interval unavailable</span>
+        <span id="forecastPeriod" data-no-i18n></span>
     </div>
+    <p class="ip-summary" id="forecastChartSummary" data-no-i18n></p>
 
     <div class="fx-wrap" id="forecastExplain" hidden></div>
 
@@ -424,7 +483,7 @@
 </section>
         </div>
 
-        <div class="lt-pane" data-pane="asinma" role="tabpanel" hidden>
+        <div class="lt-pane" data-pane="asinma" id="pane-asinma" role="tabpanel" aria-labelledby="tab-asinma" hidden>
 <section class="x-panel x-wear-section" id="wearSection">
     <div class="chart-heading">
         <div>
@@ -440,15 +499,18 @@
         </div>
     </div>
     <div class="x-wear-cards" id="wearCards"></div>
+    <div class="ip-legend" id="wearLegend" data-no-i18n></div>
     <div class="chart-container x-wear-chart">
         <canvas id="wearCompareChart"></canvas>
         <p id="wearMessage" class="chart-message">Aşınma fiyatları yükleniyor... (ilk seferde Steam'den 5 istek atıldığı için 20-30 sn sürebilir)</p>
     </div>
+    <p class="ip-muted" id="wearAxisNote" data-no-i18n></p>
+    <p class="ip-muted" id="wearNote"></p>
     <div class="x-events" id="wearEvents" hidden></div>
 </section>
         </div>
 
-        <div class="lt-pane" data-pane="bilgi" role="tabpanel" hidden>
+        <div class="lt-pane" data-pane="bilgi" id="pane-bilgi" role="tabpanel" aria-labelledby="tab-bilgi" hidden>
 <section class="skin-specs-section">
 
     <div class="chart-heading">
@@ -506,6 +568,8 @@
         </div>
         </div>
 
+        <a class="back-link ip-back-bottom" href="market.html">← Markete dön</a>
+
     </main>
 
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.6.3/dist/chart.umd.min.js" crossorigin></script>
@@ -521,7 +585,6 @@
     <script src="ai.js"></script>
     <script src="kolaylik.js"></script>
     <script src="yayin.js"></script>
-    <script src="bg-pattern.js"></script>
     <script src="rahat.js"></script>
     <script src="seo-links.js"></script>
     <script src="pratik.js"></script>

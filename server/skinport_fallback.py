@@ -1,12 +1,12 @@
 """Steam'e ulaşılamayınca takip edilen skinler için Skinport'tan güncel fiyat.
 
-Canlı sunucu (Render) Steam'e bağlanamıyor; takip edilen skinlerin Steam
-fiyatı son tohum veritabanının tarihinde donuyordu. Bu modül, Steam yanıt
-vermediğinde fiyatı Skinport'un 24 saatlik medyanından hesaplar.
+Canlı sunucudan (Render) Steam istekleri bazen geçiyor, bazen geçmiyor. Bu
+modül, Steam yanıt vermediğinde ve yakın tarihli gerçek fiyat da yoksa, fiyatı Skinport'un 24 saatlik medyanından hesaplar.
 
 Steam fiyatları Skinport'tan genelde %15-30 yüksektir (Steam bakiyesi nakde
 çevrilemez). Grafik ve değişim yüzdeleri kopmasın diye Skinport fiyatı, o
-skinin "Steam / Skinport" oranıyla çarpılır. Oran bir kez hesaplanıp saklanır:
+skinin "Steam / Skinport" oranıyla çarpılır. Steam her yanıt verdiğinde oran
+o anki iki fiyattan yenilenir (learn_ratio). Henüz yanıt gelmediyse:
 
     oran = son 7 gerçek Steam günlük fiyatının medyanı
            / aynı dönemdeki Skinport fiyatı (yoksa güncel 30 günlük medyan)
@@ -55,13 +55,11 @@ def _market_row(market_hash_name: str) -> dict | None:
 def _steam_reference(conn, item_id: int):
     """Son gerçek Steam günlük fiyatlarının medyanı ve son günü.
 
-    Oran, ilk tahmin yazılmadan önce hesaplanıp saklandığı için buradaki
-    kayıtlar Steam'den gelir (sunucu yeniden başlarsa veritabanı zaten
-    tohum kopyadan, yani gerçek Steam verisinden kurulur)."""
+    Tahminler (source='skinport') hesaba katılmaz."""
     points = {}
     for r in conn.execute(
             "SELECT substr(recorded_at, 1, 10) AS day, price FROM price_history "
-            "WHERE item_id = ? AND price > 0 ORDER BY recorded_at DESC LIMIT 14", (item_id,)):
+            "WHERE item_id = ? AND price > 0 AND source IS NULL ORDER BY recorded_at DESC LIMIT 14", (item_id,)):
         points.setdefault(r["day"], float(r["price"]))
     for r in conn.execute(
             "SELECT date, price FROM price_daily WHERE item_id = ? AND price > 0 "
@@ -105,6 +103,22 @@ def ratio_for(item_id: int, market_hash_name: str, row: dict) -> float:
             "VALUES (?, ?, ?, ?, ?, ?)",
             (item_id, ratio, steam_ref, skin_ref, last_day, datetime.now(timezone.utc).isoformat()))
     return ratio
+
+
+def learn_ratio(item_id: int, market_hash_name: str, steam_price: float) -> None:
+    """Gerçek Steam fiyatı gelince oranı o anki Skinport fiyatıyla yeniler."""
+    row = _market_row(market_hash_name)
+    if not row or not row.get("price") or not steam_price or steam_price <= 0:
+        return
+    skin = float(row["price"])
+    ratio = min(RATIO_MAX, max(RATIO_MIN, steam_price / skin))
+    now = datetime.now(timezone.utc)
+    with get_connection() as conn:
+        conn.execute(
+            "INSERT OR REPLACE INTO skinport_ratio "
+            "(item_id, ratio, steam_ref, skinport_ref, steam_last_date, computed_at) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            (item_id, ratio, steam_price, skin, now.date().isoformat(), now.isoformat()))
 
 
 def estimate(item_id: int, market_hash_name: str) -> dict | None:

@@ -25,6 +25,7 @@ import threading
 import time
 
 from . import market_all as ma
+from .config import STEAM_SELLER_FEE_DIVISOR
 from .db import get_connection
 
 RARITIES = ["Consumer Grade", "Industrial Grade", "Mil-Spec Grade", "Restricted", "Classified", "Covert"]
@@ -32,7 +33,8 @@ NEXT = {RARITIES[i]: RARITIES[i + 1] for i in range(len(RARITIES) - 1)}
 WEAR_LIMITS = [(0.07, "Factory New"), (0.15, "Minimal Wear"), (0.38, "Field-Tested"),
                (0.45, "Well-Worn"), (1.01, "Battle-Scarred")]
 SKIP_COLLECTIONS = {None, "", "Limited Edition Item"}
-FEES = {"steam": 0.15, "skinport": 0.08, "none": 0.0}
+# Steam kesintisi alıcının ödediğinden fiyat / 1,15 bırakır: %15 değil %13,04 (sitenin geri kalanıyla aynı).
+FEES = {"steam": 1 - 1 / STEAM_SELLER_FEE_DIVISOR, "skinport": 0.08, "none": 0.0}
 MODES = {"normal": 10, "knife": 5}
 
 _lock = threading.Lock()
@@ -98,7 +100,9 @@ def _load():
         except ValueError:
             items = []
         if items:
-            rare[crate["name"]] = items   # tekrarlar (Doppler fazları) ayrı çıktı sayılır
+            # Katalog Doppler'i her faz için ayrı yazar; hepsi tek desen sayılır. Satış adetleri
+            # bunu doğruluyor: Doppler, aynı kasanın Tiger Tooth'u kadar satılıyor, 7 katı değil.
+            rare[crate["name"]] = list(dict.fromkeys(items))
 
     for skin in skins.values():
         skin["image"] = ma.sized_image(skin.get("image"))
@@ -292,6 +296,7 @@ def calculate(inputs: list[dict], mode: str = "normal", stattrak: bool = False, 
             "float": round(out_float, 6) if out_float is not None else None,
             "wear": wear,
             "price": price,
+            "price_basis": (row or {}).get("price_basis"),
             "volume_30d": (row or {}).get("volume_30d") or 0,
             "net": net,
             "profit": round(net - cost_total, 2) if net is not None and cost_known else None,
@@ -305,6 +310,8 @@ def calculate(inputs: list[dict], mode: str = "normal", stattrak: bool = False, 
     ev_net = ev_gross * (1 - fee_rate)
     priced = [r for r in results if r["net"] is not None]
     profit_prob = sum(r["probability"] for r in priced if cost_known and r["net"] > cost_total)
+    # Fiyatı bilinmeyen sonuç 0 $ demek değildir: eksikse kâr, getiri ve ihtimal verilmez.
+    complete = cost_known and ev_known_prob >= 0.999
     summary = {
         "mode": mode,
         "stattrak": stattrak,
@@ -316,9 +323,14 @@ def calculate(inputs: list[dict], mode: str = "normal", stattrak: bool = False, 
         "avg_normalized_float": round(avg_norm, 6),
         "ev_gross": round(ev_gross, 2),
         "ev_net": round(ev_net, 2),
-        "expected_profit": round(ev_net - cost_total, 2) if cost_known else None,
-        "roi_percent": round((ev_net / cost_total - 1) * 100, 1) if cost_known and cost_total > 0 else None,
-        "profit_probability": round(profit_prob, 4) if cost_known else None,
+        "complete": complete,
+        "expected_profit": round(ev_net - cost_total, 2) if complete else None,
+        # Eksik fiyat azsa (en çok %10) kaba tahmin: fiyatsız sonuçlar diğerlerinin ortalaması sayılır.
+        "expected_profit_estimate": (round(ev_net / ev_known_prob - cost_total, 2)
+                                     if cost_known and ev_known_prob >= 0.9 else None),
+        "roi_percent": round((ev_net / cost_total - 1) * 100, 1) if complete and cost_total > 0 else None,
+        "profit_probability": round(profit_prob, 4) if complete else None,
+        "profit_probability_min": round(profit_prob, 4) if cost_known else None,
         "priced_probability": round(ev_known_prob, 4),
         "best": max(priced, key=lambda r: r["net"])["name"] if priced else None,
         "worst": min(priced, key=lambda r: r["net"])["name"] if priced else None,
@@ -337,6 +349,21 @@ __all__ = ["calculate", "search_inputs", "input_info", "TradeupError", "wear_for
 WEAR_RANGES = {"Factory New": (0.0, 0.07), "Minimal Wear": (0.07, 0.15), "Field-Tested": (0.15, 0.38),
                "Well-Worn": (0.38, 0.45), "Battle-Scarred": (0.45, 1.0)}
 _ideas_cache: dict = {}
+# Liste boşsa nedeni: kod -> (TR, EN)
+IDEA_REASONS = {
+    "listings_missing": ("Skinport ilan verisi şu an yok; girdilerin gerçekten satışta olup olmadığı bilinmediği "
+                         "için kontrat önerilmiyor. Birkaç dakika sonra tekrar dene.",
+                         "Skinport listing data is unavailable right now, so we can't tell whether the inputs are "
+                         "actually for sale. Try again in a few minutes."),
+    "no_match": ("Bu seçimlerle, girdileri satışta bulunan ve fiyatı satışlara dayanan kontrat yok.",
+                 "No contract matches these filters with inputs for sale and prices backed by real sales."),
+}
+IDEA_MIN_COST = 3.0            # bütçe seçilmediyse kontratın alt sınırı ($); 1 $'lık kontratta yüzde anlamsız
+IDEA_MIN_OUTCOME_SALES = 10    # çıktının fiyatı ayda en az bu kadar satışa dayanmalı
+IDEA_MAX_PRICE_GAP = 1.25      # son fiyat, 30 günlük medyandan ve ilandan en çok bu kat ayrılabilir
+IDEA_WEAK_SHARE = 0.10         # zayıf fiyatlı çıktıların ihtimal ve değer payı en fazla bu kadar
+IDEA_FLOAT_SLIP = 0.10         # girdiler tipik aşınmadan bu kadar (aralığın %'si) kötü gelirse...
+IDEA_MIN_KEPT_VALUE = 0.75     # ...beklenen değerin en az bu kadarı kalmalı
 
 
 def _typical_float(lo, hi, wear):
@@ -348,19 +375,39 @@ def _typical_float(lo, hi, wear):
     return round((lo2 + hi2) / 2, 4)
 
 
+def _buyable(row, need: int) -> bool:
+    """Bu fiyattan kontrata yetecek kadar girdi gerçekten alınabilir mi?"""
+    price, ask, median = row["price"], row.get("min_price"), row.get("avg_30d")
+    if row.get("price_basis") == "listing" or (row.get("volume_7d") or 0) < need or (row.get("listings") or 0) < need:
+        return False
+    if not ask or ask > price * IDEA_MAX_PRICE_GAP:
+        return False
+    return not median or median <= price * IDEA_MAX_PRICE_GAP
+
+
+def _solid_outcome(row, min_sales: int) -> bool:
+    """Çıktının fiyatı gerçek satışlara mı dayanıyor? Tek bir pahalı satış ya da ilan sayılmaz."""
+    if not row or row.get("price_basis") == "listing" or (row.get("volume_30d") or 0) < min_sales:
+        return False
+    median = row.get("avg_30d")
+    return bool(median) and row["price"] <= median * IDEA_MAX_PRICE_GAP
+
+
 def ideas(mode: str = "normal", stattrak: bool = False, fee: str = "steam",
-          max_cost: float | None = None, min_volume: int = 5, limit: int = 20,
-          min_input_price: float = 0.10, min_outcome_volume: int = 3) -> dict:
+          max_cost: float | None = None, min_volume: int = 20, limit: int = 20,
+          min_input_price: float = 0.10, min_outcome_volume: int = IDEA_MIN_OUTCOME_SALES) -> dict:
     """Her koleksiyon (ya da kasa) + nadirlik + aşınma için en ucuz girdiyle
     10 (5) aynı skinden kurulan kontratı hesaplar; getiri oranına göre sıralar.
 
     Varsayım: girdiler o aşınmanın tipik aşınmasında alınır. Gerçek sonuç,
     aldığın skinlerin gerçek aşınmasına göre değişir; hesaplayıcıda kontrol edilir.
+    Yalnızca gerçekten kurulabilecek kontratlar: girdisi o fiyattan yeterince bulunan,
+    çıktı fiyatı satışlara dayanan, aşınma biraz kayınca değeri çökmeyen.
     """
     state = _load()
     ma._load_index()
     variant = "stattrak" if stattrak else "normal"
-    key = (mode, stattrak, fee, max_cost, min_volume, limit, state["stamp"], ma._state.get("loaded_at"))
+    key = (mode, stattrak, fee, max_cost, min_volume, limit, min_input_price, min_outcome_volume, state["stamp"], ma._state.get("loaded_at"))
     if key in _ideas_cache:
         return _ideas_cache[key]
     by_name = ma._state.get("by_name") or {}
@@ -397,14 +444,14 @@ def ideas(mode: str = "normal", stattrak: bool = False, fee: str = "steam",
                     continue
                 row = by_name.get(ma.build_market_name(skin["base_name"], wear, variant))
                 if (not row or not row.get("price") or row["price"] < min_input_price
-                        or (row.get("volume_30d") or 0) < min_volume):
+                        or (row.get("volume_30d") or 0) < min_volume or not _buyable(row, need)):
                     continue
                 if best is None or row["price"] < best[1]:
                     best = (skin, row["price"], fl)
             if best is None:
                 continue
             skin, price, fl = best
-            if max_cost is not None and price * need > max_cost:
+            if price * need > max_cost if max_cost is not None else price * need < IDEA_MIN_COST:
                 continue
             try:
                 calc = calculate([{"name": skin["base_name"], "float": fl}] * need, mode=mode,
@@ -414,9 +461,17 @@ def ideas(mode: str = "normal", stattrak: bool = False, fee: str = "steam",
             s = calc["summary"]
             if s["priced_probability"] < 0.999 or not s["cost"]:
                 continue
-            # Az satılan çıktıların fiyatı güvenilmez: ihtimalin %10'undan fazlası öyleyse atla.
-            thin = sum(o["probability"] for o in calc["outcomes"] if o["volume_30d"] < min_outcome_volume)
-            if thin > 0.10:
+            # Fiyatı zayıf çıktılar ihtimalin ya da beklenen değerin %10'undan fazlasını taşıyorsa atla.
+            weak = [o for o in calc["outcomes"]
+                    if not _solid_outcome(by_name.get(o["market_hash_name"]), min_outcome_volume)]
+            if (sum(o["probability"] for o in weak) > IDEA_WEAK_SHARE
+                    or sum(o["probability"] * o["price"] for o in weak) > IDEA_WEAK_SHARE * s["ev_gross"]):
+                continue
+            # Çıktı aşınma sınırının tam kıyısındaysa getiri, on girdinin de şanslı gelmesine bağlıdır.
+            low, high = (max(WEAR_RANGES[wear][0], skin["min_float"]), min(WEAR_RANGES[wear][1], skin["max_float"]))
+            slipped = calculate([{"name": skin["base_name"], "float": fl + IDEA_FLOAT_SLIP * (high - low),
+                                  "price": price}] * need, mode=mode, stattrak=stattrak, fee=fee)["summary"]
+            if slipped["priced_probability"] < 0.999 or slipped["ev_gross"] < IDEA_MIN_KEPT_VALUE * s["ev_gross"]:
                 continue
             top = calc["outcomes"][0] if calc["outcomes"] else None
             found.append({
@@ -443,7 +498,12 @@ def ideas(mode: str = "normal", stattrak: bool = False, fee: str = "steam",
                 "top_outcome": top["name"] if top else None,
             })
     found.sort(key=lambda r: (r["roi_percent"] if r["roi_percent"] is not None else -1e9), reverse=True)
-    result = {"mode": mode, "stattrak": stattrak, "fee": fee, "count": len(found), "ideas": found[:limit]}
+    result = {"mode": mode, "stattrak": stattrak, "fee": fee, "count": len(found), "ideas": found[:limit],
+              "reason": None, "reason_text": None}
+    if not found:
+        known = any(r.get("listings") is not None for r in by_name.values())
+        result["reason"] = "no_match" if known else "listings_missing"
+        result["reason_text"] = dict(zip(("tr", "en"), IDEA_REASONS[result["reason"]]))
     if len(_ideas_cache) > 32:
         _ideas_cache.clear()
     _ideas_cache[key] = result

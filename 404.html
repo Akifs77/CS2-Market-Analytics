@@ -20,20 +20,19 @@
     <!-- Yazı tipleri sitenin kendi sunucusundan (fonts.css): ayrı Google bağlantısı yok; önce sistem yazısıyla çizilir, gelince değişir -->
     <link rel="preload" href="/fonts/ibm-plex-sans-latin-868a23.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="/fonts.css">
-    <link rel="stylesheet" href="/bg-pattern.css">
     <script>try{if(localStorage.getItem("cs2Theme")==="light")document.documentElement.dataset.theme="light"}catch(e){}</script>
     <style>
         :root { --bg:#141619; --panel:#1a1d21; --line:#2a2f36; --text:#e9e7e2; --muted:#8f949c; --y:#f4c20d; color-scheme: dark;
-                --disp:"Saira Semi Condensed","Arial Narrow","Segoe UI",sans-serif; --body:"IBM Plex Sans","Segoe UI",system-ui,sans-serif; }
+                --disp:"IBM Plex Sans","Segoe UI",system-ui,sans-serif; --body:"IBM Plex Sans","Segoe UI",system-ui,sans-serif; }
         html[data-theme="light"] { --bg:#e9ebee; --panel:#fff; --line:#d6dadf; --text:#16181b; --muted:#5a6069; --y:#8a6a00; color-scheme: light; }
         html, body { height: 100%; margin: 0; }
         body { display: grid; place-items: center; background: var(--bg); color: var(--text); font: 15px/1.55 var(--body); }
-        .box { width: min(440px, calc(100% - 32px)); padding: 28px 28px 24px; background: var(--panel); border: 1px solid var(--line); border-top: 3px solid #f4c20d; border-radius: 4px; }
+        .box { width: min(440px, calc(100% - 32px)); padding: 0; }
         .logo { display: inline-flex; align-items: center; gap: 10px; margin-bottom: 22px; text-decoration: none; color: var(--text); }
         .logo img { width: 32px; height: 32px; }
         .logo b { font: 700 19px var(--disp); letter-spacing: .06em; }
         .logo b span { color: var(--y); }
-        .code { font: 700 72px/1 var(--disp); letter-spacing: .02em; font-variant-numeric: tabular-nums; }
+        .code { margin: 0; font: 700 72px/1 var(--disp); letter-spacing: .02em; font-variant-numeric: tabular-nums; }
         .code span { color: var(--muted); font: 600 17px var(--disp); letter-spacing: 0; margin-left: 10px; vertical-align: middle; }
         p { color: var(--muted); margin: 12px 0 22px; }
         .acts { display: flex; gap: 10px; flex-wrap: wrap; }
@@ -48,7 +47,7 @@
 <body data-bg-page="404">
     <div class="box">
         <a class="logo" href="/" aria-label="SkinPulse ana sayfa"><img src="/images/skinpulse-mark.svg" alt=""><b data-no-i18n>SKIN<span>PULSE</span></b></a>
-        <div class="code" data-no-i18n>404</div>
+        <h1 class="code" data-no-i18n>404</h1>
         <p>Aradığın sayfa bulunamadı. Bağlantı eski ya da yanlış yazılmış olabilir.</p>
         <div class="acts">
             <a href="/market.html">Piyasaya git</a>

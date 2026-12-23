@@ -21,6 +21,29 @@
     // Seçili dil (i18n.js). Asistan cevapları bu dilde gelir.
     const LANG = (window.I18N && I18N.lang) || "tr";
     const tr = (s) => (window.I18N ? I18N.t(s) : s);
+    const L = (trText, enText) => (LANG === "en" ? enText : trText);
+
+    // Soruların site dışındaki yapay zekaya (Anthropic / Claude) gönderilmesine izin:
+    // "yes" | "no" | null (henüz sorulmadı). İzin yoksa istek mode:"rules" ile gider ve
+    // sunucu soruyu dışarı göndermez.
+    const CONSENT_KEY = "cs2AiConsent";
+    let consentMemory = null;   // depolama kapalıysa (gizli pencere) bu sayfa boyunca geçerli
+
+    function getConsent() {
+        try { return localStorage.getItem(CONSENT_KEY) || consentMemory; } catch (_) { return consentMemory; }
+    }
+
+    function setConsent(value) {
+        consentMemory = value;
+        try {
+            if (value) localStorage.setItem(CONSENT_KEY, value);
+            else localStorage.removeItem(CONSENT_KEY);
+        } catch (_) { /* önemli değil */ }
+        drawConsentLink();
+    }
+
+    // Dokunmatik ekranda yazı kutusuna kendiliğinden odaklanmak klavyeyi açıp cevabı kapatır.
+    const touch = () => !!(window.matchMedia && window.matchMedia("(pointer: coarse)").matches);
 
     // Sohbet geçmişi dile göre ayrı tutulur (dil değişince eski dildeki cevaplar karışmasın).
     const STORE_KEY = `cs2AiChat:${ITEM_ID ?? "market"}:${LANG}`;
@@ -108,7 +131,8 @@
             .replace(/&/g, "&amp;")
             .replace(/</g, "&lt;")
             .replace(/>/g, "&gt;")
-            .replace(/"/g, "&quot;");
+            .replace(/"/g, "&quot;")
+            .replace(/'/g, "&#39;");
     }
 
     // Çok küçük ve güvenli bir markdown: **kalın**, _italik satır_, "- " maddeler.
@@ -143,7 +167,9 @@
     function load() {
         try {
             const data = JSON.parse(sessionStorage.getItem(STORE_KEY) || "[]");
-            return Array.isArray(data) ? data : [];
+            return Array.isArray(data)
+                ? data.filter((m) => m && (m.role === "user" || m.role === "assistant") && typeof m.content === "string")
+                : [];
         } catch (_) {
             return [];
         }
@@ -168,6 +194,7 @@
     const panel = el("section", {
         class: "ai-panel",
         role: "dialog",
+        tabindex: "-1",
         "aria-label": "CS2 AI asistanı",
         hidden: ""
     }, `
@@ -177,19 +204,22 @@
                 <span class="ai-mode" id="aiMode">...</span>
             </div>
             <div class="ai-head-actions">
-                <button type="button" class="ai-icon-btn" id="aiClear" title="Sohbeti temizle">⟲</button>
+                <button type="button" class="ai-icon-btn" id="aiClear" title="Sohbeti temizle" aria-label="Sohbeti temizle">⟲</button>
                 <button type="button" class="ai-icon-btn" id="aiClose" title="Kapat" aria-label="Kapat">✕</button>
             </div>
         </header>
         <div class="ai-context" id="aiContext"></div>
         <div class="ai-log" id="aiLog" aria-live="polite"></div>
+        <div class="ai-consent" id="aiConsent" role="group" aria-labelledby="aiConsentTitle" data-no-i18n hidden></div>
         <div class="ai-chips" id="aiChips"></div>
         <form class="ai-form" id="aiForm" autocomplete="off">
-            <textarea id="aiInput" rows="1" maxlength="1000"
+            <textarea id="aiInput" rows="1" maxlength="1000" enterkeyhint="send"
+                aria-label="${esc(L("Sorunu yaz", "Type your question"))}"
                 placeholder="Soru sor ya da skin adı yaz..." title="Enter: gönder, Shift+Enter: yeni satır"></textarea>
             <button type="submit" id="aiSend" aria-label="Gönder">➤</button>
         </form>
         <footer class="ai-foot">Geçmiş verilere dayalı yorumdur, yatırım tavsiyesi değildir. Fiyatlar USD.</footer>
+        <button type="button" class="ai-consent-link" id="aiConsentLink" data-no-i18n hidden></button>
     `);
 
     document.body.append(fab, panel);
@@ -293,6 +323,59 @@
             state.status = null;
         }
         setMode();
+        drawConsentLink();
+    }
+
+    /* ---------------- dış yapay zeka izni ---------------- */
+
+    // Alt satırdaki küçük bağlantı: verilen karar her zaman görülebilir ve değiştirilebilir.
+    function drawConsentLink() {
+        const link = panel.querySelector("#aiConsentLink");
+        const choice = getConsent();
+        link.hidden = !(state.status && state.status.claude_enabled && choice);
+        link.textContent = choice === "yes"
+            ? L("Sorular Claude'a (Anthropic) gönderiliyor. Kapat", "Questions are sent to Claude (Anthropic). Turn off")
+            : L("Claude kapalı, sorular dışarı gönderilmiyor. Değiştir", "Claude is off, questions stay on this site. Change");
+    }
+
+    // İlk soru sitenin sunucusundan dışarı çıkmadan önce sorulur. Karar: "yes" | "no" | null (vazgeçti).
+    let consentDone = null;
+    function askConsent() {
+        const box = $("aiConsent");
+        box.innerHTML = `
+            <strong id="aiConsentTitle">${esc(L("Sorun Claude'a gönderilsin mi?", "Send your question to Claude?"))}</strong>
+            <p>${esc(L(
+                "Kabul edersen soruların ve bu sohbetteki son mesajlar, cevap yazması için site dışındaki Claude yapay zekâsına (Anthropic şirketi) gönderilir. Adın ve hesabın gönderilmez; soruna kişisel bilgi yazma.",
+                "If you agree, your questions and the recent messages in this chat are sent to Claude, an AI service outside this site run by Anthropic, to write the answer. Your name and account are not sent; please don't type personal information."))}</p>
+            <p>${esc(L(
+                "Kabul etmezsen cevabı sitenin kendi ücretsiz kural motoru verir. Kararını buradan sonra da değiştirebilirsin.",
+                "If you don't, the site's own free rule engine answers instead. You can change this later here."))}</p>
+            <div class="ai-consent-actions">
+                <button type="button" class="ai-consent-btn" data-consent="no">${esc(L("Göndermeden cevapla", "Answer without sending"))}</button>
+                <button type="button" class="ai-consent-btn" data-consent="yes">${esc(L("Kabul et", "Agree"))}</button>
+            </div>`;
+        box.hidden = false;
+        box.querySelector("[data-consent]").focus();
+        return new Promise((resolve) => {
+            consentDone = (value) => {
+                consentDone = null;
+                box.hidden = true;
+                box.innerHTML = "";
+                if (value) setConsent(value);
+                resolve(value);
+            };
+            box.querySelectorAll("[data-consent]").forEach((b) =>
+                b.addEventListener("click", () => consentDone && consentDone(b.dataset.consent)));
+        });
+    }
+
+    // Bu soru hangi yolla cevaplanacak? "auto" yalnızca açık izin varsa. null: ziyaretçi vazgeçti.
+    async function chooseMode() {
+        if (!state.status) await fetchStatus();
+        if (!state.status || !state.status.claude_enabled) return "rules";
+        const choice = getConsent() || await askConsent();
+        if (!choice) return null;
+        return choice === "yes" ? "auto" : "rules";
     }
 
     async function intro() {
@@ -314,7 +397,8 @@
             state.messages.push({
                 role: "assistant",
                 content: tr(offlineHint("Sunucuya ulaşamadım. Backend açık mı? (python -m uvicorn main:app --reload)")),
-                source: "rules"
+                source: "rules",
+                error: true
             });
         }
         setBusy(false);
@@ -352,7 +436,16 @@
 
     async function ask(text) {
         const message = String(text || "").trim();
-        if (!message || state.busy) return;
+        if (!message || state.busy || state.choosing) return;
+
+        state.choosing = true;
+        let mode;
+        try { mode = await chooseMode(); } finally { state.choosing = false; }
+        if (!mode || state.busy) {   // karar vermeden kapattı: yazdığı kaybolmasın
+            input.value = message;
+            autosize();
+            return;
+        }
 
         // Sunucuya yalnızca gerçek soru-cevaplar gider (giriş özeti hariç).
         const history = state.messages
@@ -370,6 +463,7 @@
         try {
             const r = await postChat({
                     message,
+                    mode,
                     item_id: ITEM_ID,
                     history,
                     lang: LANG,
@@ -415,7 +509,9 @@
         setBusy(false);
         save();
         redraw();
-        input.focus();
+        if (panel.hidden) return;
+        if (!touch()) input.focus();
+        else if (!panel.contains(document.activeElement)) panel.focus();
     }
 
     /* ---------------- olaylar ---------------- */
@@ -425,9 +521,35 @@
         input.style.height = Math.min(input.scrollHeight, 120) + "px";
     }
 
+    // Telefonda ekran klavyesi açılınca sayfa yüksekliği değişmez, yalnızca görünen alan küçülür:
+    // panel o alana sığdırılır ki yazı kutusu klavyenin altında kalmasın.
+    const vv = window.visualViewport;
+    function fitViewport() {
+        if (!vv || panel.hidden) return;
+        if (vv.scale > 1.01) return;   // iki parmakla yakınlaştırırken boyutla oynama
+        panel.style.setProperty("--ai-vh", `${Math.round(vv.height)}px`);
+        panel.style.setProperty("--ai-top", `${Math.round(vv.offsetTop)}px`);
+        panel.classList.toggle("ai-kb", window.innerHeight - vv.height > 120);
+    }
+    if (vv) {
+        vv.addEventListener("resize", fitViewport);
+        vv.addEventListener("scroll", fitViewport);
+    }
+
+    let returnTo = null;
+
     async function open() {
+        if (panel.hidden) {
+            const from = document.activeElement;
+            returnTo = from && from !== document.body && from !== fab ? from : null;
+        }
         panel.hidden = false;
+        document.documentElement.classList.add("ai-open");
         fab.classList.add("ai-fab-hidden");
+        fab.tabIndex = -1;
+        fitViewport();
+        // Odak hemen panele geçer; ağ cevabını beklemez.
+        (touch() ? panel : input).focus({ preventScroll: true });
         setContextLabel();
         if (!state.opened) {
             state.opened = true;
@@ -439,19 +561,43 @@
             // Durum ve giriş özeti birbirini beklemesin: ikisi aynı anda istenir.
             await Promise.all([fetchStatus(), state.messages.length ? null : intro()]);
         }
-        input.focus();
     }
 
     function close() {
+        if (consentDone) consentDone(null);
         panel.hidden = true;
+        document.documentElement.classList.remove("ai-open");
         fab.classList.remove("ai-fab-hidden");
-        fab.focus();
+        fab.tabIndex = 0;
+        (returnTo && returnTo.isConnected ? returnTo : fab).focus({ preventScroll: true });
+        returnTo = null;
     }
+
+    // Tam ekran (telefon) panelde Tab arkadaki sayfaya kaçmasın.
+    const fullscreen = () => !!(window.matchMedia && window.matchMedia("(max-width: 480px), (max-height: 480px) and (pointer: coarse)").matches);
+    panel.addEventListener("keydown", (e) => {
+        if (e.key !== "Tab" || !fullscreen()) return;
+        const items = [...panel.querySelectorAll("button, textarea")].filter((n) => !n.disabled && n.offsetParent !== null);
+        if (!items.length) return;
+        const first = items[0], last = items[items.length - 1];
+        const at = document.activeElement;
+        if (e.shiftKey && (at === first || at === panel)) { e.preventDefault(); last.focus(); }
+        else if (!e.shiftKey && at === last) { e.preventDefault(); first.focus(); }
+    });
 
     fab.addEventListener("click", open);
     $("aiClose").addEventListener("click", close);
+    $("aiConsentLink").addEventListener("click", async () => {
+        if (getConsent() === "yes") { setConsent("no"); return; }   // izni geri almak tek dokunuş
+        if (!state.choosing) {
+            state.choosing = true;
+            try { await askConsent(); } finally { state.choosing = false; }
+            if (!panel.hidden) (touch() ? panel : input).focus();
+        }
+    });
     $("aiClear").addEventListener("click", async () => {
         if (state.busy) return;
+        if (consentDone) consentDone(null);
         state.messages = [];
         state.focus = null;
         state.suggestions = [];
@@ -468,14 +614,20 @@
     });
     input.addEventListener("input", autosize);
     input.addEventListener("keydown", (e) => {
-        if (e.key === "Enter" && !e.shiftKey) {
+        if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
             e.preventDefault();
             ask(input.value);
         }
     });
     document.addEventListener("keydown", (e) => {
-        if (e.key === "Escape" && !panel.hidden) close();
-    });
+        // Yakalama aşamasında: Escape önce asistanı kapatır, arkadaki skin penceresi açık kalır.
+        if (e.key !== "Escape" || panel.hidden) return;
+        const at = document.activeElement;
+        if (at && !panel.contains(at) && at.closest('[role="dialog"], [aria-modal="true"]')) return;   // odak başka bir pencerede
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        close();
+    }, true);
     // Skin penceresi açılıp kapanınca (#skin=... değişir) konu etiketi ve hazır sorular güncellenir.
     // market-all.js history.replaceState kullandığı için hashchange gelmez; panel açıkken hafifçe kontrol edilir.
     let lastSkin = currentSkin();

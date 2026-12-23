@@ -1,19 +1,113 @@
 """Arka planda çalışan fiyat güncelleyici, geçmiş aktarıcı ve alarm izleyici."""
 
-from datetime import datetime, timezone, timedelta
 import asyncio
+import time
 
 import steam_history
 
-from . import config
-from .config import NO_MARKET_RECHECK_HOURS
+from . import config, history_store, market_all
 from .db import get_connection
 from .routes.items import steam_price
 
 
 # --------------------------------------------------
+# AÇILIŞ: TAZE PİYASA VERİSİ
+# --------------------------------------------------
+
+FIRST_REFRESH_TRIES = 3
+FIRST_REFRESH_GAP_SECONDS = market_all.FORCE_MIN_SECONDS + 5     # Skinport iki deneme arası
+
+
+async def first_market_data(warm_caches):
+    """Sunucu yeni açıldıysa elindeki tablo tohumdan, yani günler öncesinden kalmadır.
+
+    Önce kalıcı depodaki son tablo, hemen ardından Skinport'un güncel tablosu
+    yüklenir. İlk deneme başarısızsa düzenli turu (15 dk) beklemeden yinelenir."""
+
+    await asyncio.to_thread(history_store.restore_market)
+    warm = asyncio.create_task(asyncio.to_thread(warm_caches))
+
+    for attempt in range(FIRST_REFRESH_TRIES):
+        if attempt:
+            await asyncio.sleep(FIRST_REFRESH_GAP_SECONDS)
+        try:
+            result = await asyncio.to_thread(market_all.refresh_market)
+            if result.get("throttled") or result.get("loading"):
+                continue                 # başka bir deneme sürüyor; sonucuna sonra bak
+            await asyncio.to_thread(market_all._load_index)
+            break
+        except Exception as error:
+            print(f"Açılışta piyasa verisi alınamadı ({attempt + 1}. deneme): {error}")
+
+    await warm
+
+
+# --------------------------------------------------
 # OTOMATİK STEAM FİYAT GÜNCELLEME SİSTEMİ
 # --------------------------------------------------
+
+
+ITEM_GAP_SECONDS = 30          # iki skin arası
+RETRY_WAIT_SECONDS = 6 * 60    # başarısızlar için bekleme (tahmin önbelleğinden uzun olmalı)
+MAX_RETRIES = 2
+MAX_FAILS_IN_A_ROW = 3         # Steam tamamen kapalıysa turu uzatma
+CYCLE_SECONDS = 16 * 60        # Steam önbelleğinden (15 dk) biraz uzun
+
+
+def _steam_failed(result: dict) -> bool:
+    source = result.get("source")
+    if source in ("old_cache", "database_fallback"):
+        return True
+    return (
+        source == "skinport_estimate"
+        and not result.get("cached")
+        and result.get("reason") != "no_listing"
+    )
+
+
+async def _update_pass(item_ids: list[int]) -> list[int]:
+    """Skinleri sırayla günceller; Steam'den alınamayanları döndürür."""
+
+    failed = []
+    in_a_row = 0
+
+    for index, item_id in enumerate(item_ids):
+        result = {}
+        try:
+            result = await asyncio.to_thread(steam_price, item_id)
+            bad = _steam_failed(result)
+            print(f"Fiyat kontrol edildi: ID={item_id} | Kaynak={result.get('source')}")
+        except Exception as error:
+            bad = True
+            print(f"Fiyat güncelleme hatası: ID={item_id} - {error}")
+
+        if bad:
+            failed.append(item_id)
+            in_a_row += 1
+            if in_a_row >= MAX_FAILS_IN_A_ROW:
+                return failed + item_ids[index + 1:]
+        else:
+            in_a_row = 0
+
+        # Önbellekten gelen cevap Steam'e istek atmadı, beklemeye gerek yok.
+        used_steam = bad or not result.get("cached")
+        if used_steam and index < len(item_ids) - 1:
+            await asyncio.sleep(ITEM_GAP_SECONDS)
+
+    return failed
+
+
+async def update_prices(item_ids: list[int]) -> list[int]:
+    """Bir tur: hepsini dener, başarısız olanları bekleyip yeniden dener."""
+
+    pending = await _update_pass(item_ids)
+    for _ in range(MAX_RETRIES):
+        if not pending:
+            break
+        print(f"Steam'den alınamayan {len(pending)} skin yeniden denenecek.")
+        await asyncio.sleep(RETRY_WAIT_SECONDS)
+        pending = await _update_pass(pending)
+    return pending
 
 
 async def automatic_price_updater():
@@ -23,185 +117,21 @@ async def automatic_price_updater():
     await asyncio.sleep(60)
 
     while True:
+        started = time.monotonic()
 
         try:
-            print("Fiyat güncelleme döngüsü başladı.")
-
             with get_connection() as conn:
-                items = conn.execute("""
-                    SELECT
-                        items.id,
-                        items.name,
-                        items.market_hash_name,
-                        steam_cache.fetched_at,
-                        steam_cache.lowest_price
-                    FROM items
-                    LEFT JOIN steam_cache
-                        ON items.id = steam_cache.item_id
-                    ORDER BY items.id
-                """).fetchall()
-
-            if not items:
-                print("Takip edilecek skin bulunamadı.")
-                await asyncio.sleep(30 * 60)
-                continue
-
-            rate_limited = False
-
-            for index, item in enumerate(items):
-
-                item_id = item["id"]
-                item_name = item["name"]
-                market_hash_name = (
-                    item["market_hash_name"] or "Varsayılan isim"
-                )
-
-                try:
-
-                    # Fiyat bulunamayan kayıtları 6 saat boyunca atla.
-                    fetched_at_text = item["fetched_at"]
-                    cached_price = item["lowest_price"]
-
-                    has_cached_price = (
-                        cached_price is not None
-                        and str(cached_price).strip() != ""
-                    )
-
-                    if fetched_at_text and not has_cached_price:
-
-                        try:
-                            fetched_at = datetime.fromisoformat(
-                                fetched_at_text
-                            )
-
-                            if fetched_at.tzinfo is None:
-                                fetched_at = fetched_at.replace(
-                                    tzinfo=timezone.utc
-                                )
-                            else:
-                                fetched_at = fetched_at.astimezone(
-                                    timezone.utc
-                                )
-
-                            age = (
-                                datetime.now(timezone.utc) - fetched_at
-                            )
-
-                            if (
-                                age >= timedelta(0)
-                                and age < timedelta(
-                                    hours=NO_MARKET_RECHECK_HOURS
-                                )
-                            ):
-
-                                remaining = (
-                                    timedelta(
-                                        hours=NO_MARKET_RECHECK_HOURS
-                                    ) - age
-                                )
-
-                                print(
-                                    f"Negatif cache aktif: "
-                                    f"ID={item_id} | {item_name} | "
-                                    f"Tekrar kontrol: "
-                                    f"{remaining.total_seconds() / 3600:.1f} saat"
-                                )
-
-                                continue
-
-                        except (ValueError, TypeError):
-                            pass
-
-                    # Normal fiyat kontrolü
-                    result = await asyncio.to_thread(
-                        steam_price,
-                        item_id
-                    )
-
-                    source = result.get("source")
-
-                    if source == "skinport_estimate":
-                        print(
-                            f"Steam yok, Skinport'tan hesaplandı: "
-                            f"ID={item_id} | {item_name}"
-                        )
-                        # Steam zaten yanıt vermiyor: kalanları beklemeden geç.
-                        continue
-
-                    if source in (
-                        "database_fallback",
-                        "old_cache"
-                    ):
-
-                        print(
-                            f"Steam erişim sorunu: "
-                            f"ID={item_id} | {item_name} | "
-                            f"{market_hash_name}"
-                        )
-
-                        rate_limited = True
-                        break
-
-                    elif source == "no_market_data":
-
-                        print(
-                            f"Fiyat verisi bulunamadı: "
-                            f"ID={item_id} | {item_name} | "
-                            f"{market_hash_name}"
-                        )
-
-                    else:
-
-                        print(
-                            f"Fiyat kontrol edildi: "
-                            f"ID={item_id} | {item_name} | "
-                            f"{market_hash_name} | "
-                            f"Kaynak={source}"
-                        )
-
-                except Exception as error:
-
-                    print(
-                        f"Fiyat güncelleme hatası: "
-                        f"ID={item_id} | {item_name} - {error}"
-                    )
-
-                    rate_limited = True
-                    break
-
-                if index < len(items) - 1:
-                    await asyncio.sleep(30)
-
-            if rate_limited:
-
-                print(
-                    "Steam erişim sorunu. "
-                    "60 dakika bekleniyor."
-                )
-
-                await asyncio.sleep(60 * 60)
-
-            else:
-
-                print(
-                    "Tüm skinler kontrol edildi. "
-                    "Sonraki döngü 30 dakika sonra başlayacak."
-                )
-
-                await asyncio.sleep(30 * 60)
+                ids = [row["id"] for row in conn.execute("SELECT id FROM items ORDER BY id")]
+            await update_prices(ids)
 
         except asyncio.CancelledError:
             print("Otomatik fiyat takip sistemi durduruldu.")
             raise
 
         except Exception as error:
+            print(f"Otomatik takip sisteminde beklenmeyen hata: {error}")
 
-            print(
-                f"Otomatik takip sisteminde beklenmeyen hata: {error}"
-            )
-
-            print("5 dakika sonra tekrar denenecek.")
-            await asyncio.sleep(5 * 60)
+        await asyncio.sleep(max(5 * 60, CYCLE_SECONDS - (time.monotonic() - started)))
 
 
 async def automatic_history_importer():

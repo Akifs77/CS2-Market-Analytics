@@ -68,6 +68,7 @@
         return value > 0.05 ? "ma-up" : value < -0.05 ? "ma-down" : "ma-muted";
     }
     function num(value) { return Number(value || 0).toLocaleString(LOCALE); }
+    const dec = value => (window.I18N && window.I18N.lang === "en" ? String(value) : String(value).replace(".", ","));
     function ago(iso) {
         if (!iso) return "—";
         const minutes = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
@@ -105,7 +106,7 @@
             <div class="pi-bar-row" title="${esc(num(g.count))} ${esc(T("eşya"))}">
                 <span class="pi-bar-label" ${opts.raw ? "data-no-i18n" : ""}>${esc(labelFn(g))}</span>
                 <div class="pi-bar"><i style="width:${Math.max(1.5, g.share)}%"></i></div>
-                <b>${money(g.value)}</b><small>%${g.share}</small>
+                <b>${money(g.value)}</b><small>%${dec(g.share)}</small>
             </div>`).join("")}</div>`;
     }
 
@@ -135,12 +136,12 @@
             <div class="pi-kpi">
                 <span>${esc(T("RİSK"))}</span>
                 <b class="pi-risk pi-risk-${esc(risk.level)}">${esc(T(RISK_LABEL[risk.level] || risk.level))}</b>
-                <small>${esc(T("oynaklık"))} ${ok(risk.volatility) ? "%" + risk.volatility : "—"} · ${esc(T("satması zor"))} %${risk.illiquid_share}</small>
+                <small>${esc(T("oynaklık"))} ${ok(risk.volatility) ? "%" + dec(risk.volatility) : "—"} · ${esc(T("satması zor"))} %${dec(risk.illiquid_share)}</small>
             </div>
             <div class="pi-kpi">
                 <span>${esc(T("ÇEŞİTLİLİK"))}</span>
                 <b>${c.diversification}/100</b>
-                <small>${esc(T("en büyük eşya"))} %${c.top1} · ${esc(T("ilk 5"))} %${c.top5}</small>
+                <small>${esc(T("en büyük eşya"))} %${dec(c.top1)} · ${esc(T("ilk 5"))} %${dec(c.top5)}</small>
             </div>
             <div class="pi-kpi">
                 <span>${esc(T("EŞYA"))}</span>
@@ -228,14 +229,14 @@
     function extras(d, pf) {
         const e = pf.extras;
         const rows = [];
-        if (e.locked_count) rows.push(`<li>🔒 <b>${num(e.locked_count)}</b> ${esc(T("eşya takas kilidinde"))} (${money(e.locked_value)})${e.next_unlock ? ` · ${esc(T("ilk açılış"))} ${esc(shortDate(e.next_unlock))}` : ""}</li>`);
-        if (e.stattrak_count) rows.push(`<li>📟 <b>${num(e.stattrak_count)}</b> StatTrak™ ${esc(T("eşya"))} (${money(e.stattrak_value)})</li>`);
-        if (e.stickers) rows.push(`<li>🏷️ ${esc(T("Silahlarda"))} <b>${num(e.stickers)}</b> ${esc(T("çıkartma var (fiyata dahil değil)"))}</li>`);
+        if (e.locked_count) rows.push(`<li><b>${num(e.locked_count)}</b> ${esc(T("eşya takas kilidinde"))} (${money(e.locked_value)})${e.next_unlock ? ` · ${esc(T("ilk açılış"))} ${esc(shortDate(e.next_unlock))}` : ""}</li>`);
+        if (e.stattrak_count) rows.push(`<li><b>${num(e.stattrak_count)}</b> StatTrak™ ${esc(T("eşya"))} (${money(e.stattrak_value)})</li>`);
+        if (e.stickers) rows.push(`<li>${esc(T("Silahlarda"))} <b>${num(e.stickers)}</b> ${esc(T("çıkartma var (fiyata dahil değil)"))}</li>`);
         if (e.float_known) {
-            rows.push(`<li>🎯 <b>${num(e.float_known)}</b> ${esc(T("eşyanın float değeri biliniyor"))}${e.best_float ? ` · ${esc(T("aralığına göre en iyi float"))}: <span data-no-i18n>${esc(e.best_float.market_hash_name)}</span> (${floatText(e.best_float.float)})` : ""}</li>`);
+            rows.push(`<li><b>${num(e.float_known)}</b> ${esc(T("eşyanın float değeri biliniyor"))}${e.best_float ? ` · ${esc(T("aralığına göre en iyi float"))}: <span data-no-i18n>${esc(e.best_float.market_hash_name)}</span> (${floatText(e.best_float.float)})` : ""}</li>`);
         }
         const c = pf.concentration;
-        rows.push(`<li>📊 ${esc(T("Değerin"))} %${c.top1} ${esc(T("tek bir eşyada"))}; ${esc(T("etkin eşya sayısı"))} <b>${c.effective_items}</b></li>`);
+        rows.push(`<li>${esc(T("Değerin"))} %${dec(c.top1)} ${esc(T("tek bir eşyada"))}; ${esc(T("etkin eşya sayısı"))} <b>${c.effective_items}</b></li>`);
         return `<div class="pi-card"><h4>${esc(T("Öne çıkanlar"))}</h4><ul class="pi-facts">${rows.join("")}</ul></div>`;
     }
 
@@ -289,10 +290,10 @@
         const out = [];
         if (i.variant === "stattrak") out.push(`<span class="pi-b pi-b-st">ST™</span>`);
         if (i.variant === "souvenir") out.push(`<span class="pi-b pi-b-sv">SV</span>`);
-        if (i.stickers && i.stickers.length) out.push(`<span class="pi-b" title="${esc(i.stickers.join(", "))}">🏷️ ${i.stickers.length}</span>`);
-        if (i.charms && i.charms.length) out.push(`<span class="pi-b" title="${esc(i.charms.join(", "))}">🔗</span>`);
-        if (i.name_tag) out.push(`<span class="pi-b" title="${esc(T("İsim etiketi"))}: ${esc(i.name_tag)}">“${esc(i.name_tag.length > 14 ? i.name_tag.slice(0, 13) + "…" : i.name_tag)}”</span>`);
-        if (i.trade_lock) out.push(`<span class="pi-b pi-b-lock" title="${esc(T("Takas kilidi"))}">🔒 ${esc(shortDate(i.trade_lock))}</span>`);
+        if (i.stickers && i.stickers.length) out.push(`<span class="pi-b" title="${esc(i.stickers.join(", "))}">${i.stickers.length}</span>`);
+        if (i.charms && i.charms.length) out.push(`<span class="pi-b" title="${esc(i.charms.join(", "))}"></span>`);
+        if (i.name_tag) out.push(`<span class="pi-b" title="${esc(T("İsim etiketi"))}: ${esc(i.name_tag)}">“${esc(Array.from(i.name_tag).length > 14 ? Array.from(i.name_tag).slice(0, 13).join("") + "…" : i.name_tag)}”</span>`);
+        if (i.trade_lock) out.push(`<span class="pi-b pi-b-lock" title="${esc(T("Takas kilidi"))}">${esc(shortDate(i.trade_lock))}</span>`);
         return out.join("");
     }
 
@@ -304,15 +305,16 @@
             : `<span class="ma-muted">—</span>`;
         const reasons = (i.advice && i.advice.reasons || []).map(r => T(REASON[r] || r)).join(", ");
         return `
-        <tr ${itemAttrs(i)} class="${i.total ? "" : "pi-row-off"}" style="--rarity:${esc(i.rarity_color || "transparent")}">
-            <td><div class="pi-item">${img(i, "pi-img pi-img-sm")}
+        <tr ${itemAttrs(i)} ${i.in_market || i.is_case ? 'tabindex="0"' : ""} class="${i.total ? "" : "pi-row-off"}" style="--rarity:${esc(i.rarity_color || "transparent")}">
+            <td class="pi-c-name"><div class="pi-item">${img(i, "pi-img pi-img-sm")}
                 <div class="pi-item-text"><b data-no-i18n>${esc(i.market_hash_name)}</b>
                 <small data-no-i18n>${esc(sub || i.type || "")}</small>
+                <small class="ma-m">${[i.count > 1 ? `×${num(i.count)}` : "", i.count > 1 && i.price ? (i.price_approx ? "~" : "") + money(i.price) : "", ok(i.float) ? `Float ${floatText(i.float)}` : ""].filter(Boolean).join(" · ")}</small>
                 <span class="pi-badges">${badges(i)}</span></div></div></td>
             <td class="ma-num">${i.count > 1 ? "×" + i.count : "1"}</td>
             <td class="ma-num">${i.price ? (i.price_approx ? "~" : "") + money(i.price) : `<span class="ma-muted">${esc(T(i.marketable ? "fiyat yok" : "satılamaz"))}</span>`}</td>
-            <td class="ma-num"><b>${i.total ? money(i.total) : "—"}</b></td>
-            <td class="ma-num">${share !== null ? "%" + share.toFixed(share < 1 ? 2 : 1) : "—"}</td>
+            <td class="ma-num pi-c-total"><b>${i.total ? money(i.total) : "—"}</b>${i.total ? `<small class="ma-m ma-m-ch ${cls(i.change_7d)}">${esc(T("7G"))} ${pct(i.change_7d)}</small>` : ""}</td>
+            <td class="ma-num">${share !== null ? "%" + dec(share.toFixed(share < 1 ? 2 : 1)) : "—"}</td>
             <td class="ma-num ${cls(i.change_24h)}">${pct(i.change_24h)}</td>
             <td class="ma-num ${cls(i.change_7d)}">${pct(i.change_7d)}</td>
             <td class="ma-num ${cls(i.change_30d)}">${pct(i.change_30d)}</td>
@@ -332,11 +334,11 @@
         if (d.items.some(i => i.variant === "stattrak")) chips.push(["stattrak", "StatTrak™", d.items.filter(i => i.variant === "stattrak").reduce((s, i) => s + i.count, 0)]);
         if (d.items.some(i => i.trade_lock)) chips.push(["locked", "Kilitli", d.items.filter(i => i.trade_lock).reduce((s, i) => s + i.count, 0)]);
         const list = visibleItems(d);
-        const th = (key, label, right = true) => `<th data-pisort="${key}" class="${ui.sort === key ? "sorted" : ""} ${right ? "ma-num" : ""}" data-order="${ui.dir < 0 ? "desc" : "asc"}">${esc(T(label))}</th>`;
+        const th = (key, label, right = true) => `<th data-pisort="${key}" class="${key === "total" ? "pi-c-total" : key === "name" ? "pi-c-name" : ""} ${ui.sort === key ? "sorted" : ""} ${right ? "ma-num" : ""}" data-order="${ui.dir < 0 ? "desc" : "asc"}" scope="col" aria-sort="${ui.sort === key ? (ui.dir < 0 ? "descending" : "ascending") : "none"}"><button type="button" class="ma-th-btn">${esc(T(label))}</button></th>`;
         return `
         <div class="pi-filters">
             <div class="pi-chips">${chips.map(([k, label, n]) => `<button type="button" class="ma-chip ${ui.group === k ? "active" : ""}" data-pigroup="${esc(k)}">${esc(T(label))} <small>${num(n)}</small></button>`).join("")}</div>
-            <input type="search" class="pi-search" id="piSearch" placeholder="${esc(T("Eşya, koleksiyon, çıkartma ara..."))}" value="${esc(ui.q)}">
+            <input type="search" class="pi-search" id="piSearch" placeholder="${esc(T("Eşya, koleksiyon, çıkartma ara..."))}" aria-label="${esc(T("Eşya, koleksiyon, çıkartma ara..."))}" value="${esc(ui.q)}">
         </div>
         <div class="ma-table-wrap pi-table-wrap">
             <table class="ma-table pi-table">
@@ -371,9 +373,9 @@
         <div class="pi-card">
             <h4>${esc(T("Yoğunlaşma"))}</h4>
             <div class="pi-conc">
-                <div><span>${esc(T("en büyük eşya"))}</span><b>%${c.top1}</b></div>
-                <div><span>${esc(T("İlk 5 eşya"))}</span><b>%${c.top5}</b></div>
-                <div><span>${esc(T("İlk 10 eşya"))}</span><b>%${c.top10}</b></div>
+                <div><span>${esc(T("en büyük eşya"))}</span><b>%${dec(c.top1)}</b></div>
+                <div><span>${esc(T("İlk 5 eşya"))}</span><b>%${dec(c.top5)}</b></div>
+                <div><span>${esc(T("İlk 10 eşya"))}</span><b>%${dec(c.top10)}</b></div>
                 <div><span>${esc(T("etkin eşya sayısı"))}</span><b>${c.effective_items}</b></div>
                 <div><span>${esc(T("Çeşitlilik puanı"))}</span><b>${c.diversification}/100</b></div>
             </div>
@@ -463,7 +465,12 @@
                 if (ui.sort === key) ui.dir = -ui.dir;
                 else { ui.sort = key; ui.dir = key === "name" || key === "float" ? 1 : -1; }
                 render(current, box);
+                box.querySelector(`[data-pisort="${key}"] button`)?.focus({ preventScroll: true });
             }
+        });
+        box.addEventListener("keydown", event => {
+            const row = event.target.closest("tr[data-skin], tr[data-case]");
+            if (row && event.target === row && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); row.click(); }
         });
         let timer = null;
         box.addEventListener("input", event => {

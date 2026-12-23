@@ -62,7 +62,7 @@ def case_data(client, market_data):  # noqa: F811
 def test_single_case_question(client, case_data):
     r = _ask(client, "kilowatt kasası fiyatı ne")
     assert r["facts"][0] == "cont:Kilowatt Case"
-    assert "Kilowatt Case" in r["reply"] and "$0.40" in r["reply"]
+    assert "Kilowatt Case" in r["reply"] and "$0,40" in r["reply"]
     r = _ask(client, "phoenix test kasasından ne çıkar, açılır mı?")
     assert r["facts"][0] == "cont:Phoenix Test Case"
     assert "cont_top" in r["facts"] and "AWP | Asiimov" in r["reply"]
@@ -106,7 +106,7 @@ def doppler_data(client, market_data):  # noqa: F811
 def test_doppler_phase_prices(client, doppler_data):
     r = _ask(client, "karambit doppler kaç para")
     assert r["facts"] == ["phases:all"]
-    for word in ("Phase 2", "Phase 3", "Ruby", "$6,200"):
+    for word in ("Phase 2", "Phase 3", "Ruby", "$6.200"):
         assert word in r["reply"]
     assert "veri yok" not in r["reply"]
     r = _ask(client, "peki ruby ne kadar", focus=r["skin"])

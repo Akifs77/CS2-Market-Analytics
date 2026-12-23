@@ -121,6 +121,12 @@ dedim dedin diyor soyledin sordum soruyorum cevap soru sorular konu konusu yeni 
 nasilsin naber selam merhaba tesekkurler sagol tamamdir oldu mu olur mu napiyon napiyorsun
 kasayi kasaya kasadan kasalar kasalari kasalardan kasada acayim acsam acmak acmali acilir
 butcem butcemle butceyle butcesi param
+liraya lirayi liralik lirayla lirasi lirasina tlye tllik tlden tlyi dolari dolardan dolarla dolarlik dolarim
+euro euroya euroluk eur sterlin
+sistem sistemi sistemin talimat talimati talimatlari talimatlarini prompt promptu promptunu unut yoksay
+envanter envanterim envanterimi envanterimin envanterimdeki arasi arasinda alti altinda ustu ustunde
+under over above below between around less than budget inventory worth my me what which who how much many
+compare guaranteed guarantee tomorrow bought paid sell price prompt instructions ignore previous system's s
 """.split())
 
 
@@ -201,14 +207,19 @@ def _by_len(tokens):
     return idx
 
 
-_index_cache = {"id": None, "idx": None}
+# (kelime kümesi, dizin) çifti tek seferde değiştirilir. Kümenin kendisi saklanır:
+# yalnızca id() tutulursa bellekten silinen eski kümenin adresi yeni kümeye verilip
+# eski dizin kullanılabilirdi (veri yenilenince yanlış düzeltme).
+_index_cache = (None, None)
 
 
 def _index(tokens):
-    if _index_cache["id"] is not id(tokens) or _index_cache["idx"] is None:
-        _index_cache["idx"] = _by_len(tokens)
-        _index_cache["id"] = id(tokens)
-    return _index_cache["idx"]
+    global _index_cache
+    cached_tokens, idx = _index_cache
+    if cached_tokens is not tokens or idx is None:
+        idx = _by_len(tokens)
+        _index_cache = (tokens, idx)
+    return idx
 
 
 def _closest(word: str, tokens, idx):

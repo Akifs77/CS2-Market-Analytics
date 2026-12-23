@@ -117,8 +117,9 @@ def analytics_snippet() -> str:
 
 
 def _item_meta(item_id: str | None) -> dict | None:
-    """item.html?id=N için skin adı ve görseli (paylaşım önizlemesi ve SEO)."""
-    if not item_id or not item_id.isdigit():
+    """item.html?id=N için skin adı ve görseli (paylaşım önizlemesi ve SEO).
+    Kayıt yoksa None; veritabanı okunamadıysa {} döner (geçici hata 404 sayılmasın)."""
+    if not item_id or not re.fullmatch(r"[0-9]{1,18}", item_id):
         return None
     try:
         from .db import get_connection
@@ -139,9 +140,35 @@ def _item_meta(item_id: str | None) -> dict | None:
             "id": int(item_id),
             "title": f"{name} ({wear})" if wear and wear not in name else name,
             "image": image if image.startswith("https://") else "",
+            "market_hash_name": row.get("market_hash_name") or "",
         }
     except Exception:
+        return {}
+
+
+def _skin_page_for(meta: dict) -> str | None:
+    """Takip edilen skinin arama motoruna açık sayfası (/skin/<ad>); yoksa None."""
+    try:
+        from . import seo
+        slug = seo.slug_for_item(meta.get("market_hash_name") or "")
+        return seo.skin_url(slug) if slug else None
+    except Exception:
         return None
+
+
+def _hreflang(tr: str, en: str) -> str:
+    return "".join(f'\n    <link rel="alternate" hreflang="{k}" href="{html.escape(v)}">'
+                   for k, v in (("tr", tr), ("en", en), ("x-default", en)))
+
+
+# Gizlilik ve destek sayfaları: dosya varsa sitemap'e ve alt bilgiye girer.
+LEGAL_PAGES = {"gizlilik.html": {"tr": "Gizlilik", "en": "Privacy"},
+               "destek.html": {"tr": "Destek", "en": "Support"}}
+
+
+def legal_pages() -> list[str]:
+    from . import config
+    return [name for name in LEGAL_PAGES if (config.BASE_DIR / name).is_file()]
 
 
 def _replace_meta(page: str, attr: str, key: str, value: str) -> str:
@@ -150,19 +177,31 @@ def _replace_meta(page: str, attr: str, key: str, value: str) -> str:
     return pattern.sub(lambda m: m.group(1) + value + m.group(2), page, count=1)
 
 
-def render_page(page: str, name: str, query: dict | None = None) -> str:
+def render_page(page: str, name: str, query: dict | None = None, lang: str = "tr",
+                item: dict | None = None) -> str:
     base = site_url()
+    if name == "index.html":
+        from . import seo, seo_home
+        if lang == "en":
+            page = seo_home.english_index(page)
+        if seo.POPULAR_MARK in page:
+            page = page.replace(seo.POPULAR_MARK, seo.popular_section(lang))
+        if 'hreflang="x-default"' not in page:
+            page = page.replace("</title>", "</title>" + _hreflang(f"{base}/", f"{base}/en/"), 1)
     if base != DEFAULT_SITE_URL:
         page = page.replace(DEFAULT_SITE_URL, base)
 
     if name == "item.html":
-        meta = _item_meta((query or {}).get("id"))
+        meta = item if item is not None else _item_meta((query or {}).get("id"))
+        if meta is None:
+            # Skin seçilmemiş ya da kayıt yok: gösterilecek içerik yok, dizine girmesin.
+            page = page.replace("</title>", '</title>\n    <meta name="robots" content="noindex, follow">', 1)
         if meta:
             title = html.escape(f"{meta['title']} fiyat analizi ve tahmini | SkinPulse")
             desc = html.escape(
                 f"{meta['title']}: Steam fiyat geçmişi, 30 günlük tahmin, al/sat sinyali "
                 "ve aşınma karşılaştırması. CS2 skin piyasası analitiği.")
-            url = f"{base}/item.html?id={meta['id']}"
+            url = _skin_page_for(meta) or f"{base}/item.html?id={meta['id']}"
             page = re.sub(r"<title>[^<]*</title>", f"<title>{title}</title>", page, count=1)
             page = _replace_meta(page, "property", "og:title", title)
             page = _replace_meta(page, "property", "og:description", desc)
@@ -173,7 +212,8 @@ def render_page(page: str, name: str, query: dict | None = None) -> str:
                 image = html.escape(meta["image"])
                 page = _replace_meta(page, "property", "og:image", image)
                 page = _replace_meta(page, "name", "twitter:image", image)
-                page = re.sub(r'\s*<meta property="og:image:(width|height)"[^>]*>', "", page)
+                page = _replace_meta(page, "name", "twitter:card", "summary")   # görsel küçük
+                page = re.sub(r'\s*<meta property="og:image:(width|height|alt)"[^>]*>', "", page)
 
     from .seo import verification_meta   # Search Console / Bing doğrulama etiketleri
 
@@ -191,17 +231,11 @@ def sitemap_xml() -> str:
 
     base = site_url()
     today = seo.lastmod()   # gerçek veri güncelleme günü (her gün "bugün" demek yerine)
-    urls = [(f"{base}/", "daily", "1.0"), (f"{base}/market.html", "hourly", "0.9")]
+    urls = [(f"{base}/", "daily", "1.0"), (f"{base}/en/", "daily", "1.0"), (f"{base}/market.html", "hourly", "0.9")]
+    urls += [(f"{base}/{name}", "yearly", "0.3") for name in legal_pages()]
     # Her skin için JavaScript'siz sayfa (TR + EN) — server/seo.py
     urls += seo.sitemap_entries()
-    try:
-        from .db import get_connection
-
-        with get_connection() as conn:
-            for row in conn.execute("SELECT id FROM items ORDER BY id"):
-                urls.append((f"{base}/item.html?id={int(row['id'])}", "daily", "0.7"))
-    except Exception:
-        pass
+    # item.html?id=N listelenmez: aynı skinin asıl adresi /skin/<ad>.
     body = "\n".join(
         f"  <url><loc>{html.escape(loc)}</loc><lastmod>{today}</lastmod>"
         f"<changefreq>{freq}</changefreq><priority>{prio}</priority></url>"
@@ -222,8 +256,10 @@ AI_BOTS = ["GPTBot", "OAI-SearchBot", "ChatGPT-User", "ClaudeBot", "Claude-Searc
 _ROBOT_RULES = ("Allow: /\n"
                 "Disallow: /assistant/\n"
                 "Disallow: /public/\n"
-                "Disallow: /pros/inventory\n"
-                "Disallow: /*?q=\n")
+                "Disallow: /pros/inventory\n")
+# Arama sonuçları (/skins?q=...) engellenmez: engellenirse sayfadaki noindex okunamaz
+# ve ana sayfanın SearchAction hedefi kapalı kalır. Kökteki robots.txt dosyası
+# robots_txt() çıktısının kopyasıdır (tests/test_ekip_seo_pages.py eşit olduğunu denetler).
 
 
 def robots_txt() -> str:
@@ -231,6 +267,24 @@ def robots_txt() -> str:
     return ("User-agent: *\n" + _ROBOT_RULES + "\n"
             "# Yapay zeka tarayıcıları (AI search) - izinli\n" + ai + _ROBOT_RULES +
             f"\nSitemap: {site_url()}/sitemap.xml\n")
+
+
+# Arama motorunun gördüğü sayfa adresleri. API yolları (/cases, /pros, /items ...) burada olmamalı.
+_PAGE_PATH = re.compile(
+    r"^/(?:|en|(?:en/)?skins?|(?:en/)?skins?/[^/]+|kasalar|kasa/[^/]+|en/cases|en/case/[^/]+)$")
+_PAGE_FILES = {"/sitemap.xml", "/robots.txt", "/llms.txt"}
+
+
+def page_path(path: str) -> str | None:
+    """Sayfa adresinin tek doğru yazımı (sonda / yok, /en/ hariç); sayfa değilse None."""
+    if path in _PAGE_FILES:
+        return path
+    if re.fullmatch(r"/(?:[^/]+/)*[^/]+\.html", path):
+        return re.sub(r"^/en/(?=[^/]+$)", "/", path)    # /en/market.html diye bir dosya yok
+    clean = path[:-1] if path.endswith("/") else path
+    if clean in ("", "/en"):
+        return "/en/" if clean else "/"
+    return clean if _PAGE_PATH.match(clean) else None
 
 
 _LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1", "testserver"}
@@ -242,24 +296,30 @@ def install(app: FastAPI) -> None:
 
     @app.middleware("http")
     async def canonical_host(request: Request, call_next):
-        if force_site_url() and request.method in ("GET", "HEAD"):
-            target = urlsplit(site_url())
-            host = (request.headers.get("host") or "").split(":")[0].lower()
+        if request.method in ("GET", "HEAD"):
             path = request.url.path
-            is_page = path == "/" or path.endswith(".html") or path in ("/sitemap.xml", "/robots.txt")
-            if (is_page and host and host != (target.hostname or "").lower()
-                    and host not in _LOCAL_HOSTS and path != "/healthz"):
+            clean = page_path(path)
+            host = (request.headers.get("host") or "").split(":")[0].lower()
+            target = (urlsplit(site_url()).hostname or "").lower()
+            move = force_site_url() and host and host != target and host not in _LOCAL_HOSTS
+            if clean and (move or clean != path):
+                # Alan adı ve adres yazımı tek adımda düzelir (zincir yönlendirme olmasın).
                 query = ("?" + request.url.query) if request.url.query else ""
-                return RedirectResponse(f"{site_url()}{quote(path)}{query}", status_code=301)
+                return RedirectResponse(f"{site_url() if move else ''}{quote(clean)}{query}", status_code=301)
         return await call_next(request)
 
-    @app.get("/sitemap.xml", include_in_schema=False)
+    @app.api_route("/sitemap.xml", methods=["GET", "HEAD"], include_in_schema=False)
     def sitemap():
         return Response(sitemap_xml(), media_type="application/xml")
 
-    @app.get("/robots.txt", include_in_schema=False)
+    @app.api_route("/robots.txt", methods=["GET", "HEAD"], include_in_schema=False)
     def robots():
         return PlainTextResponse(robots_txt())
+
+    @app.api_route("/en/", methods=["GET", "HEAD"], include_in_schema=False)
+    def english_home(request: Request):
+        from . import config
+        return page_response(config.BASE_DIR / "index.html", "index.html", request, lang="en")
 
 
 # --------------------------------------------------
@@ -272,7 +332,7 @@ def install(app: FastAPI) -> None:
 # değişen dosyalar kendiliğinden yeniden indirilir.
 
 _ASSET_ATTR = re.compile(
-    r'(\s(?:src|href)=")((?:images/)?[A-Za-z0-9_.-]+\.(?:js|css|png|svg|webp|jpg|jpeg|ico))(")')
+    r'(\s(?:src|href)="/?)((?:images/)?[A-Za-z0-9_.-]+\.(?:js|css|png|svg|webp|jpg|jpeg|ico))(")')
 _asset_hashes: dict = {}
 
 
@@ -295,7 +355,12 @@ def version_assets(page: str) -> str:
     from . import config
     from .static_cache import bundle_css
 
+    # Kökten yazılan stil adresleri ("/style.css") de birleştirmeye girsin.
+    rooted = set(re.findall(r'<link rel="stylesheet" href="/([A-Za-z0-9_.-]+\.css)">', page))
+    page = re.sub(r'(<link rel="stylesheet" href=")/([A-Za-z0-9_.-]+\.css">)', r"\1\2", page)
     page = bundle_css(page, config.BASE_DIR)
+    page = re.sub(r'(<link rel="stylesheet" href=")([A-Za-z0-9_.-]+\.css)(">)',
+                  lambda m: m.group(1) + ("/" if m.group(2) in rooted else "") + m.group(2) + m.group(3), page)
 
     def repl(match):
         version = asset_version(match.group(2))
@@ -306,10 +371,15 @@ def version_assets(page: str) -> str:
     return _ASSET_ATTR.sub(repl, page)
 
 
-def page_response(path, name: str, request: Request, status_code: int = 200) -> HTMLResponse:
+def page_response(path, name: str, request: Request, status_code: int = 200, lang: str = "tr") -> HTMLResponse:
     text = path.read_text(encoding="utf-8")
     query = dict(request.query_params) if request is not None else {}
-    page = version_assets(render_page(text, name, query))
+    item = None
+    if name == "item.html" and query.get("id"):
+        item = _item_meta(query["id"])
+        if item is None:
+            status_code = 404      # böyle bir kayıt yok; sayfa yine açılır ve bunu söyler
+    page = version_assets(render_page(text, name, query, lang, item))
     # Sayfa kısa tutulur (yeni sürüm hemen görünsün); asıl ağırlık olan
     # .js/.css dosyaları sürümlü adresle uzun süre önbellekte kalır.
     return HTMLResponse(page, status_code=status_code,

@@ -40,10 +40,14 @@
         if (v === null || v === undefined || !Number.isFinite(Number(v))) return "—";
         return (v > 0 ? "+" : v < 0 ? "−" : "") + money(Math.abs(v));
     }
-    const pctText = (p, d = 1) => (p === null || p === undefined ? "—" : `%${(p * 100).toFixed(d).replace(".", ",")}`);
+    const pctText = (p, d = 1) => (p === null || p === undefined ? "—" : `%${dec((p * 100).toFixed(d))}`);
+    // Ondalık ayırıcı: Türkçede virgül, İngilizcede nokta
+    const dec = (v) => L(String(v).replace(".", ","), String(v));
     const cls = (v) => (v > 0.004 ? "ma-up" : v < -0.004 ? "ma-down" : "ma-muted");
     const safeImg = (u) => (typeof u === "string" && /^https:\/\//.test(u) ? u : "");
     const okColor = (c) => (/^#[0-9a-f]{6}$/i.test(c || "") ? c : "transparent");
+    const L = (tr, en) => ((document.documentElement.lang || "").startsWith("en") ? en : tr);
+    const finite = (v) => (v === null || v === undefined || v === "" || !Number.isFinite(Number(v)) ? null : Number(v));
     function wearFor(f) {
         if (f === null || f === undefined || !Number.isFinite(f)) return null;
         for (const [lim, name] of WEAR_LIMITS) if (f < lim) return name;
@@ -66,7 +70,9 @@
             state.mode = raw.mode === "knife" ? "knife" : "normal";
             state.stattrak = Boolean(raw.stattrak);
             state.fee = ["steam", "skinport", "none"].includes(raw.fee) ? raw.fee : "steam";
-            state.slots = Array.isArray(raw.slots) ? raw.slots.filter((s) => s && typeof s.name === "string" && s.info)
+            state.slots = Array.isArray(raw.slots) ? raw.slots.filter((s) => s && typeof s.name === "string" && s.info && typeof s.info === "object")
+                // Kayıt yedek dosyasından da gelebilir: sayı olmayan değer HTML'e hiç girmesin.
+                .map((s) => ({ ...s, float: finite(s.float), price: finite(s.price), info: { ...s.info, image: safeImg(s.info.image) } }))
                 .slice(0, NEED[state.mode]) : [];
         } catch (e) { /* bozuk kayıt */ }
     }
@@ -215,7 +221,7 @@
                         <input type="number" inputmode="decimal" step="0.001" ${hasRange ? `min="${lo}" max="${hi}"` : "disabled"} value="${s.float ?? ""}" data-f="${i}" aria-label="${esc(T("Aşınma değeri"))}">
                         <em>${wear ? WEAR_SHORT[wear] : ""}</em></label>
                     <label class="tu-s-price"><span class="tu-lbl">${esc(T("Alış"))}</span>
-                        <input type="number" inputmode="decimal" step="0.01" min="0" value="${s.price ?? ""}" placeholder="${market != null ? Number(market).toFixed(2) : "piyasa"}" data-p="${i}" aria-label="${esc(T("Alış fiyatı (boşsa piyasa fiyatı)"))}"></label>
+                        <input type="number" inputmode="decimal" step="0.01" min="0" value="${s.price ?? ""}" placeholder="${market != null ? Number(market).toFixed(2) : (document.documentElement.lang || "").startsWith("en") ? "market" : "piyasa"}" data-p="${i}" aria-label="${esc(T("Alış fiyatı (boşsa piyasa fiyatı)"))}"></label>
                     <span class="tu-s-act">
                         <button type="button" class="ma-btn-sm" data-dup="${i}" title="${esc(T("Aynısından bir tane daha ekle"))}">+1</button>
                         <button type="button" class="ma-btn-sm tu-del" data-del="${i}" aria-label="${esc(T("Kaldır"))}">×</button>
@@ -293,6 +299,9 @@
             b.setAttribute("aria-checked", b.dataset.mode === state.mode ? "true" : "false"));
         $("tuStatTrak").checked = state.stattrak;
         $("tuFee").value = state.fee;
+        // Steam %15'i satıcının eline geçen tutarın üstüne ekler: 1,15 $'lık satıştan 1 $ kalır.
+        const steamFee = $("tuFee").querySelector('option[value="steam"]');
+        if (steamFee) steamFee.textContent = L("Steam (fiyat ÷ 1,15)", "Steam (price ÷ 1.15)");
         $("tuSearch").placeholder = T(state.mode === "knife"
             ? "Gizli skin ekle: ör. asiimov, hyper beast, neo-noir…"
             : "Kontrata skin ekle: ör. redline, phoenix, p250…");
@@ -334,15 +343,29 @@
         $("tuEv").textContent = money(s.ev_net);
         $("tuEvSub").textContent = s.fee_rate ? T(`komisyon öncesi ${money(s.ev_gross)}`) : T("komisyonsuz");
         const p = $("tuProfit");
-        p.textContent = signedMoney(s.expected_profit);
-        p.className = cls(s.expected_profit);
+        // Bazı sonuçların fiyatı yoksa sunucu kesin kâr vermez (null). O zaman "≈" ile kaba
+        // tahmin, o da yoksa "—" gösterilir; bilinmeyen değer hiçbir yerde 0 yazılmaz.
+        const exact = finite(s.expected_profit);
+        const rough = exact === null ? finite(s.expected_profit_estimate) : null;
+        const profit = exact ?? rough;
+        p.textContent = profit === null ? "—" : (exact === null ? "≈ " : "") + signedMoney(profit);
+        p.className = profit === null ? "ma-muted" : cls(profit);
         $("tuRoi").textContent = s.roi_percent != null ? T(`getiri oranı ${s.roi_percent > 0 ? "+" : ""}${s.roi_percent}%`) : "";
         const c = $("tuChance");
-        c.textContent = pctText(s.profit_probability);
-        c.className = s.profit_probability >= 0.5 ? "ma-up" : s.profit_probability > 0 ? "" : "ma-down";
+        const chance = finite(s.profit_probability);
+        const least = chance === null ? finite(s.profit_probability_min) : null;
+        c.textContent = chance !== null ? pctText(chance) : least !== null ? `≥ ${pctText(least)}` : "—";
+        c.className = (chance ?? least ?? 0) >= 0.5 ? "ma-up" : chance === 0 ? "ma-down" : "";
         $("tuChanceSub").textContent = T(`${s.outcome_count} farklı sonuç`);
         if (s.priced_probability < 0.999) {
-            flash(T(`Bazı sonuçların güncel fiyatı yok (ihtimallerin ${pctText(1 - s.priced_probability)} kadarı). Ortalama getiri bunlar hariç hesaplandı.`));
+            const gap = pctText(1 - s.priced_probability);
+            flash(rough !== null
+                ? L(`Bazı sonuçların güncel fiyatı yok (ihtimallerin ${gap} kadarı). "≈" ile yazılan kâr, fiyatı bilinen sonuçların ortalamasından kaba bir tahmindir. "≥" ile yazılan oran en düşük kâr ihtimalidir.`,
+                    `Some outcomes have no current price (${gap} of the odds). The profit marked "≈" is a rough estimate from the outcomes that do have one. The figure marked "≥" is the lowest chance of a profit.`)
+                : exact === null
+                    ? L(`Sonuçların ${gap} kadarının güncel fiyatı yok. Bu yüzden ortalama kâr hesaplanamadı.`,
+                        `Outcomes covering ${gap} of the odds have no current price, so the average profit cannot be calculated.`)
+                    : T(`Bazı sonuçların güncel fiyatı yok (ihtimallerin ${gap} kadarı). Ortalama getiri bunlar hariç hesaplandı.`));
         }
         const maxP = Math.max(...data.outcomes.map((o) => o.probability));
         $("tuOutBody").innerHTML = data.outcomes.map((o) => {
@@ -367,7 +390,7 @@
         if (tr && window.MarketAll && typeof window.MarketAll.openSkin === "function") window.MarketAll.openSkin(tr.dataset.mhn);
     });
     $("tuOutBody").addEventListener("keydown", (e) => {
-        if (e.key === "Enter" && e.target.matches("tr[data-mhn]")) e.target.click();
+        if ((e.key === "Enter" || e.key === " ") && e.target.matches("tr[data-mhn]")) { e.preventDefault(); e.target.click(); }
     });
 
     async function calculate() {
@@ -426,7 +449,7 @@
             if (seq !== ideasSeq) return;
             ideasData = data.ideas || [];
             if (!ideasData.length) {
-                body.innerHTML = `<tr><td colspan="6" class="tu-empty">${esc(T("Bu seçimlerle hesaplanabilen kontrat bulunamadı."))}</td></tr>`;
+                body.innerHTML = `<tr><td colspan="6" class="tu-empty">${esc(data.reason_text ? L(data.reason_text.tr, data.reason_text.en) : T("Bu seçimlerle hesaplanabilen kontrat bulunamadı."))}</td></tr>`;
                 return;
             }
             body.innerHTML = ideasData.map((r, i) => {
@@ -440,7 +463,7 @@
                     </span></td>
                     <td class="num">${money(r.cost)}<br><small>${esc(T(`tanesi ${money(r.input_price)}`))}</small></td>
                     <td class="num">${money(r.ev_net)}</td>
-                    <td class="num ${cls(r.roi_percent)}">${r.roi_percent > 0 ? "+" : ""}${r.roi_percent}%</td>
+                    <td class="num ${cls(r.roi_percent)}">${finite(r.roi_percent) === null ? "—" : `${r.roi_percent > 0 ? "+" : ""}${r.roi_percent}%`}</td>
                     <td class="num">${pctText(r.profit_probability, 0)}</td>
                     <td class="num"><button type="button" class="ma-btn-sm" data-idea="${i}">${esc(T("Hesaplayıcıya al"))}</button></td>
                 </tr>`;
@@ -510,7 +533,7 @@
         const tiers = d.tiers.map((t, ti) => `
             <section class="tu-tier">
                 <h4><i style="background:${okColor(t.color)}"></i><span data-no-i18n>${esc(t.rarity)}</span>
-                    <small>${esc(T(`${t.skins.length} skin · her biri %${(t.odds_each * 100).toFixed(1).replace(".", ",")} ihtimalle çıkar`))}</small></h4>
+                    <small>${esc(T(`${t.skins.length} skin · her biri %${dec((t.odds_each * 100).toFixed(1))} ihtimalle çıkar`))}</small></h4>
                 <ul>${t.skins.map((s, si) => `
                     <li>
                         <span class="tu-o-img">${safeImg(s.image) ? `<img src="${esc(safeImg(s.image))}" alt="" loading="lazy">` : ""}</span>

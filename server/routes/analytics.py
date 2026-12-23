@@ -11,6 +11,7 @@ from ..config import OVERVIEW_GAP_DAYS, OVERVIEW_SPARK_POINTS, OVERVIEW_STALE_DA
 from .. import speed
 from ..db import get_connection, load_item_series
 from ..pricing import parse_price
+from ..schemas import MAX_ID
 
 router = APIRouter()
 
@@ -32,7 +33,8 @@ def get_analytics_summary():
         price_records = conn.execute("""
             SELECT
                 items.name,
-                steam_cache.lowest_price
+                steam_cache.lowest_price,
+                steam_cache.fetched_at
             FROM items
             INNER JOIN steam_cache
                 ON items.id = steam_cache.item_id
@@ -44,7 +46,10 @@ def get_analytics_summary():
 
     for record in price_records:
 
-        price = parse_price(record["lowest_price"])
+        try:
+            price = parse_price(record["lowest_price"])
+        except HTTPException:      # okunamayan tek kayıt özeti düşürmesin
+            continue
 
         if price is not None and price > 0:
 
@@ -80,7 +85,10 @@ def get_analytics_summary():
         "priced_items": len(valid_items),
         "average_price": round(average_price, 2),
         "most_expensive": most_expensive,
-        "cheapest": cheapest
+        "cheapest": cheapest,
+        # Hesaba giren en eski ve en yeni fiyatın çekildiği zaman (UTC).
+        "oldest_price_at": min((r["fetched_at"] for r in price_records), default=None),
+        "newest_price_at": max((r["fetched_at"] for r in price_records), default=None),
     }
 
 
@@ -205,7 +213,7 @@ def _downsample(points, limit):
 
 
 @router.get("/analytics/overview")
-@speed.cached()
+@speed.cached(max_entries=12)     # uzun dönem cevabı büyüktür (3650 gün)
 def get_market_overview(days: int = 30):
 
     if days < 2 or days > 3650:
@@ -256,6 +264,7 @@ def get_market_overview(days: int = 30):
 
     results = []
     index_members = []
+    member_days = set()      # endeks üyelerinden en az birinin gerçek kaydı olan günler
 
     for item, series, regular in prepared:
         last_day, last_price = regular[-1]
@@ -320,7 +329,10 @@ def get_market_overview(days: int = 30):
             OVERVIEW_SPARK_POINTS
         )
 
-        listing_price = parse_price(item["lowest_price"]) if item["lowest_price"] else None
+        try:
+            listing_price = parse_price(item["lowest_price"]) if item["lowest_price"] else None
+        except HTTPException:
+            listing_price = None
 
         results.append({
             "item_id": item["id"],
@@ -348,6 +360,7 @@ def get_market_overview(days: int = 30):
 
         if not stale and not gap and regular[0][0] <= window_start:
             index_members.append(regular)
+            member_days.update(observed)
 
     # Eşit ağırlıklı (geometrik) endeks: her skin dönem başında 100 kabul edilir.
     index = []
@@ -372,10 +385,15 @@ def get_market_overview(days: int = 30):
                     values.append(math.log(price / base))
             if values:
                 # Geometrik ortalama: tek bir uç skin endeksi domine etmesin.
-                index.append({
+                point = {
                     "d": day.isoformat(),
                     "v": round(math.exp(sum(values) / len(values)) * 100, 2)
-                })
+                }
+                if day not in member_days:
+                    # O gün hiç kayıt yok: değer son bilinen günden taşındı,
+                    # grafik bu bölümü kesik çizer (düz piyasa sanılmasın).
+                    point["carried"] = True
+                index.append(point)
             day += timedelta(days=1)
 
     changes = [r["change_percent"] for r in results if r["change_percent"] is not None and not r["stale"] and not r["data_gap"]]
@@ -389,6 +407,7 @@ def get_market_overview(days: int = 30):
     stats = {
         "index_change_percent": round(index[-1]["v"] - 100, 2) if index else None,
         "index_members": len(index_members),
+        "index_missing_days": sum(1 for p in index if p.get("carried")),
         "median_change_percent": round(statistics.median(changes), 2) if changes else None,
         "average_volatility": round(sum(vols) / len(vols), 1) if vols else None,
         "total_volume": sum(volumes) if volumes else None,
@@ -426,6 +445,12 @@ def compare_items(item_ids: str, days: int = 30):
         ))
 
     except ValueError:
+        raise HTTPException(
+            status_code=400,
+            detail="item_ids geçerli sayısal ID'lerden oluşmalı."
+        )
+
+    if any(abs(item_id) > MAX_ID for item_id in ids):
         raise HTTPException(
             status_code=400,
             detail="item_ids geçerli sayısal ID'lerden oluşmalı."

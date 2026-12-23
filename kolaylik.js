@@ -12,6 +12,222 @@
    (takip edilen skin favorileri script.js'in cs2MarketFavorites anahtarında)
 ========================================================= */
 
+/* ---------------------------------------------------------
+   SPDialog: bütün pencerelerin ortak klavye / ekran okuyucu davranışı.
+   open(el, { label, onClose, card }): odağı pencereye taşır, arkadaki
+   sayfayı etkisiz (inert) yapar, Esc ile en üsttekini kapatır.
+   close(el): sayfayı geri açar ve odağı açan öğeye döndürür.
+   Pencereler üst üste açılabilir (oyuncu -> skin -> kart).
+
+   Geri tuşu: open'a { hash, home } verilirse pencere geçmişe bir kayıt ekler.
+   Geri tuşu yalnız o pencereyi kapatır; düğme ya da Esc ile kapanınca kayıt
+   geri alınır. Adres zaten o penceredeyse (paylaşılan link) kayıt eklenmez,
+   kapanınca adres home olur.
+--------------------------------------------------------- */
+window.SPDialog = window.SPDialog || (function () {
+    "use strict";
+    const stack = [];      // { el, card, onClose, from, fromKey, scroll }
+    // Pencere açıkken de kullanılabilir kalan yüzen öğeler
+    const FLOATING = ".pr-tray, .x-toast-box, .kl-toast, .sp-pwa-toast, .hs-toast, script, style, link";
+
+    function refresh() {
+        const top = stack.length ? stack[stack.length - 1].el : null;
+        Array.from(document.body.children).forEach(node => {
+            const block = !!top && node !== top && !node.contains(top) && !node.matches(FLOATING);
+            if (block && !node.inert) { node.inert = true; node.dataset.spInert = "1"; }
+            else if (!block && node.dataset.spInert) { node.inert = false; delete node.dataset.spInert; }
+        });
+        document.body.classList.toggle("ma-modal-open", stack.some(d => d.scroll));
+    }
+
+    // ---------- tarayıcı geçmişi ----------
+
+    let going = 0;          // geri alınacak kayıt sayısı
+    let pending = false;    // history.go istendi, popstate bekleniyor
+    let timer = null;
+    let waiting = [];       // geçmiş durulunca yapılacaklar
+    let tabJob = null;      // pencere açıkken değişen sekmenin adresi
+
+    const tracked = () => stack.some(d => d.hash);
+    function same(a, b) {
+        if (a === b) return true;
+        try { return decodeURIComponent(a) === decodeURIComponent(b); } catch (e) { return false; }
+    }
+    // Tarayıcı kısa sürede çok kayıt eklenmesine izin vermeyebilir: o zaman adres değişmez, site çalışır.
+    function write(method, state, url) {
+        try { history[method](state, "", url); return true; } catch (e) { return false; }
+    }
+    function goHome(entry) {
+        if (same(location.hash, entry.hash)) write("replaceState", null, location.pathname + location.search + (entry.home || ""));
+    }
+    function whenSettled(job) { if (pending) waiting.push(job); else job(); }
+    function runTab() {
+        if (pending || !tabJob || tracked()) return;
+        const job = tabJob;
+        tabJob = null;
+        job();
+    }
+    function flush() {
+        const n = going;
+        going = 0;
+        timer = setTimeout(settle, 1500);      // popstate hiç gelmezse takılı kalma
+        history.go(-n);
+    }
+    function settle() {
+        clearTimeout(timer);
+        if (going) { flush(); return; }
+        pending = false;
+        try { history.scrollRestoration = "auto"; } catch (e) { /* eski tarayıcı */ }
+        const jobs = waiting;
+        waiting = [];
+        jobs.forEach(job => job());
+        runTab();
+    }
+
+    function track(entry, hash, home) {
+        entry.home = home || "";
+        whenSettled(() => {
+            if (!stack.includes(entry)) return;
+            if (same(location.hash, hash)) {
+                // Adres zaten bu pencere: link, elle yazma ya da ileri tuşu
+                if (!entry.hash) entry.pushed = !!(history.state && history.state.spWin);
+            } else if (entry.hash) {
+                write("replaceState", history.state, hash);      // aynı pencerede başka skin
+            } else {
+                try { history.scrollRestoration = "manual"; } catch (e) { /* eski tarayıcı */ }
+                entry.pushed = write("pushState", { spWin: 1 }, hash);
+                if (!entry.pushed) return;
+            }
+            entry.hash = location.hash;
+        });
+    }
+
+    function untrack(entry) {
+        if (!entry.hash || entry.gone) return;
+        if (!entry.pushed) { whenSettled(() => goHome(entry)); return; }
+        going += 1;
+        if (pending) return;
+        pending = true;
+        Promise.resolve().then(flush);
+    }
+
+    // Adres ziyaretçi tarafından değişti: adreste olmayan pencereler kapanır.
+    function sync() {
+        if (pending) { settle(); return; }
+        const keep = stack.reduce((found, d, i) => (d.hash && same(location.hash, d.hash) ? i : found), -1);
+        while (stack.slice(keep + 1).some(d => d.hash)) {
+            const top = stack[stack.length - 1];
+            top.gone = true;
+            closeTop(top);
+        }
+        runTab();
+    }
+    window.addEventListener("popstate", sync);
+    window.addEventListener("hashchange", () => { if (!pending) sync(); });
+
+    function closeTop(top) {
+        if (top.onClose) top.onClose();
+        if (stack.includes(top)) close(top.el);
+    }
+
+    const visible = node => !!node && node.isConnected && node.getClientRects().length > 0;
+
+    // Liste yeniden çizilmişse açan satırın yenisini bul (aynı veri adıyla).
+    function keyOf(node) {
+        const row = node && node.closest && node.closest("[data-name], [data-case], [data-pro], [data-mhn], [data-skin], [data-n]");
+        if (!row) return null;
+        const attr = ["data-name", "data-case", "data-pro", "data-mhn", "data-skin", "data-n"].find(a => row.hasAttribute(a));
+        return { attr, value: row.getAttribute(attr) };
+    }
+
+    function giveBack(entry) {
+        let target = visible(entry.from) ? entry.from : null;
+        if (!target && entry.fromKey) {
+            const row = Array.from(document.querySelectorAll(`[${entry.fromKey.attr}]`))
+                .find(n => n.getAttribute(entry.fromKey.attr) === entry.fromKey.value && visible(n));
+            if (row) target = row.matches("a, button, [tabindex]") ? row : row.querySelector("a, button, [tabindex]");
+        }
+        if (target) { try { target.focus({ preventScroll: true }); } catch (e) { /* odaklanamaz */ } }
+    }
+
+    function open(el, opts) {
+        const o = opts || {};
+        const card = o.card || el.querySelector("[role=dialog]") || el;
+        if (o.label) card.setAttribute("aria-label", o.label);
+        let entry = stack.find(d => d.el === el);
+        if (entry) {
+            entry.onClose = o.onClose || entry.onClose;
+        } else {
+            const from = document.activeElement === document.body ? null : document.activeElement;
+            entry = { el, card, onClose: o.onClose, from, fromKey: keyOf(from), scroll: o.scroll !== false };
+            stack.push(entry);
+        }
+        if (o.hash) track(entry, o.hash, o.home);
+        refresh();
+        if (o.focus !== false) {
+            if (!card.hasAttribute("tabindex")) card.tabIndex = -1;
+            card.focus({ preventScroll: true });
+        }
+    }
+
+    function close(el) {
+        const i = stack.findIndex(d => d.el === el);
+        if (i < 0) return;
+        const entry = stack.splice(i, 1)[0];
+        refresh();
+        giveBack(entry);
+        untrack(entry);
+        runTab();
+    }
+
+    document.addEventListener("keydown", event => {
+        if (event.key !== "Escape" || event.defaultPrevented || !stack.length) return;
+        event.preventDefault();
+        closeTop(stack[stack.length - 1]);
+    });
+
+    return {
+        open, close, isOpen: () => stack.length > 0,
+        closeAll: () => { while (stack.length) closeTop(stack[stack.length - 1]); },
+        // Sekme adresi (#cases): pencere açıkken yazılmaz, pencere kapanınca yazılır.
+        tabHash: job => { tabJob = job; runTab(); }
+    };
+})();
+
+/* ---------------------------------------------------------
+   iPhone uygulaması (window.SP_NATIVE): web görünümü dosya indiremez ve
+   sayfanın adresi internette açılmaz. Bu iki yardımcı farkı kapatır.
+--------------------------------------------------------- */
+
+// Dosya kaydet: tarayıcıda indirir, uygulamada paylaşım menüsünü açar.
+// cannotSave: ikisi de yoksa, cancelled: kullanıcı menüyü kapatırsa çağrılır.
+window.SPSave = async function (blob, name, cannotSave, cancelled) {
+    if (window.SP_NATIVE === true) {
+        const file = new File([blob], name, { type: blob.type });
+        try {
+            if (!navigator.canShare || !navigator.canShare({ files: [file] })) throw new Error("share yok");
+            await navigator.share({ files: [file] });
+        } catch (error) {
+            if (error && error.name === "AbortError") { if (cancelled) cancelled(); }
+            else if (cannotSave) cannotSave();
+        }
+        return;
+    }
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+};
+
+// Paylaşılacak adres: uygulamada sitenin gerçek adresi, tarayıcıda bulunulan sayfa.
+window.SPPageUrl = function () {
+    if (window.SP_NATIVE !== true || typeof API_URL !== "string") return location.href;
+    const page = location.pathname.split("/").pop() || "market.html";
+    return `${API_URL}/${page}${location.search}${location.hash}`;
+};
+
 (function () {
     "use strict";
 
@@ -101,8 +317,7 @@
     }
 
     function modalOpen() {
-        const m = document.getElementById("skinAnalysisModal");
-        return (m && !m.hidden) || !!document.querySelector(".kl-help:not([hidden])");
+        return window.SPDialog.isOpen() || !!document.querySelector(".ma-modal:not([hidden]), .kl-help:not([hidden])");
     }
 
     async function copyText(text) {
@@ -121,7 +336,7 @@
     }
 
     function copyLink() {
-        copyText(location.href).then(() => toast(T("Link kopyalandı")));
+        copyText(window.SPPageUrl()).then(() => toast(T("Link kopyalandı")));
     }
 
     function imgFor(item) {
@@ -172,7 +387,7 @@
 
     const KEYS_MARKET = [
         ["/", "Skin ara"],
-        ["1 – 8", "Sekme değiştir"],
+        ["1 – 9", "Sekme değiştir"],
         ["T", "Tema değiştir (aydınlık / karanlık)"],
         ["F", "Favorilerime git"],
         ["N", "Hızlı alarm kur"],
@@ -201,9 +416,9 @@
             const rows = (IS_ITEM ? KEYS_ITEM : KEYS_MARKET).map(([k, d]) =>
                 `<li><span class="kl-help-keys">${k.split(" ").map(p => /^[–-]$/.test(p) ? p : `<kbd>${esc(p)}</kbd>`).join(" ")}</span><span>${esc(T(d))}</span></li>`).join("");
             helpEl.innerHTML = `
-                <div class="kl-help-card" role="dialog" aria-modal="true">
-                    <div class="kl-card-head"><h3><span class="kl-ic" aria-hidden="true">⌨</span> ${esc(T("Klavye kısayolları"))}</h3>
-                        <button type="button" class="kl-x" data-kl-close title="${esc(T("Kapat"))}">×</button></div>
+                <div class="kl-help-card" role="dialog" aria-modal="true" aria-label="${esc(T("Klavye kısayolları"))}">
+                    <div class="kl-card-head"><h3>${esc(T("Klavye kısayolları"))}</h3>
+                        <button type="button" class="kl-x" data-kl-close title="${esc(T("Kapat"))}" aria-label="${esc(T("Kapat"))}">×</button></div>
                     <ul class="kl-help-list">${rows}</ul>
                     <p class="kl-help-note">${esc(T("Yazı yazarken kısayollar çalışmaz."))}</p>
                 </div>`;
@@ -212,7 +427,11 @@
             });
             document.body.appendChild(helpEl);
         }
-        helpEl.hidden = force === undefined ? !helpEl.hidden : !force;
+        const show = force === undefined ? helpEl.hidden : force;
+        if (show === !helpEl.hidden) return;
+        helpEl.hidden = !show;
+        if (show) window.SPDialog.open(helpEl, { onClose: () => toggleHelp(false), scroll: false });
+        else window.SPDialog.close(helpEl);
     }
 
     // ---------- yukarı çık ----------
@@ -252,13 +471,11 @@
         if (!table || !table.querySelector("tbody tr")) { toast(T("İndirilecek veri yok")); return; }
         const csv = "﻿" + tableToCSV(table);
         const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
-        const a = document.createElement("a");
-        a.href = URL.createObjectURL(blob);
-        a.download = `${base}-${new Date().toISOString().slice(0, 10)}.csv`;
-        document.body.appendChild(a);
-        a.click();
-        setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
-        toast(T("CSV indirildi"));
+        window.SPSave(blob, `${base}-${new Date().toISOString().slice(0, 10)}.csv`, () => {
+            const en = window.I18N && window.I18N.lang === "en";
+            copyText(csv).then(() => toast(en ? "This device cannot save files. The table was copied instead." : "Bu cihaz dosya kaydedemiyor. Tablo panoya kopyalandı."));
+        });
+        if (window.SP_NATIVE !== true) toast(T("CSV indirildi"));
     }
 
     function addCsvButton(table, base, headingSel) {
@@ -270,7 +487,7 @@
         btn.type = "button";
         btn.className = "kl-btn kl-csv";
         btn.title = T("Tabloyu CSV olarak indir");
-        btn.innerHTML = `⬇ CSV`;
+        btn.innerHTML = `CSV`;
         btn.addEventListener("click", () => downloadCSV(table, base));
         heading.appendChild(btn);
     }
@@ -292,9 +509,10 @@
 
         navButtons.forEach(b => b.addEventListener("click", () => {
             const name = b.dataset.tab;
-            if (!location.hash.startsWith("#skin=")) {
+            window.SPDialog.tabHash(() => {
+                if (/^#(skin|case|pro)=/.test(location.hash)) return;      // pencere bu adresten açılacak
                 history.replaceState(null, "", location.pathname + location.search + (name === tabNames[0] ? "" : "#" + name));
-            }
+            });
             syncWide();
             if (name === "overview") setTimeout(resizeOverviewCharts, 50);
         }));
@@ -415,7 +633,7 @@
                 return;
             }
             list.innerHTML = rec.map(r => `
-                <li class="kl-row kl-row-sm" data-kl-open="${r.type}" data-key="${esc(r.type === "item" ? r.id : r.name)}" tabindex="0" role="button" style="--rc:${esc(r.color || "transparent")}">
+                <li class="kl-row kl-row-sm" data-kl-open="${esc(r.type)}" data-key="${esc(r.type === "item" ? r.id : r.name)}" tabindex="0" role="button" style="--rc:${esc(r.color || "transparent")}">
                     <span class="kl-thumb">${r.image ? `<img src="${esc(r.image)}" alt="" loading="lazy" onerror="this.remove()">` : ""}</span>
                     <span class="kl-row-main"><b data-no-i18n>${esc(r.name)}</b><small>${esc(ago(r.at))}</small></span>
                     <span class="kl-row-end">${r.price != null ? `<b>${money(r.price)}</b>` : ""}</span>
@@ -478,7 +696,7 @@
                 tools.className = "kl-modal-tools";
                 tools.innerHTML = `
                     <button type="button" class="kl-star" id="klModalStar"></button>
-                    <button type="button" class="kl-btn" id="klModalShare" title="${esc(T("Linki kopyala"))}">🔗</button>`;
+                    <button type="button" class="kl-btn" id="klModalShare">${esc(T("Linki kopyala"))}</button>`;
                 card.appendChild(tools);
                 tools.querySelector("#klModalStar").addEventListener("click", () => modalSkin && toggleSkinFav(modalSkin));
                 tools.querySelector("#klModalShare").addEventListener("click", copyLink);
@@ -493,6 +711,8 @@
             star.classList.toggle("on", on);
             star.textContent = on ? "★" : "☆";
             star.title = on ? T("Favorilerden çıkar") : T("Favorilere ekle");
+            star.setAttribute("aria-label", star.title);
+            star.setAttribute("aria-pressed", String(on));
         }
 
         // --- alarmlar ---
@@ -696,10 +916,9 @@
         // --- klavye ---
         document.addEventListener("keydown", e => {
             if (e.ctrlKey || e.metaKey || e.altKey || isTyping(e.target)) return;
-            if (e.key === "Escape" && helpEl && !helpEl.hidden) { toggleHelp(false); return; }
             if (e.key === "?") { e.preventDefault(); toggleHelp(); return; }
             if (modalOpen()) return;
-            if (/^[1-8]$/.test(e.key)) {
+            if (/^[1-9]$/.test(e.key)) {
                 const name = tabNames[Number(e.key) - 1];
                 if (name) { e.preventDefault(); openTab(name); }
                 return;
@@ -751,7 +970,7 @@
             tools.className = "kl-item-tools";
             tools.innerHTML = `
                 <button type="button" class="kl-star" id="klItemStar"></button>
-                <button type="button" class="kl-btn" id="klItemShare" title="${esc(T("Linki kopyala"))}">🔗 ${esc(T("Linki kopyala"))}</button>`;
+                <button type="button" class="kl-btn" id="klItemShare" title="${esc(T("Linki kopyala"))}">${esc(T("Linki kopyala"))}</button>`;
             nameEl.insertAdjacentElement("afterend", tools);
             star = tools.querySelector("#klItemStar");
             star.addEventListener("click", () => { toggleItemFav(id); syncStar(); toast(getItemFavs().includes(id) ? T("Favorilere eklendi") : T("Favorilerden çıkarıldı")); });
@@ -764,6 +983,8 @@
             star.classList.toggle("on", on);
             star.textContent = on ? "★" : "☆";
             star.title = on ? T("Favorilerden çıkar") : T("Favorilere ekle");
+            star.setAttribute("aria-label", star.title);
+            star.setAttribute("aria-pressed", String(on));
         }
         syncStar();
 
@@ -787,7 +1008,6 @@
         const tabButtons = Array.from(document.querySelectorAll("#detailTabs [data-tab]"));
         document.addEventListener("keydown", e => {
             if (e.ctrlKey || e.metaKey || e.altKey || isTyping(e.target)) return;
-            if (e.key === "Escape" && helpEl && !helpEl.hidden) { toggleHelp(false); return; }
             if (e.key === "?") { e.preventDefault(); toggleHelp(); return; }
             if (modalOpen()) return;
             if (/^[1-9]$/.test(e.key)) {

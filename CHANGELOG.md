@@ -1,0 +1,47 @@
+# Changelog
+
+Notable changes to SkinPulse, newest first. The project has no version numbers yet, so entries are grouped by date.
+
+Önemli değişiklikler, en yeni en üstte. Henüz sürüm numarası olmadığı için kayıtlar tarihe göre gruplanır.
+
+## Unreleased / Yayımlanmadı
+
+- Shorter README with screenshots; the details moved to `docs/`. / README kısaldı ve ekran görüntüleri eklendi, ayrıntılar `docs/` klasörüne taşındı.
+- Tests run automatically on every pull request and every push to `main`. / Testler her pull request'te ve `main` dalına her gönderimde kendiliğinden çalışır.
+- English home page and separate pages for weapons and cases. / İngilizce ana sayfa, silahlar ve kasalar için ayrı sayfalar.
+- Doppler phases have their own prices; case-opening and trade-up calculations corrected. / Doppler fazlarının kendi fiyatı var; kasa açma ve trade-up hesapları düzeltildi.
+- The assistant asks for your consent before a question is sent to Claude. / Asistan, soruyu Claude'a göndermeden önce iznini ister.
+- Faster forecasts, and price history that survives server restarts. / Daha hızlı tahmin ve sunucu yeniden başlayınca kaybolmayan fiyat geçmişi.
+- Contribution and security guides, issue and pull request templates. / Katkı ve güvenlik rehberleri, kayıt ve pull request şablonları.
+
+## 2026-12-20
+
+- Trade-up calculator with contract ideas and a collection browser. / Trade-up hesaplayıcı, kontrat önerileri ve koleksiyon tarayıcısı.
+- Loadout builder for a budget. / Bütçeye göre loadout kurucu.
+- Landing page with search and a live market board; faster page loads. / Aramalı ve canlı piyasa tahtalı tanıtım sayfası, daha hızlı açılış.
+- Links to the Telegram bot across the site. / Sitede Telegram botu bağlantıları.
+
+## 2026-12-16
+
+- Market heatmap, market mood gauge and shareable skin cards. / Piyasa ısı haritası, ruh hali göstergesi ve paylaşılabilir skin kartları.
+- Optional accounts that sync your data between devices. / Verileri cihazlar arasında eşitleyen isteğe bağlı hesaplar.
+- Telegram and Discord bots. / Telegram ve Discord botları.
+- Installable app with price alert notifications. / Yüklenebilir uygulama ve fiyat alarmı bildirimleri.
+
+## 2026-12-15
+
+- Target prices, notes, saved filters and a "since your last visit" summary. / Hedef fiyat, notlar, kayıtlı filtreler ve "son ziyaretinden beri" özeti.
+- Richer skins of the week. / Zenginleşen haftanın skinleri.
+
+## 2026-12-13 – 2026-12-14
+
+- Seven forecast models with a 240-day backtest. / 240 günlük geri testle seçilen yedi tahmin modeli.
+- Full Steam inventory analysis. / Ayrıntılı Steam envanter analizi.
+- Pages for every skin that search engines can read. / Her skin için arama motorlarının okuyabildiği sayfa.
+- Long gaps in price data no longer create false price jumps. / Fiyat verisindeki uzun boşluklar artık sahte sıçrama göstermiyor.
+
+## 2026-12-10 – 2026-12-12
+
+- First version: prices, analysis, forecasts, alerts, inventory and the CS2 AI assistant. / İlk sürüm: fiyatlar, analiz, tahmin, alarm, envanter ve CS2 AI asistanı.
+- Turkish and English, all skins, cases and pro player inventories. / Türkçe ve İngilizce, bütün skinler, kasalar ve e-sporcu envanterleri.
+- New name and logo: SkinPulse. Public site on Render. / Yeni ad ve logo: SkinPulse. Site Render'da yayında.

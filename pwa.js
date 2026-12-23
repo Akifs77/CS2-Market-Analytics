@@ -13,6 +13,8 @@
       kapalıyken de telefona bildirim olarak düşer (server/push.py).
    4) Android'de sayfa içi "new Notification" çalışmaz; o zaman bildirim
       servis çalışanı üzerinden gösterilir.
+   iPhone uygulamasının içinde (window.SP_NATIVE) hiçbiri çalışmaz:
+   yükleme önerisi, servis çalışanı ve Web Push yalnızca web içindir.
 ========================================================= */
 
 (function () {
@@ -20,12 +22,16 @@
 
     const LS = {
         dismiss: "cs2PwaDismissUntil",
-        endpoint: "cs2PushEndpoint",
+        // "cs2" ile başlamaz: hesap senkronu eskiden cs2PushEndpoint'i başka cihaza
+        // taşıyordu, o cihaz abone olurken ilk cihazın bildirimlerini siliyordu.
+        endpoint: "spPushEndpoint",
         key: "cs2PushKey",
         off: "cs2PushOff",
         alerts: "cs2PubAlerts",
         notifs: "cs2PubNotifications",
     };
+
+    const NATIVE = window.SP_NATIVE === true;
 
     const lang = () => (window.I18N && I18N.lang === "en") || document.documentElement.lang === "en" ? "en" : "tr";
     const TXT = {
@@ -47,11 +53,12 @@
         update: ["Yeni sürüm hazır.", "A new version is ready."],
         reload: ["Yenile", "Reload"],
         offline: ["Çevrimdışısın: son kaydedilen veriler gösteriliyor.", "You're offline: showing the last saved data."],
+        offlineApp: ["İnternet bağlantın yok.", "You're offline."],
         online: ["Bağlantı geri geldi.", "Back online."],
     };
     const T = (key) => TXT[key][lang() === "en" ? 1 : 0];
 
-    const supportsSW = "serviceWorker" in navigator && (window.isSecureContext || location.hostname === "localhost");
+    const supportsSW = !NATIVE && "serviceWorker" in navigator && (window.isSecureContext || location.hostname === "localhost");
     const ua = navigator.userAgent || "";
     const isIOS = /iphone|ipad|ipod/i.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
     const isIOSSafari = isIOS && /safari/i.test(ua) && !/crios|fxios|edgios|opios|opt\//i.test(ua);
@@ -120,7 +127,7 @@
     }
 
     function canOfferInstall() {
-        return !standalone() && (deferredPrompt || isIOS);
+        return !NATIVE && !standalone() && (deferredPrompt || isIOS);
     }
 
     function headerButton() {
@@ -139,7 +146,23 @@
         tools.insertBefore(btn, tools.firstChild);
     }
 
+    // Şerit ilk gelişte değil, siteye başka bir gün dönene gösterilir (üst menüdeki düğme hep durur).
+    const returningVisitor = (() => {
+        const today = new Date().toDateString();
+        const [last, days] = String(read("spVisitDays") || "").split("|");
+        const count = last === today ? Number(days) || 1 : (Number(days) || 0) + 1;
+        if (last !== today) store("spVisitDays", `${today}|${count}`);
+        return count >= 2;
+    })();
+
+    function windowOpen() {
+        return [...document.querySelectorAll('[role="dialog"], [aria-modal="true"]')]
+            .some((el) => el.getClientRects().length && getComputedStyle(el).visibility !== "hidden");
+    }
+
     function banner() {
+        if (!returningVisitor) return;
+        if (windowOpen()) { setTimeout(banner, 20000); return; }   // açık pencerenin üstüne binme
         if (!canOfferInstall() || dismissed() || document.getElementById("spInstallBar")) return;
         if (isIOS && !isIOSSafari) return;             // iPhone'da sadece Safari yükleyebilir
         const bar = document.createElement("div");
@@ -156,18 +179,25 @@
         bar.querySelector(".sp-install-go").addEventListener("click", install);
         bar.querySelector(".sp-install-x").addEventListener("click", () => {
             store(LS.dismiss, String(Date.now() + 14 * 864e5));   // 2 hafta sorma
-            bar.remove();
+            removeBar();
         });
         document.body.appendChild(bar);
+        document.documentElement.classList.add("sp-install-open");
         requestAnimationFrame(() => bar.classList.add("show"));
     }
 
-    function removeInstallUi() {
+    function removeBar() {
         document.getElementById("spInstallBar")?.remove();
+        document.documentElement.classList.remove("sp-install-open");
+    }
+
+    function removeInstallUi() {
+        removeBar();
         document.getElementById("spInstallBtn")?.remove();
     }
 
     async function install() {
+        if (NATIVE) return;
         if (deferredPrompt) {
             const prompt = deferredPrompt;
             deferredPrompt = null;
@@ -352,7 +382,7 @@
 
     async function enablePush(showResult) {
         if (!pushSupported()) {
-            if (showResult && isIOS && !standalone()) toast(T("pushIos"), "info", 10000);
+            if (showResult && !NATIVE && isIOS && !standalone()) toast(T("pushIos"), "info", 10000);
             return false;
         }
         store(LS.off, null);
@@ -435,7 +465,7 @@
     function start() {
         hookBell();
         headerButton();
-        if (isIOS && !standalone()) setTimeout(banner, 6000);
+        if (!NATIVE && isIOS && !standalone()) setTimeout(banner, 6000);
 
         // Alarm eklenince / silinince sunucudaki listeyi güncelle.
         document.addEventListener("cs2:alerts-changed", () => syncSoon());
@@ -450,9 +480,9 @@
         // Daha önce izin verildiyse her açılışta eşitle (sunucu yeniden başladıysa kendini onarır).
         if (pushSupported() && Notification.permission === "granted" && read(LS.off) !== "1") syncSoon(2500);
 
-        window.addEventListener("offline", () => toast(T("offline"), "warn", 6000));
+        window.addEventListener("offline", () => toast(T(NATIVE ? "offlineApp" : "offline"), "warn", 6000));
         window.addEventListener("online", () => toast(T("online"), "success", 3000));
-        if (!navigator.onLine) toast(T("offline"), "warn", 6000);
+        if (!navigator.onLine) toast(T(NATIVE ? "offlineApp" : "offline"), "warn", 6000);
     }
 
     if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
@@ -460,7 +490,7 @@
 
     window.SPApp = {
         install,
-        canInstall: () => Boolean(deferredPrompt) || (isIOS && !standalone()),
+        canInstall: () => !NATIVE && (Boolean(deferredPrompt) || (isIOS && !standalone())),
         standalone,
         push: { enable: enablePush, disable: disablePush, sync, test: testPush, supported: pushSupported },
     };

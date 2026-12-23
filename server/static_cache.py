@@ -154,7 +154,7 @@ def bundle_entry(root: Path, names: list[str]) -> dict | None:
     return _entry(("b", str(root), stamp), build)
 
 
-_LINK_RE = re.compile(r'<link rel="stylesheet" href="([A-Za-z0-9_.-]+\.css)">')
+_LINK_RE = re.compile(r'<link rel="stylesheet" href="/?([A-Za-z0-9_.-]+\.css)">')
 _GAP_RE = re.compile(r"^(?:\s|<!--(?:(?!-->).)*-->)*$", re.S)
 
 

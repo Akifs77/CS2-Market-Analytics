@@ -868,7 +868,8 @@ def handle_telegram_update(update: dict) -> None:
 
 
 def verify_telegram(header_value: str | None) -> bool:
-    return tg_enabled() and bool(header_value) and hmac.compare_digest(header_value, tg_secret())
+    return tg_enabled() and bool(header_value) and hmac.compare_digest(
+        header_value.encode("latin-1", "replace"), tg_secret().encode())
 
 
 # --------------------------------------------------

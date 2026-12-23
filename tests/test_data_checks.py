@@ -101,3 +101,72 @@ def test_signal_uses_only_data_after_long_gap():
     assert analysis.recent_segment(old + new) == new
     assert analysis.signal(old + new)["label_key"] == "unknown"
     assert analysis.recent_segment(old) == old
+
+
+def _row(**kw):
+    base = {"h24_avg": None, "h24_med": None, "h24_vol": 0,
+            "d7_avg": 0.3, "d7_med": 0.3, "d7_vol": 22,
+            "d30_avg": 0.31, "d30_med": 0.31, "d30_min": 0.21, "d30_max": 0.6, "d30_vol": 95,
+            "d90_avg": 0.33, "d90_med": 0.33, "d90_vol": 300,
+            "min_price": 0.3, "suggested_price": 0.35, "quantity": 615}
+    return {**base, **kw}
+
+
+def test_single_inflated_sale_is_not_the_price():
+    """M4A1-S | Nitro (FT): 615 ilan $0.30'dan başlarken tek $149.65'lik satış fiyat sayılmaz."""
+    r = m.analyze_row(_row(h24_avg=149.65, h24_med=149.65, h24_vol=1, d7_avg=7.1, d30_avg=1.9))
+    assert r["price"] == 0.3
+    assert r["price_outlier"] is True
+    assert r["change_24h"] is None
+    assert abs(r["change_7d"]) < 15
+    assert r["volume_24h"] == 1 and r["volume_7d"] == 22      # satış sayısı olduğu gibi kalır
+
+
+def test_inflated_week_falls_back_to_cheapest_listing():
+    r = m.analyze_row(_row(d7_avg=5.49, d7_med=5.49, d7_vol=3))
+    assert r["price"] == 0.3
+    assert r["change_7d"] is None
+
+
+def test_normal_premium_over_listing_is_kept():
+    r = m.analyze_row(_row(h24_avg=0.4, h24_med=0.4, h24_vol=5))
+    assert r["price"] == 0.4 and r["price_outlier"] is False
+
+
+def test_breadth_is_the_same_everywhere(client, monkeypatch):
+    """Ana sayfa, haftanın skinleri, ısı haritası ve ruh hali aynı sayıları gösterir."""
+    from server import vitrin
+    rows = []
+    for i in range(80):
+        a = m.analyze_row(_row(d7_avg=10 + i % 5, d7_med=10 + i % 5, d30_avg=12, d30_med=12,
+                               d30_min=9, d30_max=15, d90_avg=12, d90_med=12, min_price=10, suggested_price=12))
+        rows.append({"market_hash_name": f"X | {i} (Field-Tested)", "base_name": f"X | {i}", "wear": "Field-Tested",
+                     "wear_short": "FT", "variant": "normal", "category": "Rifles", "weapon": "X", "rarity": None,
+                     "rarity_color": None, "image": None, "tracked_id": None, **a})
+    monkeypatch.setitem(m._state, "rows", rows)
+    monkeypatch.setitem(m._state, "loaded_at", "test-breadth")
+    monkeypatch.setattr(m, "_load_index", lambda force=False: None)
+    seen = set()
+    for d in (m.movers(limit=6, min_volume=30, min_price=3), m.movers(limit=5), m.weekly()["pulse"],
+              vitrin.heatmap("7d"), next(c for c in vitrin.mood()["components"] if c["key"] == "breadth")["detail"]):
+        seen.add((d["up"], d["down"]))
+    assert len(seen) == 1
+
+
+def test_index_marks_days_without_records(client):
+    """Kayıt olmayan günler endekste 'taşınmış' diye işaretlenir; grafik düz çizgi göstermez."""
+    today = date.today()
+    with get_connection() as conn:
+        cur = conn.execute("INSERT INTO items (name, price, change) VALUES ('Hole | Skin', 1, '0')")
+        item_id = cur.lastrowid
+        for i in [0, 1, *range(12, 60)]:
+            conn.execute(
+                "INSERT INTO price_daily (item_id, date, price, volume, source, imported_at) "
+                "VALUES (?, ?, 100.0, 3, 'steam_history', ?)",
+                (item_id, (today - timedelta(days=i)).isoformat(), today.isoformat()))
+    data = client.get("/analytics/overview?days=30").json()
+    by_day = {p["d"]: p for p in data["index"]}
+    assert by_day[(today - timedelta(days=6)).isoformat()].get("carried") is True
+    assert "carried" not in by_day[today.isoformat()]
+    assert "carried" not in by_day[(today - timedelta(days=20)).isoformat()]
+    assert data["stats"]["index_missing_days"] == 10

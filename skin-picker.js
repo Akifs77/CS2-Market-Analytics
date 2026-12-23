@@ -95,6 +95,7 @@
             this.clear.type = "button";
             this.clear.className = "sp-clear";
             this.clear.title = T("Temizle");
+            this.clear.setAttribute("aria-label", this.clear.title);
             this.clear.textContent = "✕";
             this.clear.hidden = true;
             this.input.insertAdjacentElement("afterend", this.clear);

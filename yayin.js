@@ -85,13 +85,10 @@
         if (!store) return;
         const payload = store.exportAll();
         const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
-        const url = URL.createObjectURL(blob);
-        const a = el("a", { href: url, download: `skinpulse-yedek-${new Date().toISOString().slice(0, 10)}.json` });
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 2000);
         say(T("Yedek dosyası indirildi."));
+        window.SPSave(blob, `skinpulse-yedek-${new Date().toISOString().slice(0, 10)}.json`,
+            () => say(document.documentElement.lang === "en" ? "This device cannot save the file. Use the website in a browser to download your backup." : "Bu cihaz dosyayı kaydedemiyor. Yedeği almak için siteyi tarayıcıda aç.", true),
+            () => say(""));
     }
 
     function importData(fileObj) {
@@ -120,7 +117,7 @@
             const s = await response.json();
             const fresh = s.age_minutes != null && s.age_minutes < 90;
             box.textContent = s.count
-                ? T("{n} skin · son güncelleme {x}").replace("{n}", Number(s.count).toLocaleString()).replace("{x}", ago(s.age_minutes))
+                ? T("{n} skin · son güncelleme {x}").replace("{n}", Number(s.count).toLocaleString(document.documentElement.lang === "en" ? "en-US" : "tr-TR")).replace("{x}", ago(s.age_minutes))
                 : (s.loading ? T("Piyasa verisi yükleniyor...") : T("Piyasa verisi henüz yok"));
             dot.classList.toggle("yy-ok", Boolean(s.count) && fresh);
             dot.classList.toggle("yy-warn", Boolean(s.count) && !fresh);

@@ -15,6 +15,7 @@
     const $ = id => document.getElementById(id);
     const IS_LOCAL = typeof IS_LOCAL_SITE !== "undefined" ? IS_LOCAL_SITE : true;
     const LAST_KEY = "cs2ProLastProfile";
+    const L = (tr, en) => (window.I18N && window.I18N.lang === "en" ? en : tr);
 
     const ROLE_LABEL = { AWP: "AWP", Rifle: "Tüfekçi" };
     const GROUP_LABEL = {
@@ -80,8 +81,11 @@
         if (error && error.status === 404 && !error.code && IS_LOCAL) {
             return T("Yeni özellik için backend'i yeniden başlatın (python -m uvicorn main:app --reload).");
         }
-        if (error && error.code) return T(error.message);
-        return T("Veri alınamadı.") + (error && error.message ? ` (${error.message})` : "");
+        if (error && error.code) return T(error.message);      // sunucunun ziyaretçi için yazdığı metin
+        if (error && error.message) console.info("SkinPulse:", error.status || "", error.message);
+        if (error && !error.status) return L("Sunucuya ulaşılamadı. Bağlantını kontrol edip tekrar dene.", "Could not reach the server. Check your connection and try again.");
+        if (error && error.status === 429) return L("Çok hızlı istek geldi. Birkaç saniye sonra tekrar dene.", "Too many requests. Try again in a few seconds.");
+        return L("Veri şu an alınamıyor. Biraz sonra tekrar dene.", "Data is not available right now. Try again in a little while.");
     }
     function signalBadge(key) {
         const meta = SIGNAL[key];
@@ -114,10 +118,11 @@
             if (!data.prices_updated_at) setTimeout(() => { if (!document.hidden) loadPros(); }, 8000);
             const sources = (data.sources || []).map(s => `<a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.name)}</a>`).join(", ");
             $("prNote").innerHTML = `${esc(T("Liste maçlarda görülen skinlerden derlenir; prolar skinlerini sık değiştirir. Fiyatlar Skinport (USD), Doppler fazı, float ve çıkartmalar fiyata dahil değildir."))} ${esc(T("Kaynak"))}: ${sources}`;
-            if (location.hash.startsWith("#pro=")) openPro(decodeURIComponent(location.hash.slice(5)));
+            openFromHash();
         } catch (error) {
             $("prStatus").textContent = "";
-            $("prGrid").innerHTML = `<div class="ma-empty">${esc(hint(error))}</div>`;
+            loadedOnce = false;       // sekmeye tekrar gelince yeniden denensin
+            $("prGrid").innerHTML = `<div class="ma-empty">${esc(hint(error))}<br><button type="button" class="ma-btn-sm ma-retry" data-retry>${esc(L("Tekrar dene", "Try again"))}</button></div>`;
         }
     }
 
@@ -237,7 +242,7 @@
         modal.hidden = true;
         modal.innerHTML = `
             <div class="ma-modal-card" role="dialog" aria-modal="true">
-                <button type="button" class="ma-modal-close" title="${esc(T("Kapat"))}">✕</button>
+                <button type="button" class="ma-modal-close" title="${esc(T("Kapat"))}" aria-label="${esc(T("Kapat"))}">✕</button>
                 <div class="ma-modal-body" id="prModalBody"></div>
             </div>`;
         document.body.appendChild(modal);
@@ -253,18 +258,13 @@
                 $("prInvForm").scrollIntoView({ behavior: "smooth", block: "start" });
             }
         });
-        document.addEventListener("keydown", event => {
-            // Skin penceresi üstteyse önce o kapansın
-            const skinOpen = document.querySelector(".ma-modal:not(.pr-modal):not([hidden])");
-            if (event.key === "Escape" && modal && !modal.hidden && !skinOpen) closePro();
-        });
     }
 
     function closePro() {
         if (!modal) return;
         modal.hidden = true;
-        document.body.classList.remove("ma-modal-open");
-        if (location.hash.startsWith("#pro=")) history.replaceState(null, "", location.pathname + location.search + "#pros");
+        window.SPDialog?.close(modal);
+        current = null;
     }
 
     function skinTile(s) {
@@ -282,13 +282,31 @@
             </button>`;
     }
 
+    let current = null;      // açık oyuncu
+
+    // #pro=... adresi: ilk açılışta liste gelince, sonra da adres değişince (link, ileri tuşu)
+    function openFromHash() {
+        if (!location.hash.startsWith("#pro=")) return;
+        let id = location.hash.slice(5);
+        try { id = decodeURIComponent(id); } catch (e) { /* bozuk bağlantı */ }
+        if (id === current) return;
+        const tab = document.querySelector('.main-nav [data-tab="pros"]');
+        if (tab && !tab.classList.contains("active")) tab.click();
+        if (data) openPro(id); else if (!loadedOnce) loadPros();
+    }
+
     function openPro(id) {
         const p = data && data.pros.find(x => x.id === id);
-        if (!p) return;
+        if (!p) {
+            // Listede olmayan oyuncunun linki: adres sekmeye dönsün
+            if (data && location.hash.startsWith("#pro=")) history.replaceState(null, "", location.pathname + location.search + "#pros");
+            return;
+        }
         ensureModal();
+        current = id;
         modal.hidden = false;
-        document.body.classList.add("ma-modal-open");
-        history.replaceState(null, "", "#pro=" + encodeURIComponent(id));
+        window.SPDialog?.open(modal, { label: p.name, onClose: closePro, hash: "#pro=" + encodeURIComponent(id), home: "#pros" });
+        modal.scrollTop = 0;
         const top = [...p.skins].filter(s => s.price).sort((a, b) => b.price - a.price)[0];
         const anyApprox = p.skins.some(s => s.price_approx);
         $("prModalBody").innerHTML = `
@@ -332,8 +350,7 @@
             renderInventory({ fresh: !refresh });
         } catch (error) {
             invData = null;
-            const icon = error.code === "private" ? "🔒" : error.code === "rate_limited" ? "⏳" : "⚠️";
-            box.innerHTML = `<div class="ma-empty pr-inv-error">${icon} ${esc(hint(error))}</div>`;
+            box.innerHTML = `<div class="ma-empty pr-inv-error">${esc(hint(error))}</div>`;
         } finally {
             invBusy = false;
             btn.disabled = false;
@@ -396,12 +413,13 @@
         if (!$("prosPanel")) return;
 
         $("prGrid").addEventListener("click", event => {
+            if (event.target.closest("[data-retry]")) { loadPros(); return; }
             const card = event.target.closest("[data-pro]");
             if (card) openPro(card.dataset.pro);
         });
         $("prGrid").addEventListener("keydown", event => {
             const card = event.target.closest("[data-pro]");
-            if (card && event.key === "Enter") openPro(card.dataset.pro);
+            if (card && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); openPro(card.dataset.pro); }
         });
         $("prPopular").addEventListener("click", event => {
             const chip = event.target.closest("[data-skin]");
@@ -442,16 +460,15 @@
 
         document.querySelector('.main-nav [data-tab="pros"]')?.addEventListener("click", () => {
             if (!loadedOnce) loadPros();
-            if (!location.hash.startsWith("#pro")) history.replaceState(null, "", "#pros");
         });
         document.addEventListener("cs2:currency", () => {
             if (data) { renderPopular(); renderGrid(); }
             if (invData) renderInventory();
         });
 
-        if (location.hash === "#pros" || location.hash.startsWith("#pro=")) {
-            document.querySelector('.main-nav [data-tab="pros"]')?.click();
-        }
+        if (location.hash === "#pros") document.querySelector('.main-nav [data-tab="pros"]')?.click();
+        openFromHash();
+        window.addEventListener("hashchange", openFromHash);
     }
 
     window.Pros = { open: openPro, analyze, reload: loadPros };

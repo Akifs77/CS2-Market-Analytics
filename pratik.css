@@ -276,3 +276,18 @@ html[data-theme="light"] .pr-save-form input,
 html[data-theme="light"] .pr-tray-chip { background: #fff; }
 
 .pr-note-src { font-size: 11px; color: var(--t-muted); margin-top: -4px; }
+
+/* ---------- Telefon ve iPhone uygulaması ---------- */
+@media (max-width: 720px) {
+    .pr-tray { bottom: calc(10px + env(safe-area-inset-bottom)); }
+    .pr-tray-chip button, .pr-tray-clear { min-width: 44px; min-height: 44px; }
+    .pr-tray-go { min-height: 44px; }
+    .pr-note-form :is(input, select, textarea), .pr-save-form input { font-size: 16px !important; }
+    .pr-note-form :is(input, select), .pr-note-actions button { min-height: 44px; }
+    .pr-note-quick { gap: 8px; }
+    .ma-modal .pr-note-quick button, .pr-note-quick button { min-height: 44px; min-width: 56px; font-size: 13px; }
+    .pr-note-box summary { min-height: 44px; }
+    #allSkinsPanel .pr-presets .pr-chip, #allSkinsPanel .pr-presets .pr-chip button { min-height: 44px; }
+}
+/* Karşılaştırma sepeti dar ekranda AI ve yukarı çık düğmelerini örtmesin */
+@media (max-width: 1100px) { .ai-fab, .kl-totop, .sp-install-bar, .kl-toast { translate: 0 calc(-1 * var(--pr-tray-h, 0px)); } }

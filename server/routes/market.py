@@ -8,6 +8,7 @@ from fastapi.concurrency import run_in_threadpool
 
 from .. import market_all, vitrin, deploy
 from ..db import load_item_series
+from ..schemas import MAX_ID
 
 import analysis
 
@@ -55,8 +56,8 @@ def market_all_rows(
     variant: str | None = Query(None, pattern="^(normal|stattrak|souvenir)$"),
     category: str | None = None,
     rarity: str | None = None,
-    min_price: float | None = Query(None, ge=0),
-    max_price: float | None = Query(None, ge=0),
+    min_price: float | None = Query(None, ge=0, allow_inf_nan=False),
+    max_price: float | None = Query(None, ge=0, allow_inf_nan=False),
     min_volume: int = Query(0, ge=0),
     signal: str | None = Query(None, pattern="^(cheap|neutral|expensive|unknown)$"),
     trend: str | None = Query(None, pattern="^(up|down|flat)$"),
@@ -80,8 +81,8 @@ def market_all_rows(
 def market_movers(
     limit: int = Query(6, ge=1, le=20),
     min_volume: int = Query(20, ge=0),
-    min_price: float | None = Query(None, ge=0),
-    max_price: float | None = Query(None, ge=0),
+    min_price: float | None = Query(None, ge=0, allow_inf_nan=False),
+    max_price: float | None = Query(None, ge=0, allow_inf_nan=False),
 ):
     _ensure()
     return market_all.movers(limit=limit, min_volume=min_volume,
@@ -153,7 +154,7 @@ def market_prices(name: list[str] = Query(..., min_length=1, max_length=60)):
             "wear_short": row.get("wear_short"),
             "tracked_id": row.get("tracked_id"),
         }
-    return {"prices": out}
+    return {"prices": out, "fetched_at": market_all.status().get("fetched_at")}
 
 
 @router.get("/market/skin")
@@ -168,6 +169,7 @@ def market_skin(
                                     lang="en" if lang == "en" else "tr")
     if detail is None:
         raise HTTPException(status_code=404, detail="Skin bulunamadı.")
+    detail["fetched_at"] = market_all.status().get("fetched_at")     # fiyatların çekildiği zaman
     return detail
 
 
@@ -177,6 +179,8 @@ def _ref_history(ref: str, days: int) -> dict:
         try:
             item_id = int(ref[3:])
         except ValueError:
+            raise HTTPException(status_code=400, detail="Geçersiz skin.")
+        if abs(item_id) > MAX_ID:
             raise HTTPException(status_code=400, detail="Geçersiz skin.")
         item, series = load_item_series(item_id)
         return {"item_id": item_id, "item_name": item["name"], "ref": ref,

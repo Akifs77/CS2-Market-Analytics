@@ -52,6 +52,15 @@
 
     /* ---------------- 8) TEMA ---------------- */
 
+    // Üst bardaki simgeler: emoji yerine tek kalınlıkta çizgi (her sistemde aynı görünür).
+    const svg = (body) => `<svg class="x-ico" viewBox="0 0 24 24" aria-hidden="true">${body}</svg>`;
+    const ICON = {
+        sun: svg('<circle cx="12" cy="12" r="4.5"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/>'),
+        moon: svg('<path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/>'),
+        bell: svg('<path d="M6 10a6 6 0 0 1 12 0c0 5 2 6.5 2 6.5H4S6 15 6 10zM10 20h4"/>'),
+        bellOff: svg('<path d="M6 10a6 6 0 0 1 12 0c0 5 2 6.5 2 6.5H4S6 15 6 10zM10 20h4M4 3l16 18"/>')
+    };
+
     const THEME = {
         get() {
             return document.documentElement.dataset.theme === "light" ? "light" : "dark";
@@ -61,7 +70,7 @@
             try { localStorage.setItem(LS.theme, theme); } catch { /* yok say */ }
             const button = document.getElementById("themeToggle");
             if (button) {
-                button.textContent = theme === "light" ? "☾" : "☀";
+                button.innerHTML = theme === "light" ? ICON.moon : ICON.sun;
                 button.title = theme === "light" ? "Karanlık temaya geç" : "Aydınlık temaya geç";
             }
             if (typeof Chart !== "undefined") {
@@ -175,7 +184,7 @@
     function formatTry(usd) {
         const n = toNumberLoose(usd);
         if (!Number.isFinite(n)) return null;
-        return "₺" + (n * CURRENCY.rate).toLocaleString("tr-TR", {
+        return "₺" + (n * CURRENCY.rate).toLocaleString(window.I18N ? I18N.locale : "tr-TR", {
             minimumFractionDigits: 2,
             maximumFractionDigits: 2
         });
@@ -208,14 +217,14 @@
             ? `<b>₺</b> TL`
             : `<b>$</b> USD`;
         const rateText = CURRENCY.rate
-            ? `1 USD = ${CURRENCY.rate.toLocaleString("tr-TR", { maximumFractionDigits: 4 })} TL` +
+            ? `1 USD = ${CURRENCY.rate.toLocaleString(window.I18N ? I18N.locale : "tr-TR", { maximumFractionDigits: 4 })} TL` +
               (CURRENCY.info?.source ? ` (${CURRENCY.info.source}${CURRENCY.info.stale ? ", eski" : ""})` : "")
             : "Kur henüz alınmadı";
         button.title = `Para birimini değiştir · ${rateText}`;
         const rateLabel = document.getElementById("fxRateLabel");
         if (rateLabel) {
             rateLabel.textContent = CURRENCY.rate
-                ? `$1 = ₺${CURRENCY.rate.toLocaleString("tr-TR", { maximumFractionDigits: 2 })}`
+                ? `$1 = ₺${CURRENCY.rate.toLocaleString(window.I18N ? I18N.locale : "tr-TR", { maximumFractionDigits: 2 })}`
                 : "";
         }
     }
@@ -496,7 +505,7 @@
                 }
             }
             beep();
-            flashTitle(`🔔 ${entry.item_name}`);
+            flashTitle(`(1) ${entry.item_name}`);
         }
     };
 
@@ -539,7 +548,7 @@
         const bell = document.getElementById("notifyToggle");
         if (!bell) return;
         const state = NOTIFY.permission();
-        bell.textContent = state === "granted" ? "🔔" : "🔕";
+        bell.innerHTML = state === "granted" ? ICON.bell : ICON.bellOff;
         bell.classList.toggle("x-on", state === "granted");
         bell.title = {
             granted: "Bildirimler açık (test bildirimi için tıkla)",

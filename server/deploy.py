@@ -25,13 +25,17 @@ from __future__ import annotations
 
 import gzip
 import hmac
+import ipaddress
 import os
 import shutil
+import threading
 import time
 from collections import defaultdict, deque
 from pathlib import Path
 
 from fastapi import FastAPI, Request
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 
 from . import config, site, static_cache
@@ -53,6 +57,7 @@ DEFAULT_ORIGINS = [
     "http://localhost:5500",
     "http://127.0.0.1:8000",
     "http://localhost:8000",
+    "capacitor://localhost",        # iPhone uygulaması (yerel sayfalar, uzak API)
 ]
 
 
@@ -184,8 +189,78 @@ PUBLIC_WRITE_PATHS = {
 # Kullanıcı hesabı uç noktaları: herkes kendi hesabına yazar (server/accounts.py).
 PUBLIC_WRITE_PREFIXES = ("/account/",)
 
-# Hesap senkron verisi için en büyük istek gövdesi (bayt).
+# En büyük istek gövdesi (bayt). Hesap senkron verisi (favoriler, notlar,
+# envanter...) daha büyük olabilir; diğer bütün istekler çok küçüktür.
 ACCOUNT_MAX_BODY = 700 * 1024
+MAX_BODY = 256 * 1024
+ACCOUNT_DATA_PATH = "/account/data"
+
+
+def body_limit(path: str) -> int:
+    return ACCOUNT_MAX_BODY if path.rstrip("/") == ACCOUNT_DATA_PATH else MAX_BODY
+
+
+class BodyLimitMiddleware:
+    """Yazma isteklerinin gövdesini sınırlar (aşılırsa 413).
+
+    Content-Length büyükse gövde hiç okunmaz. Boyutunu söylemeyen (chunked) ya
+    da yanlış söyleyen isteklerde gelen parçalar okunurken sayılır; sınır
+    aşılınca okuma bırakılır. Uygulamaya yalnızca tamamı sığan gövde ulaşır.
+    """
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or scope["method"] in ("GET", "HEAD", "OPTIONS"):
+            await self.app(scope, receive, send)
+            return
+
+        limit = body_limit(scope["path"])
+        declared = next((v for k, v in scope["headers"] if k == b"content-length"), None)
+        if declared is not None and (not declared.isdigit() or len(declared) > 12 or int(declared) > limit):
+            await self._reject(scope, receive, send)
+            return
+
+        chunks, size, more = [], 0, True
+        while more:
+            message = await receive()
+            if message["type"] != "http.request":      # bağlantı yarıda koptu
+                return
+            chunk = message.get("body", b"")
+            size += len(chunk)
+            if size > limit:
+                await self._reject(scope, receive, send)
+                return
+            chunks.append(chunk)
+            more = message.get("more_body", False)
+
+        body, sent = b"".join(chunks), False
+        chunks.clear()
+
+        async def replay():
+            nonlocal sent, body
+            if sent:
+                return await receive()
+            sent, out, body = True, body, b""
+            return {"type": "http.request", "body": out, "more_body": False}
+
+        await self.app(scope, replay, send)
+
+    @staticmethod
+    async def _reject(scope, receive, send):
+        response = JSONResponse(
+            {"detail": "İstek çok büyük. / Request too large.", "code": "too_large"},
+            status_code=413, headers={"Connection": "close"})
+        await response(scope, receive, send)
+
+
+async def validation_error(request: Request, exc: RequestValidationError) -> JSONResponse:
+    """422 cevabı. Gönderilen değer (`input`) geri yazılmaz: cevap büyümesin,
+    şifre gibi alanlar cevapta ya da günlüklerde görünmesin."""
+    errors = [{k: v for k, v in e.items() if k in ("type", "loc", "msg", "ctx")}
+              for e in exc.errors()[:20]]
+    return JSONResponse({"detail": jsonable_encoder(errors)}, status_code=422)
 
 # Herkese açık modda kişisel veri içeren, sunucudaki ortak listeler.
 # Ziyaretçiler bunları kendi tarayıcılarında tutar (public-store.js).
@@ -195,28 +270,44 @@ PRIVATE_READ_PATHS = ("/alerts", "/inventory", "/notification-history")
 def is_admin(request: Request) -> bool:
     if not ADMIN_TOKEN:
         return False
-    sent = request.headers.get("x-admin-token", "")
-    return bool(sent) and hmac.compare_digest(sent, ADMIN_TOKEN)
+    # Başlıklar latin-1 çözülür; ASCII dışı metinde compare_digest hata verir.
+    sent = request.headers.get("x-admin-token", "").encode("latin-1", "replace")
+    return bool(sent) and hmac.compare_digest(sent, ADMIN_TOKEN.encode("utf-8"))
+
+
+def _ip_key(value: str) -> str:
+    """Hız sınırı anahtarı. Tek bir IPv6 abonesi 2^64 adres kullanabildiği için
+    IPv6'da /64 ağı sayılır; IP olmayan uzun metinler kısaltılır."""
+    try:
+        ip = ipaddress.ip_address(value)
+    except ValueError:
+        return value[:64]
+    if ip.version == 6:
+        if ip.ipv4_mapped:
+            return str(ip.ipv4_mapped)
+        return str(ipaddress.ip_network((int(ip), 64), strict=False))
+    return str(ip)
 
 
 def client_ip(request: Request) -> str:
-    """Ziyaretçinin gerçek IP'si.
+    """Ziyaretçinin gerçek IP'si (IPv6'da /64 ağı), hız sınırları için.
 
     X-Forwarded-For'un İLK değerini ziyaretçi kendisi yazabilir (IP taklidi
     ile hız sınırı aşılırdı). Render önündeki Cloudflare'in koyduğu
-    CF-Connecting-IP / True-Client-IP ziyaretçi tarafından değiştirilemez;
-    yoksa zincirin en sağındaki (son vekilin gördüğü) adres kullanılır.
+    CF-Connecting-IP ziyaretçi tarafından değiştirilemez; yoksa zincirin en
+    sağındaki (son vekilin gördüğü) adres kullanılır. True-Client-IP'ye
+    bakılmaz: Cloudflare onu yalnızca Enterprise planda kendisi yazar, diğer
+    durumda ziyaretçinin gönderdiği değer olduğu gibi gelir.
     """
-    for header in ("cf-connecting-ip", "true-client-ip"):
-        value = request.headers.get(header, "").strip()
-        if value:
-            return value
+    value = request.headers.get("cf-connecting-ip", "").strip()
+    if value:
+        return _ip_key(value)
     forwarded = request.headers.get("x-forwarded-for", "")
     if forwarded:
         parts = [p.strip() for p in forwarded.split(",") if p.strip()]
         if parts:
-            return parts[-1]
-    return request.client.host if request.client else "?"
+            return _ip_key(parts[-1])
+    return _ip_key(request.client.host) if request.client else "?"
 
 
 class RateLimiter:
@@ -228,6 +319,7 @@ class RateLimiter:
         self.total = total
         self.hits: dict[str, deque] = defaultdict(deque)
         self.all_hits: deque = deque()
+        self._lock = threading.Lock()     # uç noktalar ayrı iş parçacıklarında çalışır
 
     def _trim(self, hits: deque, now: float) -> None:
         while hits and now - hits[0] > self.window:
@@ -240,20 +332,29 @@ class RateLimiter:
     def allow(self, ip: str, per_ip: int | None = None, total: int | None = None) -> bool:
         per_ip = self.per_ip if per_ip is None else per_ip
         total = self.total if total is None else total
-        now = time.monotonic()
-        hits = self.hits[ip]
-        self._trim(hits, now)
-        self._trim(self.all_hits, now)
-        if len(hits) >= per_ip:
-            return False
-        if total is not None and len(self.all_hits) >= total:
-            return False
-        hits.append(now)
-        self.all_hits.append(now)
-        if len(self.hits) > 5000:          # bellek şişmesin
-            for key in list(self.hits)[:1000]:
-                self.hits.pop(key, None)
-        return True
+        with self._lock:
+            now = time.monotonic()
+            self._trim(self.all_hits, now)
+            hits = self.hits.get(ip)
+            if hits:
+                self._trim(hits, now)
+                if len(hits) >= per_ip:
+                    return False
+            if per_ip <= 0 or (total is not None and len(self.all_hits) >= total):
+                return False
+            self.hits[ip].append(now)
+            self.all_hits.append(now)
+            if len(self.hits) > 5000:          # bellek şişmesin
+                self._shrink(now)
+            return True
+
+    def _shrink(self, now: float) -> None:
+        """Önce süresi dolanları siler; yetmezse en uzun süredir istek atmayanları."""
+        for key in [k for k, h in self.hits.items() if not h or now - h[-1] > self.window]:
+            del self.hits[key]
+        if len(self.hits) > 5000:
+            for key in sorted(self.hits, key=lambda k: self.hits[k][-1])[:1000]:
+                del self.hits[key]
 
 
 _chat_limiter = RateLimiter(CHAT_LIMIT, total=CHAT_GLOBAL_LIMIT)
@@ -275,7 +376,12 @@ SECURITY_HEADERS = {
     "X-Frame-Options": "DENY",
     "Referrer-Policy": "strict-origin-when-cross-origin",
     "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+    # Betik kaynaklarını kısıtlamaz (sayaç kodu ve satır içi betikler çalışır);
+    # <base>, eklenti, başka siteye form ve çerçeveye alma yollarını kapatır.
+    "Content-Security-Policy": "base-uri 'self'; object-src 'none'; form-action 'self'; frame-ancestors 'none'",
 }
+# Yayında (https) tarayıcı siteyi hep https ile açsın. Tarayıcılar http'de yok sayar.
+HSTS = "max-age=31536000"
 
 # Herkese açık modda gizlenen otomatik API belgeleri.
 DOC_PATHS = {"/docs", "/redoc", "/openapi.json", "/docs/oauth2-redirect"}
@@ -287,6 +393,10 @@ def _blocked(detail: str, status: int = 403):
 
 def install(app: FastAPI) -> None:
     """Erişim kurallarını, sağlık kontrolünü ve statik dosyaları ekler."""
+
+    app.add_exception_handler(RequestValidationError, validation_error)
+    # public_guard'ın içinde: önce erişim kuralı, sonra gövde okunur.
+    app.add_middleware(BodyLimitMiddleware)
 
     @app.middleware("http")
     async def public_guard(request: Request, call_next):
@@ -309,14 +419,6 @@ def install(app: FastAPI) -> None:
                     "Alarm ve envanter bilgilerin tarayıcında saklanır. "
                     "/ Alerts and inventory are stored in your browser."
                 )
-
-        if request.url.path.startswith("/account/") and request.method in ("POST", "PUT"):
-            try:
-                size = int(request.headers.get("content-length") or 0)
-            except ValueError:
-                size = ACCOUNT_MAX_BODY + 1
-            if size > ACCOUNT_MAX_BODY or (not size and request.headers.get("transfer-encoding")):
-                return JSONResponse({"detail": "İstek çok büyük. / Request too large."}, status_code=413)
 
         if PUBLIC_MODE and request.url.path in DOC_PATHS and not is_admin(request):
             return JSONResponse({"detail": "Not Found"}, status_code=404)
@@ -343,6 +445,8 @@ def install(app: FastAPI) -> None:
         response = await call_next(request)
         for name, value in SECURITY_HEADERS.items():
             response.headers.setdefault(name, value)
+        if PUBLIC_MODE:
+            response.headers.setdefault("Strict-Transport-Security", HSTS)
         return response
 
     @app.get("/healthz", include_in_schema=False)
@@ -352,6 +456,7 @@ def install(app: FastAPI) -> None:
     @app.get("/site-info")
     def site_info(request: Request):
         import steam_history
+        from . import history_store
         from .assistant import setting
 
         return {
@@ -359,6 +464,7 @@ def install(app: FastAPI) -> None:
             "admin": is_admin(request),
             "steam_cookie": steam_history.has_cookie(),
             "ai_key": bool(setting("ANTHROPIC_API_KEY")),
+            "history": history_store.status(),   # fiyat geçmişi kalıcı mı, son kayıt
         }
 
 

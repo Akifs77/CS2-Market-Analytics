@@ -213,7 +213,7 @@
             renderInventory();
         } catch (error) {
             document.getElementById("invBody").innerHTML =
-                `<tr><td colspan="8" class="x-muted">Envanter yüklenemedi: ${esc(error.message)}. ` +
+                `<tr><td colspan="8" class="x-muted">Envanter yüklenemedi: ${esc(String(error.message).replace(/\.+$/, ""))}. ` +
                 `${IS_LOCAL_SITE ? "Backend'i yeniden başlattın mı?" : ""}</td></tr>`;
         }
     }
@@ -272,7 +272,7 @@
                     ${entry.pnl_percent !== null && entry.pnl_percent !== undefined ? `<small>${entry.pnl_percent > 0 ? "+" : ""}${entry.pnl_percent.toFixed(1)}%</small>` : ""}
                 </td>
                 <td class="x-row-actions">
-                    <button type="button" class="x-ghost" data-inv-edit="${Number(entry.id)}" title="Düzenle">✎</button>
+                    <button type="button" class="x-ghost" data-inv-edit="${Number(entry.id)}" >Düzenle</button>
                     <button type="button" class="x-ghost x-danger" data-inv-delete="${Number(entry.id)}" title="Sil">✕</button>
                 </td>
             </tr>

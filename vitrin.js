@@ -99,11 +99,13 @@
     function heatColor(change, cap) {
         const light = isLight();
         const base = light ? "#e3e6ea" : "#262a30";
-        const up = light ? "#138a52" : "#1c8f57";
+        const up = light ? "#138a52" : "#18804d";
         const down = light ? "#c8362d" : "#c03a32";
         if (!isNum(change)) return { bg: base, strong: false };
         const t = Math.min(1, Math.pow(Math.abs(change) / cap, 0.75));
-        return { bg: mix(base, change >= 0 ? up : down, t), strong: t > (light ? 0.5 : 0.45) };
+        const bg = mix(base, change >= 0 ? up : down, t);
+        const [r, g, b] = bg.match(/\d+/g).map(v => (v /= 255) <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
+        return { bg, strong: !light || 0.2126 * r + 0.7152 * g + 0.0722 * b < 0.179 };
     }
 
     // Kare oranlı ağaç haritası (squarified treemap)
@@ -577,12 +579,12 @@
         const ctx = canvas.getContext("2d");
         const W = 1200, H = 630;
         canvas.width = W; canvas.height = H;
-        const DISPLAY = '"Saira Semi Condensed", "Arial Narrow", sans-serif';
+        const DISPLAY = '"IBM Plex Sans", "Segoe UI", sans-serif';
         const BODY = '"IBM Plex Sans", "Segoe UI", sans-serif';
         try {
             await Promise.all([
-                document.fonts.load(`600 80px "Saira Semi Condensed"`),
-                document.fonts.load(`700 40px "Saira Semi Condensed"`),
+                document.fonts.load(`600 80px "IBM Plex Sans"`),
+                document.fonts.load(`600 40px "IBM Plex Sans"`),
                 document.fonts.load(`400 20px "IBM Plex Sans"`)
             ]);
         } catch (e) { /* yedek yazı tipi */ }
@@ -779,7 +781,7 @@
         ctx.fillStyle = MUT;
         const stats = [
             F("30 günde {n} satış", { n: num(m.volume_30d) }),
-            F("{n} ilan", { n: num(m.listings) }),
+            m.listings == null ? "" : F("{n} ilan", { n: num(m.listings) }),
             isNum(m.volatility) ? F("Oynaklık %{n}", { n: m.volatility.toLocaleString(LOCALE, { maximumFractionDigits: 1 }) }) : ""
         ].filter(Boolean).join("   ·   ");
         ctx.fillText(stats, 50, H - 22);
@@ -823,13 +825,15 @@
             </div>`;
         document.body.appendChild(ov);
         ov.addEventListener("click", e => { if (e.target === ov || e.target.closest("[data-vt-close]")) closeCard(); });
-        document.addEventListener("keydown", e => { if (e.key === "Escape" && !ov.hidden) { e.stopPropagation(); closeCard(); } }, true);
         return ov;
     }
 
     function closeCard() {
         const ov = $("vtCardModal");
-        if (ov) ov.hidden = true;
+        if (!ov || ov.hidden) return;
+        ov.hidden = true;
+        cardSeq++;
+        window.SPDialog?.close(ov);
     }
 
     function canvasBlob(canvas) {
@@ -838,35 +842,58 @@
         });
     }
 
+    let cardSeq = 0;
+
     async function openCard(name) {
         const ov = ensureCardModal();
         ov.hidden = false;
+        window.SPDialog?.open(ov, { onClose: closeCard, scroll: false });
+        const seq = ++cardSeq;
         const msg = $("vtCardMsg");
         msg.textContent = "";
+        $("vtCardWait").textContent = T("Kart hazırlanıyor...");
         $("vtCardWait").hidden = false;
+        // Kart hazır olana kadar önceki skinin kartı indirilemesin / paylaşılamasın.
+        const buttons = [$("vtCardDl"), $("vtCardCopy"), $("vtCardShare")];
+        buttons.forEach(b => { b.disabled = true; });
+        ov.querySelector(".vt-card-stage img")?.remove();
         const canvas = $("vtCardCanvas");
         let data;
         try {
             data = await getJSON(`/market/skin?name=${encodeURIComponent(name)}`);
         } catch (e) {
+            if (seq !== cardSeq) return;
             $("vtCardWait").textContent = T("Skin verisi alınamadı.");
             return;
         }
-        await drawCard(canvas, data);
+        if (seq !== cardSeq) return;
+        // Ayrı tuvale çizilir: art arda açılan iki kart birbirinin üstüne yazmasın.
+        const work = document.createElement("canvas");
+        await drawCard(work, data);
+        if (seq !== cardSeq) return;
+        canvas.width = work.width; canvas.height = work.height;
+        canvas.getContext("2d").drawImage(work, 0, 0);
         $("vtCardWait").hidden = true;
         const file = cardFileName(data);
-        const blob = await canvasBlob(canvas);
+        const blob = await canvasBlob(work);
+        if (seq !== cardSeq) return;
+        buttons.forEach(b => { b.disabled = false; });
 
         $("vtCardDl").onclick = () => {
             if (!blob) { msg.textContent = T("Görsel oluşturulamadı."); return; }
-            const a = document.createElement("a");
-            a.href = URL.createObjectURL(blob);
-            a.download = file;
-            document.body.appendChild(a);
-            a.click();
-            setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
             msg.textContent = T("İndirildi.");
+            window.SPSave(blob, file, () => {
+                // Uygulama içinde indirme de paylaşım da yoksa: basılı tutup kaydedilebilen resim
+                const pic = document.createElement("img");
+                pic.src = canvas.toDataURL("image/png");
+                pic.alt = data.market_hash_name || "";
+                pic.className = "vt-card-pic";
+                ov.querySelector(".vt-card-stage img")?.remove();
+                ov.querySelector(".vt-card-stage").appendChild(pic);
+                msg.textContent = LANG === "tr" ? "Kaydetmek için resme basılı tut." : "Press and hold the image to save it.";
+            }, () => { msg.textContent = ""; });
         };
+        if (window.SP_NATIVE === true) $("vtCardDl").textContent = LANG === "tr" ? "Kaydet" : "Save";
         const copyBtn = $("vtCardCopy");
         copyBtn.hidden = !(navigator.clipboard && window.ClipboardItem);
         copyBtn.onclick = async () => {
@@ -877,7 +904,7 @@
         };
         const shareBtn = $("vtCardShare");
         const f = blob ? new File([blob], file, { type: "image/png" }) : null;
-        shareBtn.hidden = !(f && navigator.canShare && navigator.canShare({ files: [f] }));
+        shareBtn.hidden = window.SP_NATIVE === true || !(f && navigator.canShare && navigator.canShare({ files: [f] }));
         shareBtn.onclick = async () => {
             try { await navigator.share({ files: [f], title: data.market_hash_name, text: `${data.market_hash_name} · SkinPulse` }); }
             catch (e) { /* kullanıcı vazgeçti */ }
@@ -889,7 +916,7 @@
         b.type = "button";
         b.className = "vt-card-btn";
         b.setAttribute("data-no-i18n", "");
-        b.innerHTML = `<span aria-hidden="true">▣</span> ${esc(T("Kart olarak paylaş"))}`;
+        b.innerHTML = `${esc(T("Kart olarak paylaş"))}`;
         b.addEventListener("click", () => openCard(name));
         return b;
     }

@@ -117,7 +117,7 @@ def test_css_bundle_keeps_order_and_content(client):
     assert r.headers["content-type"].startswith("text/css")
     assert "immutable" in r.headers["cache-control"]
     assert r.headers.get("content-encoding") == "br"
-    body = r.text
+    body = r.text.replace("\r\n", "\n")
     first = open("style.css", encoding="utf-8").read().strip()[:200]
     last = open("hesap.css", encoding="utf-8").read().strip()[-200:]
     assert first in body and last in body

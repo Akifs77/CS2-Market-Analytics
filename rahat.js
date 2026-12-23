@@ -176,7 +176,7 @@
         if ($("langToggle")) list.push({ kind: "act", label: T("Dili değiştir (TR / EN)"), sub: "", run: click("langToggle") });
         list.push({
             kind: "act", label: T("Linki kopyala"), sub: "L", run: () => {
-                navigator.clipboard?.writeText(location.href).then(() => toast(T("Link kopyalandı")), () => {});
+                navigator.clipboard?.writeText(window.SPPageUrl ? window.SPPageUrl() : location.href).then(() => toast(T("Link kopyalandı")), () => {});
             }
         });
         list.push({ kind: "act", label: T("Klavye kısayolları"), sub: "?", run: () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "?", bubbles: true })) });
@@ -209,8 +209,10 @@
                 <div class="rh-pal-top">
                     <span class="rh-pal-ic" aria-hidden="true"></span>
                     <input type="text" id="rhPalInput" autocomplete="off" spellcheck="false"
+                        role="combobox" aria-expanded="true" aria-controls="rhPalList" aria-autocomplete="list"
                         placeholder="${esc(T("Skin, sekme veya komut ara..."))}" aria-label="${esc(T("Skin, sekme veya komut ara..."))}">
                     <kbd>Esc</kbd>
+                    <button type="button" class="rh-pal-x" aria-label="${esc(T("Kapat"))}">×</button>
                 </div>
                 <ul class="rh-pal-list" id="rhPalList" role="listbox"></ul>
                 <div class="rh-pal-foot">
@@ -224,6 +226,7 @@
         palList = $("rhPalList");
 
         pal.addEventListener("mousedown", e => { if (e.target === pal) closePalette(); });
+        pal.querySelector(".rh-pal-x").addEventListener("click", closePalette);
         palInput.addEventListener("input", () => refreshPalette());
         palInput.addEventListener("keydown", e => {
             if (e.key === "ArrowDown") { e.preventDefault(); move(1); }
@@ -253,6 +256,7 @@
             const on = Number(li.dataset.i) === palIndex;
             li.classList.toggle("on", on);
             li.setAttribute("aria-selected", on ? "true" : "false");
+            if (on) palInput.setAttribute("aria-activedescendant", li.id);
             if (on) li.scrollIntoView({ block: "nearest" });
         });
     }
@@ -279,7 +283,7 @@
                     ? `<span class="rh-pal-chg ${it.change > 0.05 ? "up" : it.change < -0.05 ? "down" : ""}">${it.change > 0 ? "+" : ""}${it.change.toFixed(1)}%</span>`
                     : "";
                 const sub = it.sub ? (it.kind === "tab" || it.kind === "act" ? `<kbd>${esc(it.sub)}</kbd>` : `<span class="rh-pal-sub">${esc(it.sub)}</span>`) : "";
-                html += `<li class="rh-pal-item" role="option" data-i="${i}">${thumb}
+                html += `<li class="rh-pal-item" role="option" id="rhPal${i}" data-i="${i}">${thumb}
                     <span class="rh-pal-label" data-no-i18n>${esc(it.label)}${it.wear ? ` <small>${esc(it.wear)}</small>` : ""}</span>
                     ${side}${sub}</li>`;
             });
@@ -347,8 +351,10 @@
 
     function openPalette(prefill) {
         buildPalette();
+        if (!pal.hidden) { palInput.focus(); return; }
         lastFocus = document.activeElement;
         pal.hidden = false;
+        window.SPDialog?.open(pal, { onClose: closePalette, scroll: false, focus: false });
         document.body.classList.add("rh-pal-open");
         palInput.value = prefill || "";
         palInput.focus();
@@ -360,6 +366,7 @@
         if (!pal || pal.hidden) return;
         pal.hidden = true;
         document.body.classList.remove("rh-pal-open");
+        if (window.SPDialog) { window.SPDialog.close(pal); return; }
         if (lastFocus && typeof lastFocus.focus === "function") { try { lastFocus.focus({ preventScroll: true }); } catch (e) { /* yok */ } }
     }
 

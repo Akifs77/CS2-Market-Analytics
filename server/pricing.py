@@ -1,13 +1,23 @@
 """Steam fiyatı çekme, önbellek, günlük kayıt ve alarm kontrolü."""
 
+from contextlib import contextmanager
+
 from fastapi import HTTPException
 from datetime import datetime, timezone, timedelta
 import requests
 import re
 import math
+import threading
+import time
 
 
-from .config import CACHE_MINUTES, NO_MARKET_RECHECK_HOURS
+from .config import (
+    CACHE_MINUTES,
+    ESTIMATE_CACHE_MINUTES,
+    NO_MARKET_RECHECK_HOURS,
+    STEAM_COOLDOWN_SECONDS,
+    STEAM_GAP_SECONDS,
+)
 from .db import get_connection
 
 
@@ -16,7 +26,59 @@ from .db import get_connection
 # --------------------------------------------------
 
 
+_steam_lock = threading.Lock()
+_steam_gate = {"next": 0.0, "blocked_until": 0.0}
+STEAM_MAX_WAIT_SECONDS = 10
+
+_fetch_locks: dict[str, list] = {}       # ad -> [kilit, kullanan sayısı]
+
+
+@contextmanager
+def one_fetch(name: str, wait: float = 15):
+    """Aynı bilgiyi aynı anda isteyenlerden yalnızca biri Steam'e gider.
+
+    Diğerleri bekler ve sonra önbelleğe yeniden bakar. Süre dolarsa yine de
+    devam edilir (kilit yalnızca gereksiz isteği önler)."""
+    with _steam_lock:
+        entry = _fetch_locks.setdefault(name, [threading.Lock(), 0])
+        entry[1] += 1
+    got = entry[0].acquire(timeout=wait)
+    try:
+        yield
+    finally:
+        if got:
+            entry[0].release()
+        with _steam_lock:
+            entry[1] -= 1
+            if entry[1] == 0:
+                _fetch_locks.pop(name, None)
+
+
+def _wait_for_steam_slot():
+    """Steam isteklerini aralıklandırır; mola sürüyorsa hiç istek atmaz."""
+
+    with _steam_lock:
+        now = time.monotonic()
+        slot = max(now, _steam_gate["next"])
+        if now < _steam_gate["blocked_until"] or slot - now > STEAM_MAX_WAIT_SECONDS:
+            raise HTTPException(
+                status_code=503,
+                detail="Steam istekleri sınırlandırıyor."
+            )
+        _steam_gate["next"] = slot + STEAM_GAP_SECONDS
+
+    if slot > now:
+        time.sleep(slot - now)
+
+
+def _start_steam_cooldown():
+    with _steam_lock:
+        _steam_gate["blocked_until"] = time.monotonic() + STEAM_COOLDOWN_SECONDS
+
+
 def get_steam_price(market_hash_name: str):
+
+    _wait_for_steam_slot()
 
     url = "https://steamcommunity.com/market/priceoverview/"
 
@@ -46,10 +108,11 @@ def get_steam_price(market_hash_name: str):
             timeout=20
         )
 
-        print("STEAM HTTP STATUS:", response.status_code)
-        print("STEAM RESPONSE:", response.text[:500])
+        if response.status_code != 200:
+            print("Steam fiyat cevabı:", response.status_code)
 
         if response.status_code == 429:
+            _start_steam_cooldown()
             raise HTTPException(
                 status_code=503,
                 detail="Steam istekleri sınırlandırıyor."
@@ -68,12 +131,15 @@ def get_steam_price(market_hash_name: str):
         return data
 
     except requests.exceptions.Timeout:
+        _start_steam_cooldown()
         raise HTTPException(
             status_code=504,
             detail="Steam bağlantısı zaman aşımına uğradı."
         )
 
     except requests.exceptions.RequestException as error:
+        if isinstance(error, requests.exceptions.ConnectionError):
+            _start_steam_cooldown()
         raise HTTPException(
             status_code=502,
             detail=f"Steam bağlantı hatası: {str(error)}"
@@ -83,9 +149,12 @@ def get_steam_price(market_hash_name: str):
 def save_daily_price(
     item_id: int,
     price: float,
-    recorded_at: str = None
+    recorded_at: str = None,
+    source: str = None
 ):
-    """Her skin için UTC gününde tek bir gerçek fiyat kaydı tutar."""
+    """Her skin için UTC gününde tek bir fiyat kaydı tutar.
+
+    source='skinport' tahmindir ve o günün gerçek Steam fiyatının üzerine yazmaz."""
 
     try:
         price = float(price)
@@ -120,7 +189,7 @@ def save_daily_price(
     with get_connection() as conn:
 
         existing = conn.execute("""
-            SELECT id FROM price_history
+            SELECT id, source FROM price_history
             WHERE item_id = ?
               AND substr(recorded_at, 1, 10) = ?
             ORDER BY recorded_at DESC, id DESC
@@ -129,13 +198,17 @@ def save_daily_price(
 
         if existing:
 
+            if source and not existing["source"]:
+                return
+
             conn.execute("""
                 UPDATE price_history
-                SET recorded_at = ?, price = ?
+                SET recorded_at = ?, price = ?, source = ?
                 WHERE id = ?
             """, (
                 record_time.isoformat(),
                 price,
+                source,
                 existing["id"]
             ))
 
@@ -145,13 +218,15 @@ def save_daily_price(
                 INSERT INTO price_history (
                     item_id,
                     recorded_at,
-                    price
+                    price,
+                    source
                 )
-                VALUES (?, ?, ?)
+                VALUES (?, ?, ?, ?)
             """, (
                 item_id,
                 record_time.isoformat(),
-                price
+                price,
+                source
             ))
 
 
@@ -327,9 +402,9 @@ def get_cached_steam_price(item_id: int):
         and str(row["lowest_price"]).strip() != ""
     )
 
-    # Fiyat varsa 15 dakika, yoksa 6 saat cache kullan.
+    # Steam fiyatı 15 dakika, tahmin 5 dakika, fiyatsız kayıt 6 saat geçerli.
     cache_duration = (
-        timedelta(minutes=CACHE_MINUTES)
+        timedelta(minutes=ESTIMATE_CACHE_MINUTES if from_skinport else CACHE_MINUTES)
         if has_price
         else timedelta(hours=NO_MARKET_RECHECK_HOURS)
     )
@@ -359,7 +434,7 @@ def get_cached_steam_price(item_id: int):
             "source": "skinport_estimate" if from_skinport else "steam_cache",
             "fetched_at": row["fetched_at"],
             "message": (
-                "Steam'e ulaşılamadığı için fiyat Skinport'tan hesaplandı."
+                "Steam fiyatı alınamadı; bu fiyat Skinport'tan tahmin edildi."
                 if from_skinport else
                 "Steam fiyatı cache üzerinden gösteriliyor."
                 if has_price

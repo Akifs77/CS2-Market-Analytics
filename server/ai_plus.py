@@ -34,6 +34,7 @@ from .i18n import tx
 
 usd = ai_engine.usd
 pc = ai_engine.pc
+cnt = ai_engine.cnt
 fold = nlu.fold
 
 
@@ -166,14 +167,14 @@ def container_answer(row: dict, lang: str = "tr") -> dict:
     price = row.get("price")
     age = row.get("age_years")
     age_txt = T(f", {age:g} yıllık", f", {age:g} years old") if age else ""
+    # Verisi olmayan dönemi "30 günde --" diye yazma, atla
+    known = [(row.get(k), w) for k, w in (("change_24h", T("24 saatte", "in 24h")), ("change_7d", T("7 günde", "in 7 days")),
+                                          ("change_30d", T("30 günde", "in 30 days"))) if row.get(k) is not None]
+    moves = (": " + ", ".join(T(f"{w} {pc(v, lang)}", f"{pc(v, lang)} {w}") for v, w in known)) if known else ""
     if price:
         parts.append(T(
-            f"**{name}** ({kind_w}{age_txt}) Skinport'ta **{usd(price)}** civarında satılıyor: "
-            f"24 saatte {pc(row.get('change_24h'), lang)}, 7 günde {pc(row.get('change_7d'), lang)}, "
-            f"30 günde {pc(row.get('change_30d'), lang)}.",
-            f"**{name}** ({kind_w}{age_txt}) sells for about **{usd(price)}** on Skinport: "
-            f"{pc(row.get('change_24h'), lang)} in 24h, {pc(row.get('change_7d'), lang)} in 7 days, "
-            f"{pc(row.get('change_30d'), lang)} in 30 days."))
+            f"**{name}** ({kind_w}{age_txt}) Skinport'ta **{usd(price)}** civarında satılıyor{moves}.",
+            f"**{name}** ({kind_w}{age_txt}) sells for about **{usd(price)}** on Skinport{moves}."))
     else:
         parts.append(T(f"**{name}** için son dönemde satış verisi yok.",
                        f"There is no recent sales data for **{name}**."))
@@ -181,8 +182,10 @@ def container_answer(row: dict, lang: str = "tr") -> dict:
     if v30:
         liq = {"high": T("kolay satılır", "easy to sell"), "medium": T("orta likidite", "medium liquidity"),
                "low": T("satması yavaş olabilir", "may be slow to sell")}.get(row.get("liquidity"), "")
-        parts.append(T(f"Haftada {v7:,}, ayda {v30:,} satış; {row.get('listings') or 0:,} ilan var ({liq}).",
-                       f"{v7:,} sales a week, {v30:,} a month; {row.get('listings') or 0:,} listings ({liq})."))
+        n = row.get("listings")   # boşsa Skinport ilan bilgisini vermemiştir: "0 ilan" denmez
+        liq = f" ({liq})" if liq else ""
+        parts.append(T(f"Haftada {v7:,}, ayda {v30:,} satış" + (f"; {n:,} ilan var" if n else "") + f"{liq}.",
+                       f"{v7:,} sales a week, {v30:,} a month" + (f"; {n:,} listings" if n else "") + f"{liq}."))
     sig = (row.get("signal") or {}).get("key")
     fc = ((row.get("forecast") or {}).get("d30") or {})
     if sig or fc.get("change") is not None:
@@ -324,7 +327,7 @@ def container_list_answer(message: str, intents: set, lang: str = "tr") -> dict 
         return (f"- {r['market_hash_name']}: {usd(r['price'])} (7g {pc(r.get('change_7d'), lang)}"
                 if lang == "tr" else
                 f"- {r['market_hash_name']}: {usd(r['price'])} (7d {pc(r.get('change_7d'), lang)}") + \
-            T(f", ayda {r.get('volume_30d') or 0} satış", f", {r.get('volume_30d') or 0} sales/month") + extra + ")"
+            T(f", ayda {cnt(r.get('volume_30d') or 0)} satış", f", {cnt(r.get('volume_30d') or 0)} sales/month") + extra + ")"
     text = T(f"{title} ({kind_tr}):\n", f"{title} ({kind_en}):\n") + "\n".join(line(r) for r in sel[:6])
     return {"text": text, "facts": [f"cont_list_{kind}_{mode}"],
             "suggestions": [T("Kasa açmak mantıklı mı?", "Is opening cases worth it?"),
@@ -450,7 +453,7 @@ def phase_answer(ctx: dict, message: str, lang: str = "tr") -> dict | None:
     for ph, r in rows:
         mark = " ←" if want and (ph == want) else ""
         lines.append(f"- {r['version']}: **{usd(r['price'])}** (7" + T("g ", "d ") + f"{pc(r.get('change_7d'), lang)}, "
-                     + T(f"ayda {r.get('volume_30d') or 0} satış", f"{r.get('volume_30d') or 0} sales/month") + f"){mark}")
+                     + T(f"ayda {cnt(r.get('volume_30d') or 0)} satış", f"{cnt(r.get('volume_30d') or 0)} sales/month") + f"){mark}")
     prices = [r["price"] for _, r in rows if r.get("price")]
     cheap_ph = min(rows, key=lambda kv: kv[1]["price"])
     dear_ph = max(rows, key=lambda kv: kv[1]["price"])
@@ -472,8 +475,9 @@ def phase_answer(ctx: dict, message: str, lang: str = "tr") -> dict | None:
         if rng[0] and rng[1] and rng[1] > rng[0]:
             bits_tr.append(f"son 30 günün aralığı {usd(rng[0])} – {usd(rng[1])}")
             bits_en.append(f"30-day range {usd(rng[0])} – {usd(rng[1])}")
-        bits_tr.append(f"{r.get('listings') or 0} ilan")
-        bits_en.append(f"{r.get('listings') or 0} listings")
+        if r.get("listings"):
+            bits_tr.append(f"{cnt(r['listings'])} ilan")
+            bits_en.append(f"{cnt(r['listings'])} listings")
         if (r.get("volume_30d") or 0) < 3:
             bits_tr.append("çok az satıldığı için fiyatı tek tük satışlara dayanıyor; pazarlık payı geniş")
             bits_en.append("it rarely sells, so the price rests on a handful of sales; expect wide haggling room")
@@ -485,6 +489,9 @@ def phase_answer(ctx: dict, message: str, lang: str = "tr") -> dict | None:
     elif want:
         parts.append(T(f"{want.title()} fazı bu skinde yok ya da son dönemde satılmamış.",
                        f"The {want.title()} phase doesn't exist for this skin or hasn't sold recently."))
+    if ai_engine.parse_bought_price(message) and not want:
+        parts.append(T("Kâr/zarar için hangi fazı aldığını da yaz (ör. \"Phase 2, 1200 dolara aldım\"); fazlar arasında fiyat çok değişiyor.",
+                       "To work out profit or loss, tell me the phase too (e.g. \"Phase 2, bought at $1200\"); prices differ a lot by phase."))
     others = [o for o in options if o[0] != wear]
     if others:
         bits = []
@@ -519,8 +526,58 @@ EFFECT_Q_RE = re.compile(
     r"firsat|mantikli|\?|olur mu|mu\b|mi\b|mı\b|ne alinir|strateji)")
 
 
+_EVENT_NAME_RE = re.compile(
+    r"(\b(steam|kis|yaz|sonbahar|winter|summer|autumn|spring)\s+)*\b(indirim\w*|sales?)\b|\bblack friday\b|"
+    r"\b(major\w*|turnuva\w*|tournament|guncelleme\w*|updates?|operasyon\w*)\b")
+
+
+def strip_event_words(message: str) -> str:
+    """Olay adını sorudan çıkarır: "winter sale" AK-47 Wintergreen'e bağlanmasın."""
+    return _EVENT_NAME_RE.sub(" ", fold(message or ""))
+
+
+def is_tradeup_question(message: str) -> bool:
+    """"Trade up ile kâr edilir mi" (güncelleme haberi değil, trade-up'ın kendisi)."""
+    text = fold(message or "")
+    return bool(re.search(r"trade.?up", text) and not re.search(r"(guncelleme|update|\byama\b|patch)", text))
+
+
+def tradeup_answer(lang: str = "tr") -> dict:
+    T = _T(lang)
+    return {"text": T(
+        "Trade-up'ta aynı nadirlikteki skinleri verip bir üst nadirlikten rastgele bir skin alırsın. Kâr **garanti değildir**: "
+        "sonuç şansa bağlıdır ve satarken pazar kesintisi de vardır. Karar vermeden önce girdilerin toplam fiyatını olası "
+        "sonuçların ortalama değeriyle karşılaştır; **Trade-up** sekmesindeki hesaplayıcı bunu senin seçtiğin skinlerle yapar.",
+        "A trade-up swaps skins of one rarity for a random skin of the next rarity. Profit is **not guaranteed**: the result is "
+        "luck and selling costs a market fee. Before deciding, compare the total price of your inputs with the average value of the "
+        "possible outcomes; the calculator in the **Trade-up** tab does this with the skins you pick."),
+        "facts": ["tradeup"],
+        "suggestions": [T("Kasa açmak mantıklı mı?", "Is opening cases worth it?"),
+                        T("Hangi skinler ucuz görünüyor?", "Which skins look cheap?")]}
+
+
+def is_inventory_question(message: str) -> bool:
+    """"Envanterim ne kadar eder", "what's my inventory worth"."""
+    text = fold(message or "")
+    return bool(re.search(r"(\benvanterim\w*|\bbenim envanter\w*|\bmy inventory\b)", text))
+
+
+def inventory_answer(lang: str = "tr") -> dict:
+    T = _T(lang)
+    return {"text": T(
+        "Envanterini buradan göremiyorum. Toplam değerini ve kâr/zararını **Envanter** sekmesi hesaplar. "
+        "Tek bir skin için bana alış fiyatını yazabilirsin, ör. \"AK Redline'ı 20 dolara aldım\".",
+        "I can't see your inventory from here. The **Inventory** tab works out its total value and profit or loss. "
+        "For a single skin, tell me what you paid, e.g. \"I bought AK Redline for $20\"."),
+        "facts": ["inventory_tab"],
+        "suggestions": [T("Bugün piyasa nasıl?", "How's the market today?"),
+                        T("Hangi skinler ucuz görünüyor?", "Which skins look cheap?")]}
+
+
 def event_kind(message: str):
     text = fold(message or "")
+    if is_tradeup_question(message):
+        return None
     for kind, rx in EVENT_KIND_RE:
         if rx.search(text):
             if not EFFECT_Q_RE.search(text) and len(text.split()) > 3:

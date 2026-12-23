@@ -26,6 +26,9 @@
     const T = s => (window.t ? window.t(s) : s);
     const LOCALE = (window.I18N && window.I18N.locale) || "tr-TR";
     const $ = id => document.getElementById(id);
+    const IS_EN = !!(window.I18N && window.I18N.lang === "en");
+    // Sözlükte olmayan yeni metinler: iki dil yan yana yazılır.
+    const L = (tr, en) => (IS_EN ? en : tr);
 
     const WEAR_SHORT = {
         "Factory New": "FN", "Minimal Wear": "MW", "Field-Tested": "FT",
@@ -58,7 +61,8 @@
     }
 
     function num(value) {
-        return Number(value || 0).toLocaleString(LOCALE);
+        // Bilinmeyen sayı (null) 0 değildir
+        return value === null || value === undefined ? "—" : Number(value || 0).toLocaleString(LOCALE);
     }
 
     function ago(iso) {
@@ -91,18 +95,81 @@
         return response.json();
     }
 
+    // Ziyaretçiye gösterilen hata metni. Sunucunun ham mesajı (kurulum komutu,
+    // istisna metni) burada bilerek gösterilmez; gerekirse konsola yazılır.
     function backendHint(error) {
+        if (error && error.message) console.info("SkinPulse:", error.status || "", error.message);
         if (error && error.status === 403) {
             return T("Bu işlem herkese açık sitede kapalı.");
+        }
+        if (error && error.status === 429) {
+            return L("Çok hızlı istek geldi. Birkaç saniye sonra tekrar dene.", "Too many requests. Try again in a few seconds.");
         }
         if (error && error.status === 404 && IS_LOCAL_SITE) {
             return T("Yeni özellik için backend'i yeniden başlatın (python -m uvicorn main:app --reload).");
         }
-        if (error && String(error.message || "").includes("brotli")) {
-            return T("Skinport verisi için bir kez 'pip install brotli' çalıştırıp backend'i yeniden başlatın.");
+        if (error && !error.status) {
+            return L("Sunucuya ulaşılamadı. Bağlantını kontrol edip tekrar dene.", "Could not reach the server. Check your connection and try again.");
         }
-        return T("Piyasa verisi alınamadı.") + (error && error.message ? ` (${error.message})` : "");
+        return L("Piyasa verisi şu an alınamıyor. Biraz sonra tekrar dene.", "Market data is not available right now. Try again in a little while.");
     }
+
+    // Sunucunun last_error alanı için sade metin (ham hata gösterilmez).
+    function staleHint(status) {
+        if (!status || !status.last_error) return "";
+        const own = status.last_error_text;       // sunucunun ziyaretçi için yazdığı iki dilli metin
+        if (own && own.tr && own.en) return L(own.tr, own.en);
+        return status.count
+            ? L("yeni fiyatlar şu an alınamıyor, son kayıtlı fiyatlar gösteriliyor", "new prices are not available right now, showing the last saved ones")
+            : L("Piyasa verisi şu an alınamıyor. Biraz sonra tekrar dene.", "Market data is not available right now. Try again in a little while.");
+    }
+
+    // Skinin arama motorlarına açık fiyat sayfası (server/seo.py ile aynı kısaltma kuralı).
+    function skinPage(baseName) {
+        const slug = String(baseName || "").replace(/[★™|]/g, " ").normalize("NFKD").replace(/[^\x00-\x7f]/g, "")
+            .toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "skin";
+        return `${API}${IS_EN ? "/en" : ""}/skin/${slug}`;
+    }
+
+    // Satırdaki skin bağlantısı: düz tıklama pencereyi açar, Ctrl/orta tuş sayfayı yeni sekmede açar.
+    function opensWindow(event) {
+        const link = event.target.closest("a.ma-link");
+        if (!link) return true;
+        if (event.ctrlKey || event.metaKey || event.shiftKey || event.button) return false;
+        event.preventDefault();
+        return true;
+    }
+
+    // ---------- tablo başlıkları (Tüm Skinler + Kasalar) ----------
+
+    const COLS = ["name", "price", "24h", "7d", "30d", "vol", "fc", "sig", "last"];
+
+    function setupHeads(head) {
+        if (!head) return;
+        head.querySelectorAll("th").forEach((th, i) => {
+            th.scope = "col";
+            if (COLS[i]) th.classList.add("ma-c-" + COLS[i]);
+            if (!th.dataset.sort || th.querySelector("button")) return;
+            const button = document.createElement("button");
+            button.type = "button";
+            button.className = "ma-th-btn";
+            while (th.firstChild) button.appendChild(th.firstChild);
+            th.appendChild(button);
+        });
+    }
+
+    function paintHeads(head, key, order) {
+        head?.querySelectorAll("th[data-sort]").forEach(th => {
+            const on = th.dataset.sort === key;
+            th.classList.toggle("sorted", on);
+            th.dataset.order = on ? order : "";
+            th.setAttribute("aria-sort", on ? (order === "asc" ? "ascending" : "descending") : "none");
+        });
+    }
+
+    // Telefonda gizlenen sütunların özeti: adın altındaki ve fiyatın altındaki küçük satır.
+    const phoneSub = r => `<span class="ma-m"> · ${num(r.volume_30d)} ${L("satış", "sales")}</span>`;
+    const phoneChange = r => `<small class="ma-m ma-m-ch ${pctClass(r.change_7d)}">${esc(T("7G"))} ${pct(r.change_7d)}</small>`;
 
     const SIGNAL = {
         cheap: { label: "Ucuz görünüyor", cls: "ma-sig-cheap" },
@@ -188,10 +255,11 @@
     function highlight(name, query) {
         let html = esc(name);
         const words = String(query || "").toLowerCase().split(/\s+/).filter(w => w.length >= 2);
-        words.forEach(word => {
-            const safe = word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-            html = html.replace(new RegExp(`(${safe})`, "ig"), "<mark>$1</mark>");
-        });
+        if (!words.length) return html;
+        // Tek geçiş: ikinci kelime, ilkinin eklediği <mark> etiketini ya da &amp; kodunu bozmasın.
+        const safe = words.map(w => esc(w).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
+        html = html.replace(new RegExp(`(&(?:amp|lt|gt|quot|#39);)|(${safe})`, "ig"),
+            (all, entity, hit) => (hit ? `<mark>${hit}</mark>` : all));
         return html;
     }
 
@@ -254,7 +322,7 @@
                     <span class="ma-dd-right">
                         <span class="ma-dd-price">${r.market_hash_name ? money(r.price) : `<small>${esc(T("satış yok"))}</small>`}</span>
                         ${r.wear ? `<small class="ma-muted" data-no-i18n>${esc(WEAR_SHORT[r.wear] || r.wear)}</small>` : ""}
-                        ${r.change_7d !== null && r.change_7d !== undefined ? `<small class="${pctClass(r.change_7d)}">7G ${pct(r.change_7d)}</small>` : ""}
+                        ${r.change_7d !== null && r.change_7d !== undefined ? `<small class="${pctClass(r.change_7d)}">${esc(T("7G"))} ${pct(r.change_7d)}</small>` : ""}
                     </span></button>`;
             });
             if (!results.length && !tracked.length) {
@@ -339,6 +407,7 @@
         clear.type = "button";
         clear.className = "ma-clear";
         clear.title = T("Temizle");
+        clear.setAttribute("aria-label", clear.title);
         clear.textContent = "✕";
         clear.hidden = true;
         input.insertAdjacentElement("afterend", clear);
@@ -517,28 +586,75 @@
         set("maRarity", s.rarity);
         set("maSignal", s.signal);
         set("maTrend", s.trend);
-        set("maMinPrice", s.min_price);
-        set("maMaxPrice", s.max_price);
+        // Kutular seçili para birimini gösterir; süzgeç her zaman USD saklanır.
+        const rate = fxRate();
+        const shown = v => (v === "" || v == null ? "" : String(+(Number(v) * rate).toFixed(2)));
+        [["maMinPrice", s.min_price, "Min"], ["maMaxPrice", s.max_price, "Max"]].forEach(([id, value, label]) => {
+            const el = $(id);
+            if (!el) return;
+            if (document.activeElement !== el) el.value = shown(value);
+            el.placeholder = `${label} ${rate !== 1 ? "₺" : "$"}`;
+            el.setAttribute("aria-label", label === "Min" ? L("En düşük fiyat", "Lowest price") : L("En yüksek fiyat", "Highest price"));
+        });
         set("maMinVolume", s.min_volume);
         set("maSort", `${s.sort}:${s.order}`);
         document.querySelectorAll("#maWearChips [data-wear]").forEach(b =>
-            b.classList.toggle("active", b.dataset.wear === s.wear));
+            { b.classList.toggle("active", b.dataset.wear === s.wear); b.setAttribute("aria-pressed", String(b.dataset.wear === s.wear)); });
+        syncFilterToggle();
+    }
+
+    // Telefonda süzgeçler tek "Filtrele" düğmesinin arkasında durur (market-all.css).
+    let filterToggle = null;
+
+    function activeFilterCount() {
+        return Object.keys(FILTER_DEFAULTS).filter(k => k !== "sort" && k !== "order"
+            && String(table.state[k] ?? "") !== FILTER_DEFAULTS[k]).length;
+    }
+
+    function syncFilterToggle() {
+        if (!filterToggle) return;
+        const n = activeFilterCount();
+        filterToggle.innerHTML = `${esc(L("Filtrele", "Filter"))}${n ? ` <b class="ma-filter-count">${n}</b>` : ""}`;
+        filterToggle.setAttribute("aria-label", n ? L(`Filtrele, ${n} filtre açık`, `Filter, ${n} active`) : L("Filtrele", "Filter"));
+    }
+
+    function setupFilterToggle() {
+        const box = document.querySelector("#allSkinsPanel .ma-filters");
+        if (!box) return;
+        filterToggle = document.createElement("button");
+        filterToggle.type = "button";
+        filterToggle.className = "ma-btn-ghost ma-filter-toggle";
+        filterToggle.setAttribute("data-no-i18n", "");
+        filterToggle.setAttribute("aria-expanded", "false");
+        filterToggle.addEventListener("click", () => {
+            const open = box.classList.toggle("open");
+            filterToggle.setAttribute("aria-expanded", String(open));
+        });
+        box.prepend(filterToggle);
+        syncFilterToggle();
     }
 
     function setupTable() {
         const panel = $("allSkinsPanel");
         if (!panel) return;
         loadSavedFilters();
+        setupHeads($("maTableHead"));
+        setupFilterToggle();
         syncControls();
         setupPanelSearch();
+        $("maCount")?.setAttribute("role", "status");
+        // title yalnız fareyle görünür: seçim kutularının adı ekran okuyucuya da ulaşsın
+        panel.querySelectorAll(".ma-filters select[title]").forEach(s => s.setAttribute("aria-label", s.title));
 
         const bind = (id, key, isNumber) => {
             const el = $(id);
             if (!el) return;
             el.addEventListener(el.tagName === "INPUT" ? "input" : "change", debounce(() => {
-                table.state[key] = el.value;
+                if (key === "variant") table.variantChosen = true;
+                table.state[key] = key.endsWith("_price") && el.value !== ""
+                    ? String(+(Number(el.value) / fxRate()).toFixed(4)) : el.value;
                 table.state.page = 1;
-                if (key === "wear") syncControls();
+                syncControls();
                 saveFilters();
                 loadTable();
             }, el.tagName === "INPUT" ? 400 : 0));
@@ -573,6 +689,7 @@
         });
 
         $("maReset")?.addEventListener("click", () => {
+            table.variantChosen = false;
             Object.assign(table.state, {
                 wear: "", variant: "normal", category: "", rarity: "", signal: "", trend: "",
                 min_price: "", max_price: "", min_volume: "1", sort: "importance", order: "desc", page: 1
@@ -585,8 +702,9 @@
         $("maRefresh")?.addEventListener("click", refreshMarket);
 
         $("maTableBody")?.addEventListener("click", event => {
+            if (event.target.closest("[data-retry]")) { loadTable(); return; }
             const row = event.target.closest("tr[data-name]");
-            if (row) openSkin(row.dataset.name);
+            if (row && opensWindow(event)) openSkin(row.dataset.name);
         });
 
         $("maTableHead")?.addEventListener("click", event => {
@@ -616,9 +734,19 @@
         loadTable();
     }
 
+    // "st awp asiimov": tür aramada yazıyorsa ve ziyaretçi tür seçmediyse varsayılan
+    // "Normal" gönderilmez; türü sunucu arama metninden okur.
+    function typeFromSearch() {
+        const s = table.state;
+        return s.variant === FILTER_DEFAULTS.variant && !table.variantChosen
+            && /(^|\s)(st|stat|stattrak™?|souvenir|hat[ıi]ra)(?=\s|$)/i.test(String(s.q || ""));
+    }
+
     function queryString() {
         const params = new URLSearchParams();
+        const skipVariant = typeFromSearch();
         Object.entries(table.state).forEach(([key, value]) => {
+            if (key === "variant" && skipVariant) return;
             if (value !== "" && value !== null && value !== undefined) params.set(key, value);
         });
         return params.toString();
@@ -628,20 +756,28 @@
         const body = $("maTableBody");
         if (!body) return;
         if (table.controller) table.controller.abort();
-        table.controller = new AbortController();
+        const controller = table.controller = new AbortController();
         $("allSkinsPanel")?.classList.add("ma-loading");
+        // Ücretsiz sunucu uykudan uyanırken ilk yanıt uzun sürebilir: boş ekran yerine söyle.
+        const slow = setTimeout(() => {
+            const cell = body.querySelector(".ma-empty");
+            if (cell) cell.textContent = L("Sunucu uyanıyor, ilk açılış bir dakikayı bulabilir...", "The server is waking up, the first load can take up to a minute...");
+        }, 6000);
 
         try {
-            const data = await getJSON(`/market/all?${queryString()}`, { signal: table.controller.signal });
+            const data = await getJSON(`/market/all?${queryString()}`, { signal: controller.signal });
             renderTable(data);
+            // Tür kutusu, tablonun gerçekten gösterdiği türü yazsın
+            if ($("maVariant")) $("maVariant").value = typeFromSearch() && data.variant ? data.variant : table.state.variant;
             renderStatus(data.status);
         } catch (error) {
             if (error.name === "AbortError") return;
-            body.innerHTML = `<tr><td colspan="9" class="ma-empty">${esc(backendHint(error))}</td></tr>`;
+            body.innerHTML = `<tr><td colspan="9" class="ma-empty">${esc(backendHint(error))}<br><button type="button" class="ma-btn-sm ma-retry" data-retry>${esc(L("Tekrar dene", "Try again"))}</button></td></tr>`;
             $("maPager").innerHTML = "";
             $("maCount").textContent = "";
         } finally {
-            $("allSkinsPanel")?.classList.remove("ma-loading");
+            clearTimeout(slow);
+            if (table.controller === controller) $("allSkinsPanel")?.classList.remove("ma-loading");
         }
     }
 
@@ -649,7 +785,9 @@
         const el = $("maStatus");
         if (!el || !status) return;
         let text = `${num(status.count)} ${T("eşya")} · ${T("Kaynak")}: Skinport · ${T("güncellendi")} ${ago(status.fetched_at)}`;
-        if (status.last_error) text += ` · ⚠ ${T(status.last_error)}`;
+        if (status.last_error) text += ` · ${staleHint(status)}`;
+        if (status.listings_state === "kept") text += ` · ${L("ilanlar", "listings from")} ${ago(status.listings_fetched_at)}`;
+        else if (status.listings_state === "missing" && status.count) text += ` · ${L("ilan bilgisi şu an yok", "listing data unavailable")}`;
         el.textContent = text;
         el.title = status.steam_cookie
             ? T("Skin penceresindeki derin analiz Steam geçmişini kullanır.")
@@ -657,7 +795,7 @@
                 ? ".env içinde Steam çerezi yok: derin analiz kendi günlük kayıtlarımızla yapılır."
                 : "Derin analiz sitenin kendi günlük kayıtlarıyla yapılır.");
         const note = $("maBrotliNote");
-        if (note) note.hidden = !!status.brotli || status.count > 0;
+        if (note) note.hidden = !IS_LOCAL_SITE || !!status.brotli || status.count > 0;
     }
 
     function forecastCell(fc) {
@@ -674,39 +812,36 @@
         const hint = $("maSearchHint");
         if (hint) hint.textContent = table.state.q ? `${num(data.total)} ${T("sonuç")}` : "";
 
-        document.querySelectorAll("#maTableHead th[data-sort]").forEach(th => {
-            th.classList.toggle("sorted", th.dataset.sort === table.state.sort);
-            th.dataset.order = th.dataset.sort === table.state.sort ? table.state.order : "";
-        });
+        paintHeads($("maTableHead"), table.state.sort, table.state.order);
 
         if (!rows.length) {
             const st = data.status || {};
             if (st.count === 0) scheduleRetry();
             const empty = st.count === 0
                 ? (st.last_error && !st.loading
-                    ? `${T("Piyasa verisi alınamadı.")} ${T(st.last_error)}`
+                    ? staleHint(st)
                     : T("Tüm skin verisi ilk kez yükleniyor, birkaç saniye içinde gelecek..."))
                 : T("Bu filtrelerle skin bulunamadı.");
             body.innerHTML = `<tr><td colspan="9" class="ma-empty">${esc(empty)}</td></tr>`;
         } else {
             body.innerHTML = rows.map(r => `
-                <tr data-name="${esc(r.market_hash_name)}" style="--rarity:${esc(r.rarity_color || "#555")}" tabindex="0">
-                    <td class="ma-skin">
+                <tr data-name="${esc(r.market_hash_name)}" style="--rarity:${esc(r.rarity_color || "#555")}">
+                    <td class="ma-c-name"><div class="ma-skin">
                         <span class="ma-thumb">${r.image ? `<img src="${esc(r.image)}" alt="" loading="lazy">` : ""}</span>
                         <span class="ma-skin-text">
-                            <b data-no-i18n>${r.variant !== "normal" ? `<span class="ma-tag">${esc(VARIANT_LABEL[r.variant])}</span>` : ""}${esc(r.base_name)}</b>
-                            <small data-no-i18n>${esc(r.wear || "")}${r.weapon ? " · " + esc(r.weapon) : ""}${r.tracked_id ? "" : ""}</small>
+                            <b data-no-i18n>${r.variant !== "normal" ? `<span class="ma-tag">${esc(VARIANT_LABEL[r.variant])}</span>` : ""}<a class="ma-link" href="${esc(skinPage(r.base_name))}" title="${esc(r.base_name)}">${esc(r.base_name)}</a></b>
+                            <small data-no-i18n>${esc(r.wear || "")}${r.weapon ? `<span class="ma-d"> · ${esc(r.weapon)}</span>` : ""}${phoneSub(r)}</small>
                         </span>
                         ${r.tracked_id ? `<span class="ma-tracked" title="${esc(T("Takipte"))}">★</span>` : ""}
-                    </td>
-                    <td class="ma-num"><b>${money(r.price)}</b></td>
-                    <td class="ma-num ${pctClass(r.change_24h)}">${pct(r.change_24h)}</td>
-                    <td class="ma-num ${pctClass(r.change_7d)}">${pct(r.change_7d)}</td>
-                    <td class="ma-num ${pctClass(r.change_30d)}">${pct(r.change_30d)}</td>
-                    <td class="ma-num">${num(r.volume_30d)}<small class="ma-muted ma-liq-${esc(r.liquidity)}">${esc(T(LIQ[r.liquidity] || ""))}</small></td>
-                    <td class="ma-num ma-fc">${forecastCell(r.forecast)}</td>
-                    <td>${signalBadge(r.signal)}</td>
-                    <td><button type="button" class="ma-btn-sm">${esc(T("Analiz"))}</button></td>
+                    </div></td>
+                    <td class="ma-num ma-c-price"><b>${money(r.price)}</b>${r.price_basis === "listing" ? `<small class="ma-ask">${esc(L("ilan", "asking"))}</small>` : ""}${phoneChange(r)}</td>
+                    <td class="ma-num ma-c-24h ${pctClass(r.change_24h)}">${pct(r.change_24h)}</td>
+                    <td class="ma-num ma-c-7d ${pctClass(r.change_7d)}">${pct(r.change_7d)}</td>
+                    <td class="ma-num ma-c-30d ${pctClass(r.change_30d)}">${pct(r.change_30d)}</td>
+                    <td class="ma-num ma-c-vol">${num(r.volume_30d)}<small class="ma-muted ma-liq-${esc(r.liquidity)}">${esc(T(LIQ[r.liquidity] || ""))}</small></td>
+                    <td class="ma-num ma-fc ma-c-fc">${forecastCell(r.forecast)}</td>
+                    <td class="ma-c-sig">${signalBadge(r.signal)}</td>
+                    <td class="ma-c-last"><button type="button" class="ma-btn-sm" aria-label="${esc(T("Analiz"))}: ${esc(r.market_hash_name)}">${esc(T("Analiz"))}</button></td>
                 </tr>`).join("");
         }
 
@@ -714,15 +849,15 @@
         const page = data.page;
         const pages = data.pages;
         const buttons = [];
-        const add = (p, label, disabled, active) => buttons.push(
-            `<button type="button" data-page="${p}" ${disabled ? "disabled" : ""} class="${active ? "active" : ""}">${label}</button>`);
-        add(page - 1, "‹", page <= 1);
+        const add = (p, label, disabled, active, name) => buttons.push(
+            `<button type="button" data-page="${p}" ${disabled ? "disabled" : ""} class="${active ? "active" : ""}" ${active ? 'aria-current="page"' : ""} aria-label="${esc(name || L(`Sayfa ${label}`, `Page ${label}`))}">${label}</button>`);
+        add(page - 1, "‹", page <= 1, false, L("Önceki sayfa", "Previous page"));
         const from = Math.max(1, page - 2);
         const to = Math.min(pages, page + 2);
         if (from > 1) { add(1, "1"); if (from > 2) buttons.push(`<span>…</span>`); }
         for (let p = from; p <= to; p++) add(p, String(p), false, p === page);
         if (to < pages) { if (to < pages - 1) buttons.push(`<span>…</span>`); add(pages, String(pages)); }
-        add(page + 1, "›", page >= pages);
+        add(page + 1, "›", page >= pages, false, L("Sonraki sayfa", "Next page"));
         pager.innerHTML = pages > 1 ? buttons.join("") : "";
     }
 
@@ -769,7 +904,7 @@
         modal.hidden = true;
         modal.innerHTML = `
             <div class="ma-modal-card" role="dialog" aria-modal="true">
-                <button type="button" class="ma-modal-close" title="${esc(T("Kapat"))}">✕</button>
+                <button type="button" class="ma-modal-close" title="${esc(T("Kapat"))}" aria-label="${esc(T("Kapat"))}">✕</button>
                 <div class="ma-modal-body" id="maModalBody"></div>
             </div>`;
         document.body.appendChild(modal);
@@ -782,37 +917,36 @@
             const deep = event.target.closest("[data-deep-refresh]");
             if (deep) loadDeep(modalName, true);
         });
-        document.addEventListener("keydown", event => {
-            if (event.key === "Escape" && modal && !modal.hidden) closeSkin();
-        });
+        modal.addEventListener("toggle", event => {
+            // Steam tahmini ayrıntıda açılınca grafiğe kesikli tahmin çizgisi eklenir
+            if (event.target.id === "maDeepFc" && deepChart) drawDeepChart(deepChart.series, event.target.open ? deepChart.preds : []);
+        }, true);
         return modal;
     }
 
     function closeSkin() {
         if (!modal) return;
         modal.hidden = true;
-        document.body.classList.remove("ma-modal-open");
+        window.SPDialog?.close(modal);
         if (modalChart) { modalChart.destroy(); modalChart = null; }
         modalName = null;
-        if (location.hash.startsWith("#skin=")) history.replaceState(null, "", location.pathname + location.search);
     }
 
     async function openSkin(name) {
         if (!name) return;
         ensureModal();
         modalName = name;
+        deepChart = null;
         modal.hidden = false;
-        document.body.classList.add("ma-modal-open");
-        history.replaceState(null, "", "#skin=" + encodeURIComponent(name));
+        window.SPDialog?.open(modal, { label: name, onClose: closeSkin, hash: "#skin=" + encodeURIComponent(name) });
+        modal.scrollTop = 0;
         const body = $("maModalBody");
         body.innerHTML = `<div class="ma-empty">${esc(T("Yükleniyor..."))}</div>`;
         try {
             const data = await getJSON(`/market/skin?name=${encodeURIComponent(name)}&lang=${fxLang()}`);
             if (modalName !== name) return;
             renderSkin(data);
-            if (window.ForecastExplain && data.forecast_explain) {
-                ForecastExplain.render("maFcExplain", data.forecast_explain);
-            }
+            if (window.ForecastExplain && data.forecast_explain) showExplain("maFcMore", data.forecast_explain, data.market && data.market.forecast);
             // kolaylik.js: son bakılanlar + favori yıldızı için haber ver
             try {
                 const mk = data.market || {}, inf = data.info || {};
@@ -823,12 +957,81 @@
             } catch (e) { /* olay gönderilemezse sorun değil */ }
             loadDeep(name, false);
         } catch (error) {
-            body.innerHTML = `<div class="ma-empty">${esc(error.status === 404 && String(error.message).includes("Skin") ? T("Skin bulunamadı.") : backendHint(error))}</div>`;
+            if (modalName !== name) return;
+            body.innerHTML = `<div class="ma-empty">${esc(error.status === 404 && String(error.message).includes("Skin") ? T("Skin bulunamadı.") : backendHint(error))}
+                ${error.status === 404 ? "" : `<br><button type="button" class="ma-btn-sm ma-retry" data-sibling="${esc(name)}">${esc(L("Tekrar dene", "Try again"))}</button>`}</div>`;
         }
     }
 
     function statBox(label, value, sub, cls) {
         return `<div class="ma-stat"><span>${esc(T(label))}</span><b class="${cls || ""}">${value}</b>${sub ? `<small>${sub}</small>` : ""}</div>`;
+    }
+
+    // ---------- tahmin kutusu (skin + kasa penceresi) ----------
+
+    const RANK = ["low", "medium", "high"];
+    const DEPTH = {
+        high: ["veri çok", "plenty of data"], medium: ["veri orta", "some data"], low: ["veri az", "little data"]
+    };
+
+    // %90 aralığın genişliği (fiyata oranı). Veri bol olsa da aralık genişse tahmin kesin değildir.
+    function rangeWidth(d) {
+        return d && d.price > 0 && d.high != null && d.low != null ? (d.high - d.low) / d.price : 0;
+    }
+
+    // ForecastExplain'e verilen aralık: geniş aralık orada da güveni düşürür.
+    function rangeOf(fc) {
+        return fc && fc.d30 ? { low: fc.d30.low, high: fc.d30.high, dataDepth: fc.data_depth } : undefined;
+    }
+
+    function trustKey(fc, explain) {
+        // Kutudaki düzey, ayrıntıdaki panelle aynı kuraldan gelsin (forecast-explain.js)
+        if (window.ForecastExplain && ForecastExplain.assess && explain && explain.confidence) {
+            const level = ForecastExplain.assess(explain, rangeOf(fc)).key;
+            const own = RANK.includes(fc.confidence) ? fc.confidence : "low";
+            return RANK[Math.min(RANK.indexOf(own), RANK.indexOf(level))];
+        }
+        const width = rangeWidth(fc.d30);
+        const cap = explain && explain.confidence && RANK.includes(explain.confidence.key)
+            ? explain.confidence.key : width > 0.8 ? "low" : width > 0.4 ? "medium" : "high";
+        const own = RANK.includes(fc.confidence) ? fc.confidence : "low";
+        return RANK[Math.min(RANK.indexOf(own), RANK.indexOf(cap))];
+    }
+
+    // Fiyatın hangi pazardan ve hangi türden geldiği (satış / ilan / faz ortalaması).
+    function priceSource(m) {
+        if (m.price_basis === "listing") return L("Skinport ilan fiyatı: satıcının istediği tutar, gerçekleşmiş satış değil", "Skinport asking price: what the seller wants, not a completed sale");
+        if (m.price_basis === "phases") return L("Skinport satış fiyatı, fazların satış payına göre ortalaması", "Skinport sale price, average of the phases by share of sales");
+        return L("Skinport satış fiyatı", "Skinport sale price");
+    }
+
+    // Doppler gibi fazlı skinler: fazlar ayrı fiyatlanır, tek sayı yanıltıcı olur.
+    function phaseBox(m) {
+        if (!Array.isArray(m.phases) || !m.phases.length) return "";
+        return `<section class="ma-phases">
+            <h4>${esc(L("Faz fiyatları", "Prices by phase"))}</h4>
+            <ul>${m.phases.map(p => `<li><span data-no-i18n>${esc(p.version)}</span><b>${money(p.price)}</b><small>${num(p.volume_90d)} ${esc(L("satış, 90 gün", "sales, 90 days"))}</small></li>`).join("")}</ul>
+            <p class="ma-note">${esc(L("Yukarıdaki fiyat, fazların satış payına göre ortalamasıdır. Elindeki fazın kendi fiyatına bak.", "The price above is an average by each phase's share of sales. Check the price of the phase you have."))}</p>
+        </section>`;
+    }
+
+    function forecastBox(fc, explain) {
+        if (!fc || !fc.d30) return `<p class="ma-muted">${esc(T("Tahmin için yeterli satış yok."))}</p>`;
+        const row = (days, d) => d ? `
+            <div class="ma-fc-row"><span>${days} ${esc(T("gün"))}</span><b>${money(d.price)}</b><span class="${pctClass(d.change)}">${pct(d.change)}</span><small>${money(d.low)} – ${money(d.high)}</small></div>` : "";
+        const depth = DEPTH[fc.data_depth];
+        return `${row(7, fc.d7)}${row(30, fc.d30)}
+            <small class="ma-muted">${esc(T("%90 aralık"))} · ${esc(T(CONF[trustKey(fc, explain)]))}${depth ? ` · ${esc(L(depth[0], depth[1]))}` : ""}</small>
+            ${rangeWidth(fc.d30) > 0.6 ? `<p class="ma-fc-wide">${esc(L("Aralık geniş: fiyat iki yöne de belirgin oynayabilir. Ortadaki sayıyı kesin kabul etme.", "Wide range: the price can move a lot in either direction. Do not treat the middle number as certain."))}</p>` : ""}`;
+    }
+
+    // "Bu tahmin neye dayanıyor?" paneli kapalı bir ayrıntı kutusunda durur.
+    function showExplain(boxId, explain, fc) {
+        const box = $(boxId);
+        const host = box && box.querySelector(".fx-wrap");
+        if (!host || !window.ForecastExplain) return;
+        ForecastExplain.render(host, explain, rangeOf(fc));
+        box.hidden = false;
     }
 
     const FACTOR_LABEL = {
@@ -846,7 +1049,7 @@
         const fc = m && m.forecast;
 
         const siblings = (d.siblings || []).map(s => `
-            <button type="button" class="ma-sib ${s.market_hash_name === d.market_hash_name ? "active" : ""}" data-sibling="${esc(s.market_hash_name)}">
+            <button type="button" class="ma-sib ${s.market_hash_name === d.market_hash_name ? "active" : ""}" ${s.market_hash_name === d.market_hash_name ? 'aria-current="true"' : ""} data-sibling="${esc(s.market_hash_name)}">
                 <span data-no-i18n>${s.variant !== "normal" ? (s.variant === "stattrak" ? "ST " : "SV ") : ""}${esc(s.wear_short || s.wear || "—")}</span>
                 <b>${money(s.price)}</b>
                 <small class="${pctClass(s.change_7d)}">${pct(s.change_7d)}</small>
@@ -870,9 +1073,10 @@
                     <h2 data-no-i18n>${esc(d.market_hash_name)}</h2>
                     <div class="ma-hero-price">
                         <b>${money(m && m.price)}</b>
-                        ${m ? `<span class="${pctClass(m.change_7d)}">7G ${pct(m.change_7d)}</span>` : ""}
+                        ${m ? `<span class="${pctClass(m.change_7d)}">${esc(T("7G"))} ${pct(m.change_7d)}</span>` : ""}
                         ${m ? signalBadge(m.signal) : ""}
                     </div>
+                    ${m ? `<small class="ma-src">${esc(priceSource(m))}</small>` : ""}
                     <div class="ma-hero-actions">
                         ${tracked
                             ? `<a class="ma-btn" href="item.html?id=${Number(tracked)}">${esc(T("Detay sayfasını aç"))} →</a>`
@@ -885,6 +1089,8 @@
             </div>
 
             ${siblings ? `<div class="ma-sibs">${siblings}</div>` : ""}
+            ${d.siblings && d.siblings.length ? `<a class="ma-page-link" href="${esc(skinPage(d.base_name))}">${esc(L("Bütün aşınmaların fiyat sayfası", "Price page for every wear"))} →</a>` : ""}
+            ${m ? phaseBox(m) : ""}
 
             ${m ? `
             <div class="ma-stats">
@@ -892,31 +1098,35 @@
                 ${statBox("7 gün", pct(m.change_7d), `${num(m.volume_7d)} ${esc(T("satış"))}`, pctClass(m.change_7d))}
                 ${statBox("30 gün", pct(m.change_30d), `${num(m.volume_30d)} ${esc(T("satış"))}`, pctClass(m.change_30d))}
                 ${statBox("30 gün aralığı", `${money(m.range_30d[0])} – ${money(m.range_30d[1])}`, m.range_30d_trimmed ? esc(T("tek seferlik uç satışlar hariç")) : (m.volatility !== null ? `${esc(T("oynaklık"))} ~${m.volatility}%` : ""))}
-                ${statBox("Likidite", esc(T(LIQ[m.liquidity] || "—")), `${num(m.listings)} ${esc(T("ilan"))} · ${esc(T("en ucuz"))} ${money(m.min_price)}`)}
+                ${statBox("Likidite", esc(T(LIQ[m.liquidity] || "—")), m.listings == null ? esc(L("ilan bilgisi yok", "no listing data")) : `${num(m.listings)} ${esc(T("ilan"))} · ${esc(T("en ucuz"))} ${money(m.min_price)}`)}
                 ${statBox("90 gün medyanı", money(m.avg_90d), `${num(m.volume_90d)} ${esc(T("satış"))}`)}
             </div>
 
             <div class="ma-grid2">
-                <div class="ma-box">
-                    <h4>${esc(T("Kısa vadeli tahmin"))} <small class="ma-muted">(${esc(T("satış özetinden"))})</small></h4>
-                    ${fc ? `
-                    <div class="ma-fc-row"><span>7 ${esc(T("gün"))}</span><b>${money(fc.d7.price)}</b><span class="${pctClass(fc.d7.change)}">${pct(fc.d7.change)}</span><small>${money(fc.d7.low)} – ${money(fc.d7.high)}</small></div>
-                    <div class="ma-fc-row"><span>30 ${esc(T("gün"))}</span><b>${money(fc.d30.price)}</b><span class="${pctClass(fc.d30.change)}">${pct(fc.d30.change)}</span><small>${money(fc.d30.low)} – ${money(fc.d30.high)}</small></div>
-                    <small class="ma-muted">%90 ${esc(T("aralık"))} · ${esc(T(CONF[fc.confidence] || ""))}</small>`
-                    : `<p class="ma-muted">${esc(T("Tahmin için yeterli satış yok."))}</p>`}
+                <div class="ma-box" id="maMainFc">
+                    <h4>${esc(L("Fiyat tahmini", "Price forecast"))} <small class="ma-muted">${esc(L("Skinport satışlarından", "from Skinport sales"))}</small></h4>
+                    ${forecastBox(fc, d.forecast_explain)}
                 </div>
                 <div class="ma-box">
                     <h4>${esc(T("Sinyal"))} ${signalBadge(m.signal)} <small class="ma-muted">${esc(T("puan"))} ${m.signal.score}</small></h4>
                     <ul class="ma-factors">${factors || `<li class="ma-muted">${esc(T("Yeterli veri yok."))}</li>`}</ul>
                 </div>
             </div>
-            <div class="fx-wrap" id="maFcExplain" hidden></div>` : `<p class="ma-empty">${esc(T("Bu skin son 90 günde Skinport'ta satılmamış."))}</p>`}
+            <details class="ma-more" id="maFcMore" hidden>
+                <summary>${esc(L("Bu tahmin neye dayanıyor?", "What is this forecast based on?"))}</summary>
+                <div class="fx-wrap" id="maFcExplain"></div>
+            </details>` : `<p class="ma-empty">${esc(T("Bu skin son 90 günde Skinport'ta satılmamış."))}</p>`}
 
             <div class="ma-box ma-deep" id="maDeep">
-                <h4>${esc(T("Derin analiz"))} <small class="ma-muted" id="maDeepSource"></small>
-                    <button type="button" class="ma-btn-sm" data-deep-refresh title="${esc(T("Steam'den yeniden çek"))}">↻</button></h4>
-                <div id="maDeepBody" class="ma-muted">${esc(T("Fiyat geçmişi yükleniyor..."))}</div>
-                <div class="ma-chart-wrap"><canvas id="maDeepChart"></canvas></div>
+                <h4>${esc(L("Fiyat geçmişi", "Price history"))} <small class="ma-muted" id="maDeepSource"></small>
+                    <button type="button" class="ma-btn-sm" data-deep-refresh title="${esc(T("Steam'den yeniden çek"))}" aria-label="${esc(T("Steam'den yeniden çek"))}">↻</button></h4>
+                <div id="maDeepBody" class="ma-muted" role="status">${esc(T("Fiyat geçmişi yükleniyor..."))}</div>
+                <div class="ma-chart-wrap" hidden><canvas id="maDeepChart" role="img" aria-label="${esc(L("Fiyat geçmişi grafiği", "Price history chart"))}"></canvas></div>
+                <details class="ma-more" id="maDeepFc" hidden>
+                    <summary></summary>
+                    <p class="ma-note"></p>
+                    <div class="fx-wrap"></div>
+                </details>
             </div>
 
             <p class="ma-disclaimer">${esc(T("Fiyatlar Skinport satışlarından (USD) gelir ve Steam fiyatından farklı olabilir. Tahminler geçmiş verilere dayalı istatistiksel tahminlerdir; yatırım tavsiyesi değildir."))}</p>`;
@@ -948,10 +1158,10 @@
                     ? "Uzun geçmiş için .env dosyasına Steam çerezi (STEAM_LOGIN_SECURE) ekleyin. Çerez yoksa site her gün kendi kaydını tutar; birkaç gün sonra burada grafik oluşur."
                     : "Bu skin için uzun geçmiş henüz yok. Site her gün kendi kaydını tutar; birkaç gün sonra burada grafik oluşur.")
                 : h && String(h.status || "").startsWith("error")
-                    ? T("Steam geçmişi alınamadı.") + " " + h.status.replace(/^error:\s*/, "")
+                    ? L("Steam geçmişi şu an alınamadı. Biraz sonra ↻ ile tekrar dene.", "Steam history is not available right now. Try ↻ again in a little while.")
                     : T("Bu skin için henüz fiyat geçmişi yok.");
             body.textContent = reason;
-            const wrap = document.querySelector(".ma-chart-wrap");
+            const wrap = $("maDeepChart")?.parentElement;
             if (wrap) wrap.hidden = true;
             return;
         }
@@ -975,18 +1185,42 @@
         if (ind.change_90d_percent !== undefined && ind.change_90d_percent !== null) addChip("90 gün", pct(ind.change_90d_percent), pctClass(ind.change_90d_percent));
         if (ind.rsi_14 !== undefined && ind.rsi_14 !== null) addChip("RSI (14)", Number(ind.rsi_14).toFixed(0));
         if (ind.all_time_high) addChip("Zirve", money(ind.all_time_high));
-        if (last) addChip("30 gün tahmini", `${money(last.predicted_price)}`, pctClass(last.predicted_price - (fc.current_price || 0)));
-        if (fc.model) addChip("Model", esc(fc.model));
         if (sig.label) addChip("Sinyal (geçmiş)", esc(T(sig.label)));
+        const steam = h.source === "steam";
+        if (fc.current_price) {
+            const day = fc.last_date ? new Date(fc.last_date + "T12:00:00").toLocaleDateString(LOCALE, { day: "numeric", month: "short", year: "numeric" }) : "";
+            chips.unshift(`<div class="ma-stat"><span>${esc(steam ? L("Steam fiyatı", "Steam price") : L("Kayıtlı son fiyat", "Last recorded price"))}</span><b>${money(fc.current_price)}</b>${day ? `<small>${esc(day)}</small>` : ""}</div>`);
+        }
 
         body.innerHTML = chips.length ? `<div class="ma-stats ma-stats-sm">${chips.join("")}</div>` : "";
-        // Geri testli tahmin varsa açıklama paneli hızlı tahmin yerine onu gösterir.
-        if (fc.success && fc.explanation && window.ForecastExplain && $("maFcExplain")) {
-            ForecastExplain.render("maFcExplain", fc.explanation);
-        }
         if (fc.message && !fc.success) body.innerHTML += `<p class="ma-muted">${esc(T(fc.message))}</p>`;
-        drawDeepChart(h.series || [], preds);
+
+        // Pencerede tek ana tahmin vardır (Skinport satışları). Geçmişten gelen ikinci
+        // tahmin başka bir pazarın fiyatıdır: ayrıntıda, kaynağı yazılı olarak durur.
+        const box = $("maDeepFc");
+        const change = last && fc.current_price ? (last.predicted_price / fc.current_price - 1) * 100 : null;
+        if (box) box.hidden = !(fc.success && last);
+        if (box && !box.hidden) {
+            box.querySelector("summary").innerHTML = `${esc(steam
+                ? L("Steam fiyatı için ayrı tahmin", "Separate forecast for the Steam price")
+                : L("Günlük kayıtlardan ayrı tahmin", "Separate forecast from daily records"))}
+                <span class="ma-muted">30 ${esc(T("gün"))}: ${money(last.predicted_price)} <span class="${pctClass(change)}">${pct(change)}</span></span>`;
+            box.querySelector(".ma-note").textContent = steam
+                ? L("Steam ve Skinport ayrı pazarlardır, fiyatları aynı değildir. Bu tahmin Steam satış geçmişinden, yukarıdaki ana tahmin Skinport satışlarından hesaplanır.",
+                    "Steam and Skinport are separate markets with different prices. This forecast comes from Steam sales history, the main one above from Skinport sales.")
+                : L("Bu tahmin sitenin kendi günlük kayıtlarından, yukarıdaki ana tahmin Skinport satış özetinden hesaplanır.",
+                    "This forecast comes from the site's own daily records, the main one above from the Skinport sales summary.");
+            if (fc.explanation && window.ForecastExplain) {
+                ForecastExplain.render(box.querySelector(".fx-wrap"), fc.explanation,
+                    { low: last.lower_bound, high: last.upper_bound, dataDepth: fc.data_depth });
+            }
+            if (!$("maMainFc")) box.open = true;      // Skinport satışı yoksa tek tahmin budur
+        }
+        deepChart = { series: h.series || [], preds };
+        drawDeepChart(deepChart.series, box && box.open ? preds : []);
     }
+
+    let deepChart = null;
 
     function drawDeepChart(series, preds) {
         const canvas = $("maDeepChart");
@@ -1067,9 +1301,9 @@
     function moverList(rows, valueKey) {
         if (!rows || !rows.length) return `<li class="ma-muted">—</li>`;
         return rows.map(r => `
-            <li data-name="${esc(r.market_hash_name)}" style="--rarity:${esc(r.rarity_color || "#555")}">
+            <li data-name="${esc(r.market_hash_name)}" title="${esc(r.market_hash_name)}" style="--rarity:${esc(r.rarity_color || "#555")}">
                 <span class="ma-thumb ma-thumb-sm">${r.image ? `<img src="${esc(r.image)}" alt="" loading="lazy">` : ""}</span>
-                <span class="ma-mv-name" data-no-i18n>${r.variant === "stattrak" ? "ST " : ""}${esc(r.base_name)} <small>${esc(r.wear_short || "")}</small></span>
+                <span class="ma-mv-name" data-no-i18n>${r.variant === "stattrak" ? "ST " : ""}<a class="ma-link" href="${esc(skinPage(r.base_name))}">${esc(r.base_name)}</a> <small>${esc(r.wear_short || "")}</small></span>
                 <span class="ma-mv-val">${valueKey === "volume"
                     ? `${num(r.volume_30d)}<small> ${esc(T("satış"))}</small>`
                     : `<span class="${pctClass(r.change_7d)}">${pct(r.change_7d)}</span>`}
@@ -1179,7 +1413,7 @@
         setupPulseRange();
         panel.addEventListener("click", event => {
             const li = event.target.closest("li[data-name]");
-            if (li) openSkin(li.dataset.name);
+            if (li && opensWindow(event)) openSkin(li.dataset.name);
             if (event.target.closest("[data-goto-all]")) {
                 document.querySelector('[data-tab="market"]')?.click();
                 setTimeout(() => $("allSkinsPanel")?.scrollIntoView({ behavior: "smooth" }), 50);
@@ -1196,17 +1430,17 @@
     // --------------------------------------------------
 
     const WEEKLY_LABELS = {
-        star: ["Haftanın yıldızı", "🚀"],
-        drop: ["Haftanın düşüşü", "📉"],
-        popular: ["En popüler", "🔥"],
-        deal: ["Fırsat adayı", "💎"],
-        knife: ["Haftanın bıçağı", "🔪"],
-        gloves: ["Haftanın eldiveni", "🧤"],
-        hype: ["İlgi patlaması", "⚡"],
-        premium: ["En pahalı satış", "👑"],
-        month: ["Ayın yükseleni", "📈"],
-        budget: ["Bütçe dostu yükselen", "🪙"],
-        steady: ["En istikrarlı", "⚓"]
+        star: "Haftanın yıldızı",
+        drop: "Haftanın düşüşü",
+        popular: "En popüler",
+        deal: "Fırsat adayı",
+        knife: "Haftanın bıçağı",
+        gloves: "Haftanın eldiveni",
+        hype: "İlgi patlaması",
+        premium: "En pahalı satış",
+        month: "Ayın yükseleni",
+        budget: "Bütçe dostu yükselen",
+        steady: "En istikrarlı"
     };
 
     function weeklyReason(c) {
@@ -1265,48 +1499,26 @@
                 <circle cx="${lp[0].toFixed(1)}" cy="${lp[1].toFixed(1)}" r="2.2"/></svg>`;
     }
 
-    // 30 günlük fiyat aralığında şimdiki fiyatın yeri.
-    function rangeBar(c) {
-        const r = c.range_30d || [];
-        const lo = Number(r[0]), hi = Number(r[1]), p = Number(c.price);
-        if (!(lo > 0 && hi > lo && p > 0)) return "";
-        const pos = Math.max(0, Math.min(100, ((p - lo) / (hi - lo)) * 100));
-        return `<span class="ws-range" title="${esc(T("30 günlük fiyat aralığı"))}">
-                <span class="ws-range-lo">${money(lo)}</span>
-                <span class="ws-range-track"><span class="ws-range-dot" style="left:${pos.toFixed(1)}%"></span></span>
-                <span class="ws-range-hi">${money(hi)}</span></span>`;
-    }
-
-    function wsStat(label, value, cls) {
-        return `<span class="ws-stat"><small>${esc(T(label))}</small><b class="${cls || ""}">${value}</b></span>`;
-    }
-
-    function weeklyCard(c, index) {
-        const [label, icon] = WEEKLY_LABELS[c.key] || [c.key, "★"];
-        const sig = SIGNAL[c.signal] || null;
-        const mainChange = c.key === "month" ? c.change_30d : c.change_7d;
-        const mainLabel = c.key === "month" ? T("30G") : T("7G");
+    // Haftanın listesi: her satır bir skin; neden listede olduğu adının altında yazar.
+    function weeklyRow(c) {
+        const label = T(WEEKLY_LABELS[c.key] || c.key);
         const showFc = c.forecast_30d !== null && c.forecast_30d !== undefined && c.forecast_conf !== "low";
         return `
-            <div role="button" tabindex="0" class="ws-card${index === 0 ? " ws-card-lead" : ""}" data-name="${esc(c.market_hash_name)}" style="--rarity:${esc(c.rarity_color || "#555")}">
-                <span class="ws-top">
-                    <span class="ws-label"><span class="ws-ic" aria-hidden="true">${icon}</span> ${esc(T(label))}</span>
-                    ${sig && c.signal !== "unknown" && c.signal !== "neutral" ? `<span class="ma-sig ${sig.cls} ws-sig">${esc(T(sig.label))}</span>` : ""}
-                </span>
-                <span class="ws-img">${c.image ? `<img src="${esc(c.image)}" alt="" loading="lazy" decoding="async" width="256" height="192">` : ""}</span>
-                <span class="ws-name" data-no-i18n title="${esc(c.base_name)}">${esc(c.base_name)} <small>${esc(c.wear_short || "")}</small></span>
-                <span class="ws-price">${money(c.price)}
-                    ${mainChange === null || mainChange === undefined ? "" : `<span class="${pctClass(mainChange)}">${pct(mainChange)} <small>${esc(mainLabel)}</small></span>`}</span>
-                <span class="ws-chart">${sparkSvg(c.spark, showFc ? c.forecast_30d : null)}
-                    <span class="ws-axis"><span>${esc(T("90G"))}</span><span>${esc(T("30G"))}</span><span>${esc(T("7G"))}</span><span>${esc(T("Şimdi"))}</span>${showFc ? `<span class="ws-axis-fc">${esc(T("Tahmin"))}</span>` : ""}</span></span>
-                <span class="ws-stats">
-                    ${wsStat("24S", pct(c.change_24h), pctClass(c.change_24h))}
-                    ${wsStat("30G", pct(c.change_30d), pctClass(c.change_30d))}
-                    ${wsStat("7G satış", num(c.volume_7d))}
-                </span>
-                ${rangeBar(c)}
-                <span class="ws-reason">${esc(weeklyReason(c))}${showFc ? ` · ${esc(T("30G tahmin"))} <b class="${pctClass(c.forecast_30d)}">${pct(c.forecast_30d)}</b>` : ""}</span>
+            <div role="button" tabindex="0" class="ws-row" data-name="${esc(c.market_hash_name)}">
+                <span class="ws-row-img">${c.image ? `<img src="${esc(c.image)}" alt="" loading="lazy" decoding="async" width="64" height="48">` : ""}</span>
+                <span class="ws-row-name"><b data-no-i18n>${esc(c.base_name)} <small>${esc(c.wear_short || "")}</small></b>
+                    <span>${esc(label)} · ${esc(weeklyReason(c))}</span></span>
+                <span class="ws-row-spark">${sparkSvg(c.spark, null, true)}</span>
+                <span class="ws-row-num ws-row-price">${money(c.price)}</span>
+                <span class="ws-row-num ${pctClass(c.change_7d)}">${pct(c.change_7d)}</span>
+                <span class="ws-row-num ws-row-fc ${showFc ? pctClass(c.forecast_30d) : "ma-muted"}">${showFc ? pct(c.forecast_30d) : "–"}</span>
             </div>`;
+    }
+
+    function weeklyHead() {
+        return `<div class="ws-row ws-row-head" aria-hidden="true"><span></span><span>${esc(T("Skin"))}</span>
+            <span class="ws-row-spark">${esc(T("90 gün"))}</span><span class="ws-row-num">${esc(T("Fiyat"))}</span>
+            <span class="ws-row-num">${esc(T("7G"))}</span><span class="ws-row-num ws-row-fc">${esc(T("30G tahmin"))}</span></div>`;
     }
 
     function importantChip(c, index) {
@@ -1345,7 +1557,7 @@
         $("wsWeek").textContent = `${T("{x}. hafta").replace("{x}", data.week)} · ${fmt(data.week_start)} – ${fmt(data.week_end)}`;
         const pulse = $("wsPulse");
         if (pulse) pulse.innerHTML = pulseStrip(data.pulse);
-        $("wsCards").innerHTML = data.cards.map(weeklyCard).join("");
+        $("wsCards").innerHTML = weeklyHead() + data.cards.map(weeklyRow).join("");
         $("wsImportant").innerHTML = (data.important || []).map(importantChip).join("");
         $("wsNote").textContent = `${T("Skinport satış verisinden otomatik seçilir")} · ${T("çizgi: 90 gün, 30 gün ve 7 gün medyanı, şimdi")} · ${T("güncellendi")} ${ago(data.fetched_at)}`;
     }
@@ -1400,13 +1612,21 @@
         setupPulse();
         setupWeekly();
         // USD/TL değişince bu dosyanın çizdiği fiyatlar da yenilensin (önceden $ kalıyordu).
-        document.addEventListener("cs2:currency", () => { loadTable(); loadPulse(); if (weeklyData) renderWeekly(weeklyData); else loadWeekly(); });
+        document.addEventListener("cs2:currency", () => { syncControls(); loadTable(); loadPulse(); if (weeklyData) renderWeekly(weeklyData); else loadWeekly(); });
         // item.html'den veya paylaşılan linkten #skin=... ile gelinirse pencereyi aç
-        if (location.hash.startsWith("#skin=")) {
-            const name = decodeURIComponent(location.hash.slice(6));
-            document.querySelector('[data-tab="market"]')?.click();
-            openSkin(name);
-        }
+        openFromHash();
+        // Sayfa açıkken adres değişirse (link, ileri tuşu) pencere açılır; kapatmayı SPDialog yapar.
+        window.addEventListener("hashchange", openFromHash);
+    }
+
+    function openFromHash() {
+        if (!location.hash.startsWith("#skin=")) return;
+        let name = location.hash.slice(6);
+        try { name = decodeURIComponent(name); } catch (e) { /* bozuk bağlantı: olduğu gibi dene */ }
+        if (!name || name === modalName) return;
+        const tab = document.querySelector('[data-tab="market"]');
+        if (tab && !tab.classList.contains("active")) tab.click();
+        openSkin(name);
     }
 
     // pratik.js: hazır / kayıtlı filtre setleri bu ikisini kullanır.
@@ -1421,6 +1641,7 @@
     }
     function applyFilters(preset) {
         const clean = {};
+        table.variantChosen = false;
         Object.keys(FILTER_DEFAULTS).forEach(k => {
             if (preset && preset[k] != null) clean[k] = String(preset[k]);
         });
@@ -1430,7 +1651,11 @@
         loadTable();
     }
 
-    window.MarketAll = { openSkin, reload: loadTable, refresh: refreshMarket, getFilters, applyFilters };
+    window.MarketAll = {
+        openSkin, reload: loadTable, refresh: refreshMarket, getFilters, applyFilters,
+        // cases.js / pros.js aynı parçaları kullanır
+        ui: { L, errorText: backendHint, staleHint, setupHeads, paintHeads, forecastBox, priceSource, phoneSub, phoneChange, skinPage }
+    };
 
     if (document.readyState === "loading") {
         document.addEventListener("DOMContentLoaded", init);

@@ -8,11 +8,15 @@
 //  - Site backend'in kendisinden yayınlanıyorsa (Render, uvicorn :8000): aynı adres
 //  - Ön yüz başka yerdeyse (Netlify vb.): HTML'deki <meta name="cs2-api" content="https://...">
 //    ya da window.CS2_API_URL ile verilir.
+//  - iPhone uygulamasında (window.SP_NATIVE) sayfa uygulamanın içinden açılır: canlı site adresi.
 const API_URL = (function () {
     const fromMeta = document.querySelector('meta[name="cs2-api"]')?.content;
     const custom = (window.CS2_API_URL || fromMeta || "").trim();
     if (custom) return custom.replace(/\/+$/, "");
-    const { protocol, port, origin } = window.location;
+    const { protocol, port, origin, hostname } = window.location;
+    if (window.SP_NATIVE === true && (protocol !== "https:" || hostname === "localhost")) {
+        return "https://cs2-market-analytics.onrender.com";
+    }
     if (protocol === "file:" || port === "5500" || port === "5501") {
         return "http://127.0.0.1:8000";
     }
@@ -21,6 +25,7 @@ const API_URL = (function () {
 
 // Site kendi bilgisayarında mı açık (geliştirme) yoksa yayında mı?
 const IS_LOCAL_SITE = (function () {
+    if (window.SP_NATIVE === true) return false;
     const host = window.location.hostname;
     return window.location.protocol === "file:" ||
         ["localhost", "127.0.0.1", "::1", "[::1]", ""].includes(host) ||

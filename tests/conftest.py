@@ -2,9 +2,13 @@
 
 Her test oturumu geçici bir veritabanı kullanır; requests çağrıları
 hata verecek şekilde değiştirilir, böylece Steam'e istek gitmez.
+
+Veritabanı her test dosyasının başında ilk haline döner: bir dosyanın eklediği
+skin ve fiyatlar başka bir dosyanın sonucunu değiştirmez.
 """
 
 import os
+import sqlite3
 import sys
 import tempfile
 from pathlib import Path
@@ -41,3 +45,27 @@ def client():
 
     # "with" kullanılmadığı için arka plan görevleri başlamaz.
     return TestClient(main.app)
+
+
+@pytest.fixture(scope="session")
+def _empty_database():
+    """Tabloları kurulmuş, test verisi eklenmemiş veritabanının kopyası."""
+    import main  # noqa: F401 - tabloları kurar
+    from server import config
+
+    copy = sqlite3.connect(":memory:", check_same_thread=False)
+    source = sqlite3.connect(config.DB_PATH)
+    source.backup(copy)
+    source.close()
+    yield copy
+    copy.close()
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _isolated_database(_empty_database):
+    from server import config, speed
+
+    target = sqlite3.connect(config.DB_PATH)
+    _empty_database.backup(target)
+    target.close()
+    speed.clear()

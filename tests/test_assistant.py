@@ -71,7 +71,7 @@ def market_data(client):
             INSERT OR REPLACE INTO skin_catalog
             (base_name, weapon, category, rarity, stattrak, souvenir, min_float, max_float, collection, crate)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""", catalog)
-        conn.executemany("INSERT OR REPLACE INTO market_items VALUES (" + ",".join("?" * 22) + ")", items)
+        conn.executemany("INSERT OR REPLACE INTO market_items VALUES (" + ",".join("?" * 22) + ", NULL)", items)
         conn.execute("INSERT OR REPLACE INTO market_meta (key, value) VALUES ('market_fetched_at', ?)", (now,))
     market_all._state["rows"] = None
     yield
@@ -121,7 +121,7 @@ def test_profit_calculation(client):
     item_id = _make_item(client, name="AI Profit Skin")
     r = _ask(client, "12 dolara aldım, durumum ne?", item_id=item_id)
     assert "profit_calc" in r["facts"]
-    assert "$12.00" in r["reply"]
+    assert "$12,00" in r["reply"]
 
 
 def test_small_talk(client):

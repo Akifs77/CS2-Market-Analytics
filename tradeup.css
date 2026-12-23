@@ -199,3 +199,29 @@
     .tu-tier li { grid-template-columns: 40px minmax(0, 1fr); }
     .tu-c-wears { grid-column: 1 / -1; }
 }
+
+/* ---------- Telefon ve iPhone uygulaması ---------- */
+@media (max-width: 640px) {
+    .tu-out .tu-o-skin { max-width: none; gap: 8px; }
+    .tu-out td:first-child { width: 100%; max-width: 0; padding-left: 0; }
+    .tu-out td { padding: 8px 6px; }
+    .tu-out .tu-o-img { width: 40px; height: 30px; }
+    .tu-s-float input, .tu-s-price input { height: 44px; font-size: 16px; }
+    .tu-s-float em { bottom: 14px; }
+    .tu-s-act .ma-btn-sm { min-width: 44px !important; min-height: 44px !important; justify-content: center; }
+    .tu-panel .ma-btn-sm, .tu-panel select, .tu-coll-pick input { min-height: 44px !important; }
+    .tu-seg button, .tu-wp { min-height: 44px !important; align-items: center; }
+    .tu-coll-pick input { width: 100%; max-width: none; }
+}
+@media (max-width: 640px) {
+    /* Hazır kontratlar: düğme satırın altına iner, tablo yana taşmaz */
+    .tu-ideas-table, .tu-ideas-table tbody { display: block; }
+    .tu-ideas-table thead { display: none; }
+    .tu-ideas-table tr:not(:has(.tu-empty)) { display: grid; grid-template-columns: minmax(0, 1fr) auto; border-bottom: 1px solid var(--t-border); padding: 8px 4px; }
+    .tu-ideas-table td { border-bottom: 0; }
+    .tu-ideas-table td:first-child { grid-column: 1 / -1; width: auto; max-width: none; }
+    .tu-ideas-table td:nth-child(2) { text-align: left; }
+    .tu-ideas-table td:nth-child(6) { grid-column: 1 / -1; }
+    .tu-ideas-table td:nth-child(6) .ma-btn-sm { width: 100%; justify-content: center; }
+    .tu-ideas-table td.tu-empty { display: block; }
+}

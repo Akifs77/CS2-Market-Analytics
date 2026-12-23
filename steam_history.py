@@ -294,7 +294,7 @@ def import_items(item_ids: list[int] | None = None,
             "dosyasına STEAM_LOGIN_SECURE=... satırını ekle."
         )
 
-    conn = sqlite3.connect(db_path)
+    conn = sqlite3.connect(db_path, timeout=30)
     conn.row_factory = sqlite3.Row
     ensure_table(conn)
 

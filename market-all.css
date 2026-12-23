@@ -210,9 +210,21 @@
 }
 .ma-table th[data-sort] { cursor: pointer; user-select: none; }
 .ma-table th[data-sort]:hover { color: var(--t-text); }
+/* Başlık düğmesi: klavyeyle de sıralanır, görünüşü düz başlık */
+.ma-table .ma-th-btn {
+    all: unset;
+    cursor: pointer;
+    font: inherit;
+    color: inherit;
+    letter-spacing: inherit;
+    text-transform: inherit;
+}
+.ma-table .ma-th-btn:focus-visible { outline: 2px solid var(--t-yellow) !important; outline-offset: 3px; border-radius: 2px; }
+.ma-table a.ma-link, .mp-list a.ma-link { color: inherit; text-decoration: none; }
+.ma-table a.ma-link:hover, .mp-list a.ma-link:hover { text-decoration: underline; text-underline-offset: 3px; }
 .ma-table th.sorted { color: var(--t-yellow); }
-.ma-table th.sorted[data-order="desc"]::after { content: " ▼"; }
-.ma-table th.sorted[data-order="asc"]::after { content: " ▲"; }
+.ma-table th.sorted[data-order="desc"]::after { content: " ▼"; font-size: 9px; }
+.ma-table th.sorted[data-order="asc"]::after { content: " ▲"; font-size: 9px; }
 .ma-table td { padding: 8px 12px; border-bottom: 1px solid var(--t-border); vertical-align: middle; }
 .ma-table tbody tr { cursor: pointer; transition: background 0.15s; }
 .ma-table tbody tr:hover { background: var(--t-yellow-soft); }
@@ -222,6 +234,7 @@
 .ma-num small, .ma-fc small { display: block; font-size: 11px; }
 
 .ma-skin { display: flex; align-items: center; gap: 10px; min-width: 280px; }
+.ma-m { display: none !important; }              /* yalnız telefonda görünen özet */
 .ma-skin .ma-thumb { width: 56px; height: 40px; }
 .ma-skin-text { display: flex; flex-direction: column; min-width: 0; }
 .ma-skin-text b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 320px; }
@@ -531,3 +544,125 @@ html[data-theme="light"] .ma-modal { background: rgba(20, 24, 32, 0.45); }
 /* Çerçeve odağı zaten gösteriyor: genel :focus-visible halkası içte ikinci kutu çizmesin. */
 #allSkinsPanel .ma-search-row input#maSearch:focus,
 #allSkinsPanel .ma-search-row input#maSearch:focus-visible { outline: none !important; box-shadow: none; }
+
+/* ---------- Ortak küçük parçalar ---------- */
+
+.ma-retry { margin-top: 12px; }
+.ma-src { color: var(--t-muted); font-size: 12px; margin-top: -4px; }
+.ma-page-link { display: inline-block; margin: 6px 0 2px; padding: 6px 0; color: var(--t-text); font-size: 13px; text-underline-offset: 4px; text-decoration-color: var(--t-border-2); }
+.ma-page-link:hover { text-decoration-color: currentColor; }
+.ma-fc-wide { margin: 8px 0 0; font-size: 12.5px; line-height: 1.45; color: var(--t-text); }
+.ma-more { border-top: 1px solid var(--t-border); }
+.ma-more[hidden] { display: none; }
+.ma-more > summary { cursor: pointer; padding: 14px 0; font-weight: 600; font-size: 14px; color: var(--t-text); }
+.ma-more > summary .ma-muted { font-weight: 400; margin-left: 8px; }
+.ma-more .fx-panel { border-top: 0 !important; padding-top: 0 !important; }
+#maFcMore .fx-head h3 { display: none; }         /* aynı başlık summary'de yazıyor */
+.ma-deep .ma-more { margin-top: 14px; }
+.ma-modal-card:focus { outline: none; }
+
+/* Pencere açıkken yüzen düğmeler ve kurulum çubuğu içeriğin üstünü örtmesin */
+body.ma-modal-open .sp-install-bar,
+body.ma-modal-open .kl-totop,
+body.ma-modal-open .ai-fab { visibility: hidden !important; }
+
+#allSkinsPanel .pr-presets { margin-top: 12px; }
+/* Arama: simge kutunun içinde, boşluk tek */
+#allSkinsPanel .ma-search-row { position: relative; padding: 0 !important; }
+#allSkinsPanel .ma-search-icon { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); z-index: 1; pointer-events: none; }
+#allSkinsPanel .ma-search-row input { padding-left: 42px !important; }
+.ma-filter-toggle { display: none !important; }
+
+/* ---------- Telefon ---------- */
+
+@media (max-width: 720px) {
+    /* Tablo: ad kalan yeri alır ve "…" ile kısalır; fiyat hiçbir zaman kesilmez.
+       7 günlük değişim fiyatın altında, satış sayısı adın altında durur. */
+    .ma-m { display: inline !important; }
+    .ma-m-ch { display: block !important; }
+    .ma-d { display: none; }
+    #allSkinsPanel .ma-table-wrap, #casesPanel .cs-table, .pi-table-wrap { overflow-x: visible; }
+    #allSkinsPanel .ma-table, .ma-table.cs-table, .ma-table.pi-table { min-width: 0 !important; width: 100%; }
+    .ma-table .ma-c-24h, .ma-table .ma-c-7d, .ma-table .ma-c-30d, .ma-table .ma-c-vol,
+    .ma-table .ma-c-fc, .ma-table .ma-c-sig, .ma-table .ma-c-last,
+    .pi-table th:not(.pi-c-name):not(.pi-c-total), .pi-table td:not(.pi-c-name):not(.pi-c-total):not([colspan]) { display: none; }
+    .ma-table td.ma-c-name, .pi-table td.pi-c-name { width: 100%; max-width: 0; padding-right: 8px !important; }
+    .ma-table .ma-c-price, .pi-table .pi-c-total { padding-right: 0 !important; padding-left: 4px !important; }
+    .ma-table td.ma-c-price b { font-size: 15px; }
+    .ma-m-ch { font-size: 12px !important; margin-top: 2px; }
+    .ma-table tbody td { height: 56px; }
+    .ma-skin { min-width: 0; gap: 8px; }
+    .ma-skin .ma-thumb { width: 46px; height: 36px; }
+    .ma-skin-text { flex: 1; }
+    .ma-skin-text b { max-width: none; display: block; }
+    .ma-skin-text small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .ma-table .ma-th-btn { display: inline-flex; align-items: center; min-height: 44px; }
+
+    /* Süzgeçler tek düğmenin arkasında; sıralama hep görünür */
+    #allSkinsPanel .ma-filters { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    #allSkinsPanel .ma-filters > * { width: 100% !important; min-width: 0; }
+    #allSkinsPanel .ma-filter-toggle { display: inline-flex !important; justify-content: center; order: -2; }
+    #allSkinsPanel #maSort { order: -1; }
+    #allSkinsPanel .ma-filters:not(.open) > *:not(.ma-filter-toggle):not(#maSort) { display: none !important; }
+    #allSkinsPanel .pr-presets:has(+ .ma-filters:not(.open)) { display: none; }
+    #allSkinsPanel .ma-wear-chips { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(5, 1fr); }
+    #allSkinsPanel .ma-filters > *, #allSkinsPanel .ma-wear-chips button { min-height: 44px !important; }
+    .ma-filter-count { min-width: 20px; padding: 0 6px; border-radius: 10px; background: var(--t-yellow); color: #111; font-size: 12px; line-height: 20px; text-align: center; }
+
+    .ma-pager { width: 100%; justify-content: space-between; }
+    .ma-pager button { min-width: 40px !important; min-height: 44px !important; }
+    #allSkinsPanel .ma-search-row .ma-search-clear { min-width: 44px; min-height: 44px; }
+
+    /* iPhone 16 pikselden küçük alana dokununca sayfayı büyütür */
+    #allSkinsPanel :is(input, select), #casesPanel :is(input, select), #prosPanel :is(input, select),
+    #tradeupPanel :is(input, select), #loadoutPanel :is(input:not([type=checkbox]), select),
+    .ma-modal :is(input, select, textarea) { font-size: 16px !important; }
+
+    /* Pencere: çentik ve ana ekran çizgisi payı, kaydırınca da görünen kapat düğmesi */
+    .ma-modal { padding: max(8px, env(safe-area-inset-top)) 8px max(8px, env(safe-area-inset-bottom)); overscroll-behavior: contain; }
+    .ma-modal-close {
+        position: sticky;
+        top: 6px;
+        right: auto;
+        z-index: 5;
+        display: block;
+        width: 44px !important;
+        height: 44px !important;
+        margin: -6px -4px -38px auto;
+        background: var(--t-panel) !important;
+    }
+    .ma-hero-text h2 { padding-right: 0; }
+    .ma-hero-actions > *, .ma-modal .ma-btn-sm { min-height: 44px !important; }
+    .ma-hero-actions { gap: 8px; }
+    .ma-modal .ma-btn-sm { min-width: 44px; justify-content: center; }
+    .ma-more > summary { min-height: 44px; }
+    .ma-more > summary .ma-muted { display: block; margin: 4px 0 0 16px; }
+    .ma-stats { grid-template-columns: 1fr 1fr; }
+}
+@media (hover: none) {
+    .ws-card:hover, .cs-item:hover { transform: none; }
+}
+/* Telefonda dokunma alanı en az 44 piksel */
+@media (max-width: 720px) {
+    :is(#allSkinsPanel, #casesPanel, #prosPanel) :is(button, input:not([type=checkbox]), select, .ma-btn),
+    .ma-modal .pr-note-box summary, .ma-modal summary { min-height: 44px !important; }
+    .ma-modal .ma-sib { min-width: 44px; }
+    .ma-modal .pr-note-box summary { display: flex; align-items: center; }
+    .ma-table .ma-th-btn { min-width: 44px; }
+    .ma-table .ma-c-price .ma-th-btn, .pi-table .pi-c-total .ma-th-btn { justify-content: flex-end; }
+}
+/* Pencere açılınca odak karta geçer (ekran okuyucu için); kartın çevresine çizgi gerekmez */
+:is(.ma-modal-card, .vt-card-box, .rh-pal-box, .kl-help-card):is(:focus, :focus-visible) { outline: none !important; border-color: var(--t-border-2) !important; }
+
+/* İlan fiyatı işareti ve faz listesi */
+.ma-ask { display: block; font-size: 11px; color: var(--t-muted); }
+.ma-phases { margin: 14px 0; padding-top: 14px; border-top: 1px solid var(--t-border); }
+.ma-phases h4 { margin: 0 0 8px; font-size: 14px; color: var(--t-text); }
+.ma-phases ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+.ma-phases li { display: grid; gap: 2px; font-size: 13px; }
+.ma-phases li b { font-size: 16px; font-variant-numeric: tabular-nums; }
+.ma-phases li small { color: var(--t-muted); font-size: 12px; }
+
+/* Açık temada yükseliş/düşüş rengi genel tablo rengine yenilmesin */
+.ma-table :is(td, small, b, span).ma-up { color: var(--sp-up, var(--t-green)) !important; }
+.ma-table :is(td, small, b, span).ma-down { color: var(--sp-down, var(--t-red)) !important; }

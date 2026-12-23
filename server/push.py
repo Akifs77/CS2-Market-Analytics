@@ -30,7 +30,9 @@ from __future__ import annotations
 
 import base64
 import json
+import math
 import os
+import re
 import struct
 import threading
 import time
@@ -42,6 +44,7 @@ from .db import get_connection
 MAX_SUBSCRIPTIONS = 5000
 MAX_ALERTS = 200
 MAX_FIRED_KEEP = 200
+MAX_ITEM_ID = 2 ** 63 - 1      # SQLite tam sayı sınırı
 DEFAULT_INTERVAL = 180
 
 # Sadece bilinen tarayıcı bildirim servislerine istek atılır (SSRF koruması).
@@ -255,11 +258,18 @@ def encrypt(payload: bytes, p256dh: str, auth: str, *, salt: bytes | None = None
 
 
 def valid_endpoint(endpoint: str) -> bool:
-    if not endpoint or len(endpoint) > 1000:
+    # Ters bölü, boşluk ve ASCII dışı karakter yok: "https://kotu.com\\.fcm.googleapis.com"
+    # adresini urlsplit izinli, requests ise "kotu.com" olarak okur.
+    if not endpoint or len(endpoint) > 1000 or not re.fullmatch(r"[!-\[\]-~]+", endpoint):
         return False
-    parts = urlsplit(endpoint)
-    host = (parts.hostname or "").lower()
-    if parts.scheme != "https" or parts.port not in (None, 443) or parts.username or parts.password:
+    try:
+        parts = urlsplit(endpoint)
+        host, port = (parts.hostname or "").lower(), parts.port
+    except ValueError:
+        return False
+    if parts.scheme != "https" or port not in (None, 443) or "@" in parts.netloc:
+        return False
+    if not re.fullmatch(r"[a-z0-9.-]+", host):
         return False
     return any(host == s or host.endswith("." + s) for s in PUSH_HOST_SUFFIXES)
 
@@ -283,7 +293,8 @@ def send(sub: dict, message: dict, ttl: int = 6 * 3600, urgency: str = "high") -
         })
         status = response.status_code
     except Exception as error:   # ağ hatası: sonra tekrar denenir
-        print(f"Web Push gönderilemedi: {error}")
+        # adres gizli sayılır (bilen bildirim gönderebilir): günlüğe yazılmaz
+        print(f"Web Push gönderilemedi: {type(error).__name__}")
         status = 0
     _after_send(endpoint, status)
     return status
@@ -333,9 +344,10 @@ def _clean_alerts(alerts) -> list[dict]:
                 "target_price": float(alert["target_price"]),
                 "is_active": 1 if alert.get("is_active", 1) else 0,
             })
-        except (KeyError, TypeError, ValueError):
+        except (KeyError, TypeError, ValueError, OverflowError):
             continue
-    return [a for a in out if a["item_id"] > 0 and a["target_price"] > 0]
+    return [a for a in out if 0 < a["item_id"] <= MAX_ITEM_ID
+            and a["target_price"] > 0 and math.isfinite(a["target_price"])]
 
 
 def subscribe(endpoint: str, p256dh: str, auth: str, *, mode: str = "browser",
@@ -463,10 +475,16 @@ def test_message(lang: str = "tr") -> dict:
 def _item_names(ids) -> dict:
     if not ids:
         return {}
-    marks = ",".join("?" * len(ids))
+    # Tek ziyaretçinin bozuk ya da çok sayıda numarası herkesin alarm kontrolünü durdurmasın.
+    ids = [i for i in ids if isinstance(i, int) and 0 < i <= MAX_ITEM_ID]
+    names = {}
     with get_connection() as conn:
-        rows = conn.execute(f"SELECT id, name FROM items WHERE id IN ({marks})", list(ids)).fetchall()
-    return {row["id"]: row["name"] for row in rows}
+        for start in range(0, len(ids), 500):
+            part = ids[start:start + 500]
+            marks = ",".join("?" * len(part))
+            for row in conn.execute(f"SELECT id, name FROM items WHERE id IN ({marks})", part):
+                names[row["id"]] = row["name"]
+    return names
 
 
 def check_browser_alerts(price_of=None) -> int:

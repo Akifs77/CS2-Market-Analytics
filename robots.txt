@@ -1,2 +1,30 @@
 User-agent: *
 Allow: /
+Disallow: /assistant/
+Disallow: /public/
+Disallow: /pros/inventory
+
+# Yapay zeka tarayıcıları (AI search) - izinli
+User-agent: GPTBot
+User-agent: OAI-SearchBot
+User-agent: ChatGPT-User
+User-agent: ClaudeBot
+User-agent: Claude-SearchBot
+User-agent: Claude-User
+User-agent: anthropic-ai
+User-agent: PerplexityBot
+User-agent: Perplexity-User
+User-agent: Google-Extended
+User-agent: Applebot
+User-agent: Applebot-Extended
+User-agent: Bingbot
+User-agent: DuckAssistBot
+User-agent: Meta-ExternalAgent
+User-agent: MistralAI-User
+User-agent: CCBot
+Allow: /
+Disallow: /assistant/
+Disallow: /public/
+Disallow: /pros/inventory
+
+Sitemap: https://cs2-market-analytics.onrender.com/sitemap.xml

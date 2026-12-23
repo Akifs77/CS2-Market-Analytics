@@ -11,11 +11,12 @@
      sayfalar (HTML)      önce ağ, yoksa önbellek, o da yoksa offline.html
      ?v=... dosyaları     önce önbellek (içerik adresle birlikte değişir)
      diğer .js/.css/görsel önbellekten hemen + arkada tazele
-     API (GET, JSON)      önce ağ, yoksa son kayıtlı cevap
+     API (GET, JSON)      önce ağ, yoksa AYNI adresin son kayıtlı cevabı
+                          (sorgu asla yok sayılmaz: ?name= başka skinin fiyatıdır)
      POST, AI sohbeti, bildirim, Steam envanteri: asla önbelleğe alınmaz
 ========================================================= */
 
-const VERSION = "sp-pwa-2";
+const VERSION = "sp-pwa-5";
 const SHELL = `${VERSION}-shell`;
 const STATIC = `${VERSION}-static`;
 const API = `${VERSION}-api`;
@@ -52,7 +53,7 @@ self.addEventListener("install", (event) => {
             if (page) {
                 const html = await page.clone().text();
                 const assets = new Set();
-                const re = /\s(?:src|href)="((?:images\/)?[A-Za-z0-9_.\-]+\.(?:js|css|png|svg|webp)(?:\?v=[a-f0-9]+)?)"/g;
+                const re = /\s(?:src|href)="\/?((?:images\/)?[A-Za-z0-9_.\-]+\.(?:js|css|png|svg|webp)(?:\?v=[a-f0-9]+)?)"/g;
                 let m;
                 while ((m = re.exec(html))) assets.add("/" + m[1]);
                 // Birleştirilmiş stil paketi (sp-bundle.css?v=...&f=...)
@@ -91,11 +92,17 @@ async function trim(name) {
     if (!limit) return;
     const cache = await caches.open(name);
     const keys = await cache.keys();
-    for (let i = 0; i < keys.length - limit; i++) await cache.delete(keys[i]);
+    // Temel sayfalar (offline.html dahil) en eskiler olsa da silinmez.
+    const old = keys.filter((key) => {
+        const url = new URL(key.url);
+        return name !== SHELL || url.search || !SHELL_URLS.includes(url.pathname);
+    });
+    for (let i = 0; i < Math.min(keys.length - limit, old.length); i++) await cache.delete(old[i]);
 }
 
 async function put(name, request, response) {
     if (!response || !response.ok || response.type === "opaque") return;
+    if (/no-store/i.test(response.headers.get("Cache-Control") || "")) return;
     try {
         const cache = await caches.open(name);
         await cache.put(request, response);
@@ -110,8 +117,7 @@ async function networkFirst(request, cacheName, event) {
         if (response && response.ok) put(cacheName, request, response.clone());
         return response;
     } catch (error) {
-        const cached = await caches.match(request, { cacheName })
-            || await caches.match(request, { cacheName, ignoreSearch: true });
+        const cached = await caches.match(request, { cacheName });
         if (cached) return cached;
         throw error;
     }
@@ -144,9 +150,10 @@ async function pageResponse(event) {
         return await networkFirst(request, SHELL, event);
     } catch {
         const url = new URL(request.url);
-        const fallback = await caches.match(url.pathname === "/" ? "/" : request, { ignoreSearch: true })
-            || (url.pathname.startsWith("/item.html") ? null : await caches.match("/market.html"))
-            || await caches.match("/offline.html");
+        // Tam adres yoksa sayfanın sorgusuz hali: item.html?id=5 için ?id=3'ün
+        // başlığı ve resmi gösterilmesin. /skin/... gibi sayfalarda çevrimdışı ekranı.
+        const fallback = await caches.match(url.pathname, { cacheName: SHELL })
+            || await caches.match("/offline.html", { cacheName: SHELL });
         return fallback || new Response("Çevrimdışı / Offline", {
             status: 503, headers: { "Content-Type": "text/plain; charset=utf-8" } });
     }
@@ -180,7 +187,10 @@ self.addEventListener("fetch", (event) => {
         return;
     }
 
-    // API: önce ağ (güncel fiyat), çevrimdışıyken son kayıtlı cevap.
+    // Kimlikli istekler kişiye özeldir, saklanmaz.
+    if (request.headers.has("Authorization") || request.headers.has("X-Admin-Token")) return;
+
+    // API: önce ağ (güncel fiyat), çevrimdışıyken aynı adresin son kayıtlı cevabı.
     event.respondWith(networkFirst(request, API).catch(() => new Response(
         JSON.stringify({ detail: "Çevrimdışısın. / You are offline.", offline: true }),
         { status: 503, headers: { "Content-Type": "application/json" } })));
@@ -215,8 +225,12 @@ self.addEventListener("push", (event) => {
 
 self.addEventListener("notificationclick", (event) => {
     event.notification.close();
-    const target = new URL((event.notification.data && event.notification.data.url) || "/market.html",
-        self.location.origin).href;
+    let target = new URL("/market.html", self.location.origin);
+    try {
+        const url = new URL(event.notification.data.url, self.location.origin);
+        if (url.origin === self.location.origin) target = url;      // yalnızca bu site açılır
+    } catch { /* adres yok ya da bozuk */ }
+    target = target.href;
     event.waitUntil((async () => {
         const list = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
         for (const client of list) {

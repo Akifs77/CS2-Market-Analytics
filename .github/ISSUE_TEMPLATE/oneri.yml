@@ -1,0 +1,14 @@
+name: Öneri / Feature request
+description: Siteye eklenmesini istediğin bir şey / Something you would like the site to do
+labels: [enhancement]
+body:
+  - type: textarea
+    id: ihtiyac
+    attributes:
+      label: Ne yapmak istiyorsun? / What are you trying to do?
+    validations:
+      required: true
+  - type: textarea
+    id: cozum
+    attributes:
+      label: Nasıl çalışmasını isterdin? / How would you like it to work?

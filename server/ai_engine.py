@@ -35,6 +35,22 @@ STEAM_FEE = 1.15
 fold = nlu.fold   # küçük harf + Türkçe karakter sadeleştirme (ş->s, ı->i...)
 
 
+def cnt(v):
+    """Adet: 1234 -> 1,234 (Türkçe metinde tr_numbers 1.234 yapar). Bilinmiyorsa "?"."""
+    return f"{v:,}" if isinstance(v, (int, float)) else "?"
+
+
+_NUMBER_RE = re.compile(r"(?<![\d.,])(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?(?!\d|[.,]\d)")
+
+
+def tr_numbers(text):
+    """Türkçe metindeki sayıları Türkçe yazar: 1,458 -> 1.458, $1,234.50 -> $1.234,50, %6.4 -> %6,4.
+
+    Motorun bütün cevapları tek yerden (assistant.rule_answer) buradan geçer. İki kez
+    uygulanması sonucu değiştirmez; 22.12.2026 gibi tarihlere dokunmaz."""
+    return _NUMBER_RE.sub(lambda m: m[1].replace(",", ".") + (m[2] or "").replace(".", ","), text) if text else text
+
+
 def usd(v):
     if v is None:
         return "--"
@@ -81,13 +97,14 @@ def month_name(iso, lang):
 
 
 def dshort(iso, lang):
-    """'2026-12-05' -> TR '05.12', EN 'Dec 5'."""
+    """'2026-12-05' -> TR '5 Ara', EN 'Dec 5'. (05.12 yazımı fiyatla karışıyordu.)"""
     try:
         d = date.fromisoformat(str(iso)[:10])
     except ValueError:
         return str(iso)
     en = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
-    return f"{d.day:02d}.{d.month:02d}" if lang == "tr" else f"{en[d.month - 1]} {d.day}"
+    tr = ["Oca", "Şub", "Mar", "Nis", "May", "Haz", "Tem", "Ağu", "Eyl", "Eki", "Kas", "Ara"]
+    return f"{d.day} {tr[d.month - 1]}" if lang == "tr" else f"{en[d.month - 1]} {d.day}"
 
 
 @dataclass
@@ -111,12 +128,14 @@ class Builder:
         tr, en = self.rng.choice(options)
         return en if self.lang == "en" else tr
 
-    def add(self, key, tags, prio, options, bullet=False):
+    def add(self, key, tags, prio, options, bullet=False, first=False):
+        """first=True: sorunun doğrudan cevabı; metinde öteki bilgilerden önce yazılır."""
         if not options:
             return
         text = self.say(options) if isinstance(options, list) else options
         if text:
-            self.facts.append(Fact(key, set(tags), prio, text, bullet, len(self.facts)))
+            order = len(self.facts) - (1000 if first else 0)
+            self.facts.append(Fact(key, set(tags), prio, text, bullet, order))
 
 
 # --------------------------------------------------
@@ -136,7 +155,7 @@ INTENT_PATTERNS = {
                 r"patlar|patlayacak|ucar mi|ucacak|ucus|firlar|firlayacak|coker|cokecek|cakilir|cakilacak|dibe vur|"
                 r"zam gel|iner mi|inecek|cikar mi|cikacak|yukari|asagi|artis|dusus|ralli|rally|\bmoon\b|crash|"
                 r"gider mi|nereye gider|ne yapar|ne yapacak|\byonu\b)",
-    "reliability": r"(guven|dogru mu|dogruluk|isabet|hata|backtest|geri test|\bmae\b|mape|tutar mi|reliab|"
+    "reliability": r"(guven(?!li\b)|dogru mu|dogruluk|isabet|hata|backtest|geri test|\bmae\b|mape|tutar mi|reliab|"
                    r"ne kadar dogru|dogru cik|tutuyor mu|tuttu mu|yanil|sapma|"
                    r"accura|trust|error|confiden)",
     "signal": r"(\b(al|alayim|alinir|almali|alsam|alir miyim|sat|satayim|satmali|satsam|tut|tutayim|buy|sell|hold)\b|"
@@ -144,7 +163,7 @@ INTENT_PATTERNS = {
               r"overvalued|degerli mi|kazandirir|should i|almak|alinmaz|almaya deger|kelepir|kazik|sisik|sisirilmis|"
               r"kacirma|bozdur|elden cikar|nakite cevir|satmak|elimdekini|iyi mi|kotu mu|deger mi|mal mi|cop mu|"
               r"alim firsati|good buy|worth it|worth buying|alim yeri|almaya uygun)",
-    "risk": r"(risk|volatil|oynak|dalgalan|drawdown|kayip|tehlike|danger|swing|guvenli mi|safe|batar|batirir|"
+    "risk": r"(risk|volatil|oynak|dalgalan|drawdown|kayip|tehlike|danger|swing|guvenli|safe|batar|batirir|"
             r"zarar ettir|scam|sallanti)",
     "wear": r"(wear|asinma|factory|minimal|field|battle|well.worn|\b(fn|mw|ft|ww|bs)\b|condition|kondisyon|float)",
     "stattrak": r"(stattrak|\bst\b|souvenir|hatira)",
@@ -176,27 +195,41 @@ INTENT_PATTERNS = {
     "deep": r"(detayli|kapsamli|ayrintili|derinlemesine|derin analiz|tam analiz|full analiz|her seyi|her sey|"
             r"hepsini anlat|komple|uzun uzun|incele|analiz et|analizini yap|rapor|detailed|in depth|in-depth|"
             r"comprehensive|full analysis|full report|everything|deep dive|thorough|break it down)",
-    "invest": r"(en iyi yatirim|yatirimlik|yatirim icin|yatirima|uzun vade|long.term|best investment|invest in|"
+    "invest": r"(en iyi yatirim|(guvenli|karli|saglam) (bir )?yatirim|safest|safe investment|yatirimlik|yatirim icin|yatirima|uzun vade|long.term|best investment|invest in|"
               r"good investment|deger kazan|para kazandir|kazandiracak|getiri|biriktir|hold for)",
     "cheapest": r"(en ucuz|cheapest|en uygun|ucuza|en dusuk fiyat|lowest price|budget friendly|ekonomik)",
     "priciest": r"(en pahali|most expensive|priciest|en degerli|most valuable|en yuksek fiyat|en luks)",
     "cases": r"(kasa\w* ac|ac\w* kasa|kasa acmak|kasa acil|kasa acsam|kasalar|kasalari|kasa al|kasa fiyat|kasa yatirim|"
              r"beklenen deger|expected value|case opening|open(ing)? cases|cases|which case to open|kasa mi|"
              r"hangi kasayi|en iyi kasa|kasa onerir|kasa tavsiye|kasa kazandirir)",
-    "summary": r"(ozet|ozetle|durum|genel|summary|summarize|overview|nasil gidiyor|ne durumda|hakkinda|about|"
+    "summary": r"(how(.?s| is| are) (the )?(cs2? )?(skin )?market|ozet|ozetle|durum|genel|summary|summarize|overview|nasil gidiyor|ne durumda|hakkinda|about|"
                r"ne dusun|what do you think|yorumla|yorumun|thoughts)",
 }
 
-BUDGET_RE = re.compile(
-    r"(?:\$\s*(\d+(?:[.,]\d+)*)\s*(k|bin)?\b|(\d+(?:[.,]\d+)*)\s*(k|bin)?\s*(?:\$|dolar|usd|dollars?|bucks))", re.I)
-TL_BUDGET_RE = re.compile(r"(\d+(?:[.,]\d+)*)\s*(k|bin)?\s*(?:tl|lira|₺)\b", re.I)
+# Tutarlar: "$50", "50 dolara", "1.5k usd" / "₺2000", "5 bin liraya", "500tl", "5000 try".
+# Sayıdan önce harf gelmemeli ("mp9 dolar" 9 dolar değildir).
+_NUM = r"(\d+(?:[.,]\d+)*)\s*(?:(k|bin)\b)?"
+_USD = r"(?:\$|dolar|usd|dollars?|bucks)"
+_TL = r"(?:₺|tl|(?:turk )?lira|try\b)"
+BUDGET_RE = re.compile(rf"(?:\$\s*{_NUM}|(?<![\w.,]){_NUM}\s*{_USD})", re.I)
+TL_BUDGET_RE = re.compile(rf"(?:₺\s*{_NUM}|(?<![\w.,]){_NUM}\s*{_TL})", re.I)
+RANGE_RE = re.compile(
+    rf"(?<![\w.,])[$₺]?\s*{_NUM}\s*(?:{_USD}|{_TL})?\s*(?:-|–|ile|to|and|ve)\s*[$₺]?\s*{_NUM}", re.I)
+OTHER_CURRENCY_RE = re.compile(
+    r"(?:[€£]\s*\d|\d\s*(?:k|bin)?\s*(?:€|£|euro?|eur\b|gbp|pounds?|sterlin|ruble|rub\b|yuan|cny|rmb))", re.I)
+BOUGHT_WORD_RE = re.compile(r"\b(aldim|almistim|aldik|almistik|odedim|odedik|bought|paid)\b")
+CERTAIN_RE = re.compile(
+    r"(\bkesin(likle|mi|dir)?\b|\bgaranti\w*|\bguarante\w*|for sure|definitely|sure thing|\bcertain(ly)?\b|"
+    r"100 ?%|% ?100|yuzde yuz|risksiz|risk.free|\byarin\b|tomorrow)")
 # USD/TRY kuru veren fonksiyon (assistant ayarlar; ağa çıkmaz). TL bütçeyi dolara çevirmek için.
 fx_rate_fn = None
 BOUGHT_RE = re.compile(
     r"(\d+(?:[.,]\d+)?)\s*(?:\$|dolar|usd|dollars?)?\s*(?:'?(?:a|e|ya|ye|dan|den|tan|ten)\b)?\s*"
     r"(?:aldim|almistim|aldik|bought|paid|odedim)|"
-    r"(?:bought|paid|aldim|almistim)\D{0,20}?\$?\s*(\d+(?:[.,]\d+)?)", re.I)
-TL_RE = re.compile(r"\b(tl|lira|₺)\b", re.I)
+    r"(?:bought|paid|aldim|almistim)\D{0,20}?\$?\s*(\d+(?:[.,]\d+)?)(?![\d.,])"
+    r"(?!\s*(?:of|x|tane|adet|pieces|pcs|days?|weeks?|months?|years?|gun|hafta|ay|yil)\b)", re.I)
+QUANTITY_RE = re.compile(r"(?<![\w.,])(\d{1,4})\s*(?:tane\w*|adet\w*|x|pcs|pieces|of (?:them|these|it))\b", re.I)
+TL_RE = re.compile(r"(₺|(?<![a-z])(?:tl|lira)|\d\s*try\b)", re.I)
 
 CATEGORY_WORDS = {
     "Knives": r"(bicak|knife|knives|karambit|kelebek|butterfly|bayonet|daggers)",
@@ -239,6 +272,12 @@ def detect(message: str) -> set:
 
 def parse_number(text):
     text = str(text or "").strip()
+    # İki ayırıcı birden: sondaki ondalıktır ("1.234,56" ve "1,234.56" -> 1234.56)
+    if "." in text and "," in text:
+        dec = max(text.rfind("."), text.rfind(","))
+        text = re.sub(r"[.,]", "", text[:dec]) + "." + text[dec + 1:]
+        if text.count(".") != 1:
+            return None
     # Türkçe binlik ayırıcı: "1.500" / "12.000" -> 1500 / 12000
     if re.fullmatch(r"\d{1,3}(?:[.]\d{3})+", text):
         text = text.replace(".", "")
@@ -254,20 +293,66 @@ def _mult(word):
     return 1000.0 if word and word.lower() in ("k", "bin") else 1.0
 
 
-def parse_bought_price(message: str):
-    text = fold(message)
-    m = BOUGHT_RE.search(text)
+def _money(rx, text):
+    """Metindeki ilk tutar (rx: BUDGET_RE ya da TL_BUDGET_RE). Yoksa None."""
+    m = rx.search(text)
     if not m:
         return None
-    return parse_number(m.group(1) or m.group(2))
+    value = parse_number(m.group(1) or m.group(3))
+    return value * _mult(m.group(2) or m.group(4)) if value is not None else None
+
+
+def asks_certainty(message: str) -> bool:
+    """"Kesin yükselir mi", "garanti mi", "yarın ne olur": söz verilemeyecek sorular."""
+    return bool(CERTAIN_RE.search(fold(message or "")))
+
+
+def parse_bought_price(message: str):
+    """Yazılan alış tutarı (yazıldığı para biriminde)."""
+    text = fold(message)
+    if not BOUGHT_WORD_RE.search(text):
+        return None
+    for rx in (BUDGET_RE, TL_BUDGET_RE):
+        value = _money(rx, text)
+        if value:
+            return value
+    m = BOUGHT_RE.search(text)
+    return parse_number(m.group(1) or m.group(2)) if m else None
+
+
+def parse_quantity(message: str) -> int:
+    m = QUANTITY_RE.search(fold(message))
+    return max(1, int(m.group(1))) if m else 1
+
+
+def parse_budget_low(message: str):
+    """"100-200 dolar arası" -> alt sınır (dolar). Aralık yoksa None."""
+    m = RANGE_RE.search(fold(message))
+    top = parse_budget(message)
+    if not m or not top:
+        return None
+    low, high = parse_number(m.group(1)), parse_number(m.group(3))
+    if not low or not high:
+        return None
+    mult_high = _mult(m.group(4))
+    low *= _mult(m.group(2)) if m.group(2) else (mult_high if low < high else 1.0)
+    high *= mult_high
+    return low / high * top if low < high else None
 
 
 def parse_budget(message: str):
     text = fold(message)
-    m = BUDGET_RE.search(text)
-    if m:
-        value = parse_number(m.group(1) or m.group(3))
-        return value * _mult(m.group(2) or m.group(4)) if value is not None else None
+    if BOUGHT_WORD_RE.search(text):
+        return None   # "15 dolara aldım" bütçe değil, alış fiyatı
+    usd_value = _money(BUDGET_RE, text)
+    if usd_value is not None:
+        rng = RANGE_RE.search(text)   # "$100-$200": üst sınır bütçedir
+        if rng:
+            high = parse_number(rng.group(3))
+            high = high * _mult(rng.group(4)) if high else None
+            if high and high > usd_value:
+                return high
+        return usd_value
     tl = parse_tl_budget(message)
     if tl:
         rate = fx_rate_fn() if fx_rate_fn else None
@@ -279,13 +364,9 @@ def parse_budget(message: str):
 def parse_tl_budget(message: str):
     """"5 bin tl", "2000 lira", "1.500₺" -> TL tutarı. Kâr sorusu ("... tl'ye aldım") değilse."""
     text = fold(message)
-    if re.search(r"(aldim|almistim|odedim|bought|paid)", text):
+    if BOUGHT_WORD_RE.search(text):
         return None
-    m = TL_BUDGET_RE.search(text)
-    if not m:
-        return None
-    value = parse_number(m.group(1))
-    return value * _mult(m.group(2)) if value else None
+    return _money(TL_BUDGET_RE, text) or None
 
 
 # --------------------------------------------------
@@ -325,16 +406,47 @@ def item_facts(ctx: dict, message: str, lang: str, rng: random.Random) -> list:
     price = ctx.get("last_price") or sp.get("price")
     has_series = ctx.get("last_price") is not None
     fold_msg = fold(message)
+    if sig.get("score") is None:
+        sig = {}   # "Yetersiz veri": puansız sinyali karar gibi gösterme, Skinport sinyaline bak
+
+    # Neredeyse hiç satılmayan skinde günlük seri düz bir çizgi ya da tek bir sıçramadır.
+    # Bundan çıkan tahmin ("%90 ihtimalle $3,709 – $3,709"), zirve ve ortalama yanıltır.
+    band = fc30.get("band_90") or [None, None]
+    flat_series = bool(has_series and fc30.get("success") and fc30.get("predicted_price") and band[0] and band[1]
+                       and (band[1] - band[0]) / fc30["predicted_price"] < 0.01)
+    if flat_series:
+        ind, y, fc30, fc7 = {}, {}, {}, {}
+        b.add("thin_series", {"forecast", "reliability", "history", "risk", "signal"}, 10, [
+            ("Bu skin Steam'de o kadar az satılıyor ki günlük fiyat serisi model tahmini, zirve ya da ortalama hesaplamaya yetmiyor; "
+             "o yüzden bunları vermiyorum. Skinport satışlarına bakmak daha sağlıklı.",
+             "This skin sells so rarely on Steam that its daily series can't support a model forecast, a peak or an average, "
+             "so I'm leaving those out. Skinport sales are the better guide."),
+        ])
+    if asks_certainty(message):
+        b.add("no_guarantee", {"forecast", "signal", "invest", "profit", "risk"}, 15, [
+            ("**Kesin bir şey söyleyemem:** hiçbir skinin fiyatı garanti değildir ve yarın ne olacağını kimse bilemez. "
+             "Aşağıdakiler geçmiş verilerden çıkan olasılıklar, söz değil.",
+             "**I can't promise anything:** no skin's price is guaranteed and nobody knows what happens tomorrow. "
+             "What follows are odds from past data, not a promise."),
+        ], first=True)
 
     # 1) Şu anki fiyat ---------------------------------------------
     stale = ctx.get("days_since_last_price") or 0
     if has_series:
         live = (ctx.get("live_steam") or {}).get("lowest_listing")
-        live_tr = f" Steam'deki en ucuz ilan şu an {usd(live)}." if live else ""
-        live_en = f" The cheapest Steam listing right now is {usd(live)}." if live else ""
-        sp_tr = (f" Skinport'ta son satışların medyanı {usd(sp['price'])}, {sp.get('listings') or 0} ilan var."
+        if live and (ctx.get("live_steam") or {}).get("outdated"):
+            seen_on = dshort((ctx.get("live_steam") or {}).get("fetched_at"), lang)
+            live_tr = f" Son görülen en ucuz Steam ilanı {usd(live)} ({seen_on})."
+            live_en = f" The last cheapest Steam listing I saw was {usd(live)} ({seen_on})."
+        else:
+            live_tr = f" Steam'deki en ucuz ilan şu an {usd(live)}." if live else ""
+            live_en = f" The cheapest Steam listing right now is {usd(live)}." if live else ""
+        # Skinport ilan bilgisini vermediyse adet ve ilan fiyatı boştur: "0 ilan" deme, hiç yazma
+        n_tr = f", {cnt(sp['listings'])} ilan var" if sp.get("listings") else ""
+        n_en = f" with {cnt(sp['listings'])} listings" if sp.get("listings") else ""
+        sp_tr = (f" Skinport'ta son satışların medyanı {usd(sp['price'])}{n_tr}."
                  if sp.get("price") else "")
-        sp_en = (f" On Skinport recent sales sit around {usd(sp['price'])} with {sp.get('listings') or 0} listings."
+        sp_en = (f" On Skinport recent sales sit around {usd(sp['price'])}{n_en}."
                  if sp.get("price") else "")
         if (ctx.get("live_steam") or {}).get("skinport_estimate"):
             # Steam'e ulaşılamadı: güncel fiyat Skinport satışlarından tahmin; "Steam'de" denmez.
@@ -351,19 +463,24 @@ def item_facts(ctx: dict, message: str, lang: str, rng: random.Random) -> list:
             ])
         if stale > 7:
             b.add("stale", {"price", "summary", "signal"}, 9, [
-                (f"⚠️ Dikkat: son Steam fiyat kaydı {stale} gün önce; bu skin Steam'de az el değiştiriyor olabilir.",
-                 f"⚠️ Heads up: the last Steam price record is {stale} days old; this skin may rarely trade on Steam."),
+                (f"⚠️ Dikkat: sitedeki son Steam fiyat kaydı {stale} gün önceye ait; Steam fiyatı o günden beri değişmiş olabilir.",
+                 f"⚠️ Heads up: the site's last Steam price record is {stale} days old; the Steam price may have moved since."),
             ])
     elif sp.get("price"):
+        ask, n = sp.get("min_price"), sp.get("listings")
+        in_tr = ", ".join(([f"en ucuz ilan {usd(ask)}"] if ask else []) + ([f"{cnt(n)} ilan"] if n else []))
+        in_en = ", ".join(([f"cheapest listing {usd(ask)}"] if ask else []) + ([f"{cnt(n)} listings"] if n else []))
+        now_tr = (f"; şu an {cnt(n)} satıcı var, en ucuzu {usd(ask)}" if ask and n else
+                  f"; en ucuz ilan {usd(ask)}" if ask else f"; şu an {cnt(n)} ilan var" if n else "")
+        now_en = (f"; {cnt(n)} sellers right now, cheapest at {usd(ask)}" if ask and n else
+                  f"; cheapest listing {usd(ask)}" if ask else f"; {cnt(n)} listings right now" if n else "")
         b.add("price_now", {"price", "summary", "daily"}, 9, [
-            (f"**{name}** Skinport'ta **{usd(sp['price'])}** civarında el değiştiriyor "
-             f"(en ucuz ilan {usd(sp.get('min_price'))}, {sp.get('listings') or 0} ilan).",
-             f"**{name}** changes hands around **{usd(sp['price'])}** on Skinport "
-             f"(cheapest listing {usd(sp.get('min_price'))}, {sp.get('listings') or 0} listings)."),
-            (f"Güncel piyasa: **{name}** için son satışların ortası **{usd(sp['price'])}**; "
-             f"şu an {sp.get('listings') or 0} satıcı var, en ucuzu {usd(sp.get('min_price'))}.",
-             f"Current market: recent sales of **{name}** center on **{usd(sp['price'])}**; "
-             f"{sp.get('listings') or 0} sellers right now, cheapest at {usd(sp.get('min_price'))}."),
+            (f"**{name}** Skinport'ta **{usd(sp['price'])}** civarında el değiştiriyor"
+             + (f" ({in_tr})." if in_tr else "."),
+             f"**{name}** changes hands around **{usd(sp['price'])}** on Skinport"
+             + (f" ({in_en})." if in_en else ".")),
+            (f"Güncel piyasa: **{name}** için son satışların ortası **{usd(sp['price'])}**{now_tr}.",
+             f"Current market: recent sales of **{name}** center on **{usd(sp['price'])}**{now_en}."),
         ])
     elif sp.get("min_price") or sp.get("suggested_price"):
         b.add("price_now", {"price", "summary", "daily"}, 9, [
@@ -388,12 +505,19 @@ def item_facts(ctx: dict, message: str, lang: str, rng: random.Random) -> list:
         first, last = pts[0]["price"], pts[-1]["price"]
         tot = (last / first - 1) * 100 if first else None
         b.add("d_week", {"daily", "history"}, 9, [
-            (f"Son günler ({src_tr}): {chain}. {len(diffs)} günün {up_n} tanesinde artış, {dn_n} tanesinde düşüş; toplamda {pc(tot, lang)}.",
-             f"Recent days ({src_en}): {chain}. Up on {up_n} of {len(diffs)} days, down on {dn_n}; {pc(tot, lang)} in total."),
+            (f"Son kayıtlar ({src_tr}): {chain}. {len(diffs)} değişimin {up_n} tanesi artış, {dn_n} tanesi düşüş; toplamda {pc(tot, lang)}.",
+             f"Recent records ({src_en}): {chain}. Up {up_n} of {len(diffs)} times, down {dn_n}; {pc(tot, lang)} in total."),
         ])
 
-    def move_vs_vol(ch):
-        if ch is None or not vol_d:
+    def day_gap(d0, d1):
+        try:
+            return (date.fromisoformat(str(d1)[:10]) - date.fromisoformat(str(d0)[:10])).days
+        except ValueError:
+            return 1
+
+    def move_vs_vol(ch, gap=1):
+        # Kayıtlar arasında gün atlanmışsa bu bir günlük hareket değildir
+        if ch is None or not vol_d or gap > 1:
             return
         ratio = abs(ch) / vol_d if vol_d else 0
         if ratio >= 2:
@@ -417,16 +541,21 @@ def item_facts(ctx: dict, message: str, lang: str, rng: random.Random) -> list:
         vtr = vin = ""
         if dly.get("volume_last_day") is not None:
             prev_v = dly.get("volume_prev_day")
-            vtr = f" O gün Steam'de {dly['volume_last_day']} adet satıldı" + (f" (önceki gün {prev_v})." if prev_v is not None else ".")
-            vin = f" {dly['volume_last_day']} sold on Steam that day" + (f" (previous day {prev_v})." if prev_v is not None else ".")
+            vtr = f" O gün Steam'de {cnt(dly['volume_last_day'])} adet satıldı" + (f" (önceki gün {prev_v})." if prev_v is not None else ".")
+            vin = f" {cnt(dly['volume_last_day'])} sold on Steam that day" + (f" (previous day {prev_v})." if prev_v is not None else ".")
         word_tr = "yükseldi" if ch1 > 0.3 else "düştü" if ch1 < -0.3 else "neredeyse hiç değişmedi"
         word_en = "rose" if ch1 > 0.3 else "fell" if ch1 < -0.3 else "barely moved"
-        b.add("d_change", {"daily", "price"}, 10, [
-            (f"Günlük bazda {nick} {word_tr}: {dshort(dly['prev_date'], lang)} {usd(dly['prev_price'])} → {dshort(dly['date'], lang)} **{usd(dly['price'])}** ({pc(ch1, lang)}).{vtr}",
-             f"Day over day {nick} {word_en}: {dshort(dly['prev_date'], lang)} {usd(dly['prev_price'])} → {dshort(dly['date'], lang)} **{usd(dly['price'])}** ({pc(ch1, lang)}).{vin}"),
+        gap = day_gap(dly["prev_date"], dly["date"])
+        lead_tr = f"Günlük bazda {nick}" if gap <= 1 else f"Son iki fiyat kaydı arasında ({gap} gün) {nick}"
+        lead_en = f"Day over day {nick}" if gap <= 1 else f"Between the last two price records ({gap} days apart) {nick}"
+        if gap <= 1 or abs(ch1) <= 40:   # uzun boşlukta aşırı sıçrama: kaynak değişmiş, hareket sayma
+            b.add("d_change", {"daily", "price"}, 10 if gap <= 1 else 5, [
+            (f"{lead_tr} {word_tr}: {dshort(dly['prev_date'], lang)} {usd(dly['prev_price'])} → {dshort(dly['date'], lang)} **{usd(dly['price'])}** ({pc(ch1, lang)}).{vtr}",
+             f"{lead_en} {word_en}: {dshort(dly['prev_date'], lang)} {usd(dly['prev_price'])} → {dshort(dly['date'], lang)} **{usd(dly['price'])}** ({pc(ch1, lang)}).{vin}"),
         ])
-        week_line(dly.get("last_7_days") or [], "Steam günlük medyan", "Steam daily median")
-        move_vs_vol(ch1)
+        if not flat_series:
+            week_line(dly.get("last_7_days") or [], "Steam günlük medyan", "Steam daily median")
+        move_vs_vol(ch1, gap)
     elif len(own) >= 2:
         p0, p1 = own[-2], own[-1]
         ch1 = (p1["price"] / p0["price"] - 1) * 100 if p0["price"] else None
@@ -440,7 +569,7 @@ def item_facts(ctx: dict, message: str, lang: str, rng: random.Random) -> list:
              f"By the site's own daily records (Skinport): {dshort(p0['date'], lang)} {usd(p0['price'])} → {dshort(p1['date'], lang)} **{usd(p1['price'])}** ({pc(ch1, lang)}).{note_en}"),
         ])
         week_line(own, "Skinport günlük kayıt", "Skinport daily record")
-        move_vs_vol(ch1)
+        move_vs_vol(ch1, day_gap(p0["date"], p1["date"]))
 
     if sp:
         v24, v7 = sp.get("volume_24h") or 0, sp.get("volume_7d") or 0
@@ -464,14 +593,14 @@ def item_facts(ctx: dict, message: str, lang: str, rng: random.Random) -> list:
             ])
         elif v7 or sp.get("volume_30d"):
             b.add("d_sp24", {"daily", "liquidity"}, 8, [
-                (f"Skinport'ta son 24 saatte satış yok (7 günde {v7}, 30 günde {sp.get('volume_30d') or 0} satış). Bu kadar az işlemde günlük fiyat değişimi pek anlam taşımaz.",
-                 f"No Skinport sales in the last 24 hours ({v7} in 7 days, {sp.get('volume_30d') or 0} in 30). With so few trades a daily price change means little."),
+                (f"Skinport'ta son 24 saatte satış yok (7 günde {v7}, 30 günde {cnt(sp.get('volume_30d') or 0)} satış). Bu kadar az işlemde günlük fiyat değişimi pek anlam taşımaz.",
+                 f"No Skinport sales in the last 24 hours ({v7} in 7 days, {cnt(sp.get('volume_30d') or 0)} in 30). With so few trades a daily price change means little."),
             ])
     live = ctx.get("live_steam") or {}
-    if live.get("volume_24h") or live.get("median_sale_24h"):
+    if (live.get("volume_24h") or live.get("median_sale_24h")) and not live.get("outdated"):
         b.add("d_steam24", {"daily", "liquidity", "price"}, 8, [
-            (f"Steam'in kendi 24 saatlik özeti: {live.get('volume_24h') or '?'} satış, medyan {usd(live.get('median_sale_24h'))}, en ucuz ilan {usd(live.get('lowest_listing'))}.",
-             f"Steam's own 24h summary: {live.get('volume_24h') or '?'} sales, median {usd(live.get('median_sale_24h'))}, cheapest listing {usd(live.get('lowest_listing'))}."),
+            (f"Steam'in kendi 24 saatlik özeti: {cnt(live.get('volume_24h') or '?')} satış, medyan {usd(live.get('median_sale_24h'))}, en ucuz ilan {usd(live.get('lowest_listing'))}.",
+             f"Steam's own 24h summary: {cnt(live.get('volume_24h') or '?')} sales, median {usd(live.get('median_sale_24h'))}, cheapest listing {usd(live.get('lowest_listing'))}."),
         ])
 
     # 2) Fiyat hikâyesi (momentum) ----------------------------------
@@ -506,6 +635,12 @@ def item_facts(ctx: dict, message: str, lang: str, rng: random.Random) -> list:
                      f"The slide continues: {a} in 7 days, {m} in 30 days."),
                     (f"Satıcılar baskın; haftalık {a}, aylık {m}.",
                      f"Sellers dominate; {a} weekly, {m} monthly.")]
+        elif c7v >= 3:
+            opts = [(f"Son 7 günde {a} yükseldi; 30 günlük değişim {m}.",
+                     f"It rose {a} over the last 7 days; the 30-day change is {m}.")]
+        elif c7v <= -3:
+            opts = [(f"Son 7 günde {a} geriledi; 30 günlük değişim {m}.",
+                     f"It fell {a} over the last 7 days; the 30-day change is {m}.")]
         elif c7 is None:
             opts = [(f"Son 7 günde satış verisi yok; 30 günlük değişim {m}.",
                      f"No sales data for the last 7 days; the 30-day change is {m}.")]
@@ -523,23 +658,40 @@ def item_facts(ctx: dict, message: str, lang: str, rng: random.Random) -> list:
         # "Neden düştü/çıktı?": hareket piyasa geneliyle mi aynı, skine mi özgü?
         mkt = ctx.get("_market_median_7d")
         if c7 is not None and mkt is not None and "events" in detect(message):
+            # Piyasa medyanı Skinport'tan gelir: skinin değişimi de aynı kaynaktan alınır
+            c7v = sp["change_7d"] if sp.get("change_7d") is not None else c7v
+            a = pc(c7v, lang)
             diff = c7v - mkt
+            asked_drop = re.search(r"(\bdus|\bcak|ucuzla|\bdrop|\bfall|\bfell|\bdown\b|crash)", fold_msg)
+            asked_rise = re.search(r"(\byuksel|\bart|\bcikt|pahalan|\bzam|\brise|\brose|\bgo(ne)? up|\bup\b)", fold_msg)
             if abs(c7v) < 1.5:
                 why_tr = f"Aslında bu hafta belirgin bir hareket yok ({a}); piyasa geneli {pc(mkt, lang)}."
                 why_en = f"There's no real move this week ({a}); the overall market is {pc(mkt, lang)}."
-            elif abs(diff) <= max(2.0, abs(c7v) * 0.4):
+            elif c7v * mkt > 0 and abs(diff) <= max(2.0, abs(c7v) * 0.4):
                 why_tr = (f"Bu haftaki {a} hareketin büyük kısmı **piyasa genelinden** geliyor: tüm likit skinlerin medyanı "
                           f"{pc(mkt, lang)}. Yani skine özgü bir haber yerine genel alım/satım havası etkili görünüyor.")
                 why_en = (f"Most of this week's {a} move is **market-wide**: the median liquid skin did {pc(mkt, lang)}. "
                           f"So the general mood, not skin-specific news, looks like the driver.")
             else:
-                side_tr = "daha sert düştü" if diff < 0 else "daha iyi gitti"
-                side_en = "fell harder" if diff < 0 else "did better"
-                why_tr = (f"Bu skin bu hafta piyasadan {side_tr} ({a}, piyasa medyanı {pc(mkt, lang)}); fark skine özgü. "
+                if c7v > 0:
+                    side_tr, side_en = (("piyasa düşerken yükseldi", "rose while the market fell") if mkt < 0 else
+                                        ("piyasadan daha çok yükseldi", "rose more than the market") if diff > 0 else
+                                        ("piyasadan daha az yükseldi", "rose less than the market"))
+                else:
+                    side_tr, side_en = (("piyasa yükselirken düştü", "fell while the market rose") if mkt > 0 else
+                                        ("piyasadan daha sert düştü", "fell harder than the market") if diff < 0 else
+                                        ("piyasadan daha az düştü", "fell less than the market"))
+                why_tr = (f"Bu skin bu hafta {side_tr} ({a}, piyasa medyanı {pc(mkt, lang)}); fark skine özgü. "
                           f"Olası sebepler: arzın artması (ilan sayısı), ilgi kayması, yakındaki olaylar ya da az satışla oluşan sert fiyatlar.")
-                why_en = (f"This skin {side_en} than the market this week ({a} vs a market median of {pc(mkt, lang)}); the gap is skin-specific. "
+                why_en = (f"This skin {side_en} this week ({a} vs a market median of {pc(mkt, lang)}); the gap is skin-specific. "
                           f"Likely causes: more supply (listings), shifting interest, nearby events, or thin sales moving the price.")
-            b.add("why_move", {"events"}, 10, [(why_tr, why_en)])
+            if asked_drop and c7v >= 1.5:
+                why_tr = f"Son 7 günde düşüş yok, tersine {a}. " + why_tr
+                why_en = f"It hasn't dropped in the last 7 days; it's {a}. " + why_en
+            elif asked_rise and c7v <= -1.5:
+                why_tr = f"Son 7 günde yükseliş yok, tersine {a}. " + why_tr
+                why_en = f"It hasn't risen in the last 7 days; it's {a}. " + why_en
+            b.add("why_move", {"events"}, 10, [(why_tr, why_en)], first=True)
 
     # 3) Yıllık aralıktaki yeri --------------------------------------
     lo, hi = y.get("lowest_price"), y.get("highest_price")
@@ -564,8 +716,12 @@ def item_facts(ctx: dict, message: str, lang: str, rng: random.Random) -> list:
     # 4) Zirve / dip -------------------------------------------------
     ath, atl = ind.get("all_time_high"), ind.get("all_time_low")
     if has_series and ath and price:
-        off = (price / ath - 1) * 100
-        opts = [(f"Tüm zamanların zirvesi {usd(ath)} ({month_name(ind.get('all_time_high_date'), lang)}); şu an zirvenin {pc(abs(off), lang, signed=False)} altında. "
+        off = min(0.0, (price / ath - 1) * 100)
+        if off > -0.5:
+            opts = [(f"Şu an kayıtlardaki en yüksek seviyesinde ({usd(ath)}); en dip {usd(atl)} ({month_name(ind.get('all_time_low_date'), lang)}).",
+                     f"It's at its highest recorded level right now ({usd(ath)}); the low was {usd(atl)} ({month_name(ind.get('all_time_low_date'), lang)}).")]
+        else:
+            opts = [(f"Tüm zamanların zirvesi {usd(ath)} ({month_name(ind.get('all_time_high_date'), lang)}); şu an zirvenin {pc(abs(off), lang, signed=False)} altında. "
                  f"En dip {usd(atl)} ({month_name(ind.get('all_time_low_date'), lang)}).",
                  f"All-time high: {usd(ath)} ({month_name(ind.get('all_time_high_date'), lang)}); it's now {pc(abs(off), lang, signed=False)} below it. "
                  f"All-time low: {usd(atl)} ({month_name(ind.get('all_time_low_date'), lang)})."),
@@ -683,9 +839,9 @@ def item_facts(ctx: dict, message: str, lang: str, rng: random.Random) -> list:
         direction = T("yükseliş", "a rise") if (ch or 0) > 1 else T("düşüş", "a drop") if (ch or 0) < -1 else T("yatay seyir", "a flat path")
         b.add("fc30", {"forecast", "summary", "timing"}, 8, [
             (f"30 günlük tahmin ({fc30.get('target_date')}): **{usd(fc30.get('predicted_price'))}** ({pc(ch, lang)}), yani {direction}. "
-             f"%90 ihtimalle {usd(lo90)} – {usd(hi90)} arasında kalması bekleniyor.",
+             f"Modelin %90 aralığı {usd(lo90)} – {usd(hi90)}; bu bir olasılık hesabı, garanti değil.",
              f"30-day forecast ({fc30.get('target_date')}): **{usd(fc30.get('predicted_price'))}** ({pc(ch, lang)}), i.e. {direction}. "
-             f"There's a 90% chance it stays between {usd(lo90)} and {usd(hi90)}."),
+             f"The model's 90% range is {usd(lo90)} – {usd(hi90)}; that's an estimate, not a guarantee."),
             (f"Model bir ay sonrası için {direction} öngörüyor: {usd(fc30.get('predicted_price'))} ({pc(ch, lang)}). "
              f"Kötü senaryo {usd(lo90)}, iyi senaryo {usd(hi90)}.",
              f"The model sees {direction} a month out: {usd(fc30.get('predicted_price'))} ({pc(ch, lang)}). "
@@ -812,13 +968,13 @@ def item_facts(ctx: dict, message: str, lang: str, rng: random.Random) -> list:
             parts_tr.append(f"Steam'de günde ~{per_day} satış")
             parts_en.append(f"~{per_day} sales a day on Steam")
         if sp.get("volume_30d"):
-            parts_tr.append(f"Skinport'ta 30 günde {sp['volume_30d']} satış")
-            parts_en.append(f"{sp['volume_30d']} sales in 30 days on Skinport")
+            parts_tr.append(f"Skinport'ta 30 günde {cnt(sp['volume_30d'])} satış")
+            parts_en.append(f"{cnt(sp['volume_30d'])} sales in 30 days on Skinport")
         supply = ""
         supply_en = ""
-        if sp.get("supply_days"):
-            supply = f" Skinport'taki {sp.get('listings')} ilan, mevcut satış hızıyla ~{sp['supply_days']:.0f} günde erir."
-            supply_en = f" The {sp.get('listings')} Skinport listings would clear in ~{sp['supply_days']:.0f} days at the current pace."
+        if sp.get("supply_days") and sp.get("listings"):
+            supply = f" Skinport'taki {cnt(sp['listings'])} ilan, mevcut satış hızıyla ~{sp['supply_days']:.0f} günde erir."
+            supply_en = f" The {cnt(sp['listings'])} Skinport listings would clear in ~{sp['supply_days']:.0f} days at the current pace."
         liq = ind.get("liquidity")
         liq_word = tx(liq, lang) if liq else _L(lang, LIQ_SP.get(sp.get("liquidity"), ("?", "?")))
         b.add("liq", {"liquidity", "risk"}, 6, [
@@ -892,8 +1048,8 @@ def item_facts(ctx: dict, message: str, lang: str, rng: random.Random) -> list:
             liquid = max(wears, key=lambda w: w.get("volume_30d") or 0)
             if liquid.get("volume_30d"):
                 b.add("wear_liquid", {"wear", "liquidity"}, 4, [
-                    (f"En çok el değiştiren aşınma {ws(liquid['wear'])} (30 günde {liquid['volume_30d']} satış); satması en kolay olan bu.",
-                     f"The most traded wear is {ws(liquid['wear'])} ({liquid['volume_30d']} sales in 30 days); the easiest one to resell."),
+                    (f"En çok el değiştiren aşınma {ws(liquid['wear'])} (30 günde {cnt(liquid['volume_30d'])} satış); satması en kolay olan bu.",
+                     f"The most traded wear is {ws(liquid['wear'])} ({cnt(liquid['volume_30d'])} sales in 30 days); the easiest one to resell."),
                 ])
         if asked_wear and asked_wear != cur_wear:
             hit = next((w for w in wears if w["wear"] == asked_wear), None)
@@ -903,9 +1059,9 @@ def item_facts(ctx: dict, message: str, lang: str, rng: random.Random) -> list:
                 dtxt = (T(f" (seçili {ws(cur_wear)} sürümüne göre {pc(diff, lang)})", f" ({pc(diff, lang)} vs the selected {ws(cur_wear)})")
                         if diff is not None and cur_wear else "")
                 b.add("wear_specific", {"wear", "price"}, 11, [
-                    (f"**{ws(asked_wear)}**: Skinport'ta {usd(hit['price'])}{dtxt}; 7 günde {pc(hit.get('change_7d'), lang)}, 30 günde {hit.get('volume_30d') or 0} satış.",
-                     f"**{ws(asked_wear)}**: {usd(hit['price'])} on Skinport{dtxt}; {pc(hit.get('change_7d'), lang)} over 7 days, {hit.get('volume_30d') or 0} sales in 30 days."),
-                ])
+                    (f"**{ws(asked_wear)}**: Skinport'ta {usd(hit['price'])}{dtxt}; 7 günde {pc(hit.get('change_7d'), lang)}, 30 günde {cnt(hit.get('volume_30d') or 0)} satış.",
+                     f"**{ws(asked_wear)}**: {usd(hit['price'])} on Skinport{dtxt}; {pc(hit.get('change_7d'), lang)} over 7 days, {cnt(hit.get('volume_30d') or 0)} sales in 30 days."),
+                ], first=True)
     fl = prof.get("float")
     if fl:
         miss = fl.get("missing_wears") or []
@@ -931,7 +1087,7 @@ def item_facts(ctx: dict, message: str, lang: str, rng: random.Random) -> list:
             opts = [(f"Float aralığı {fl['min']:.2f} – {fl['max']:.2f}; tüm aşınmalar mevcut ({shares}).",
                      f"Float range {fl['min']:.2f} – {fl['max']:.2f}; every wear exists ({shares}).")]
             prio = 4
-        b.add("wear_float", {"wear", "info"}, prio, opts)
+        b.add("wear_float", {"wear", "info"}, prio, opts, first=prio == 16)
 
     # 27) StatTrak / Souvenir ----------------------------------------
     vs = prof.get("variants_same_wear") or {}
@@ -1050,7 +1206,18 @@ def item_facts(ctx: dict, message: str, lang: str, rng: random.Random) -> list:
              f"You hold {inv['quantity']} (avg buy {usd(inv['avg_buy_price'])}); after the Steam fee your P/L is **{usd(inv['profit_after_steam_fee'])}**."),
         ])
     bought = parse_bought_price(message)
-    if bought and price and not TL_RE.search(message):
+    in_tl = bool(bought and TL_RE.search(fold_msg) and not BUDGET_RE.search(fold_msg))
+    rate = fx_rate_fn() if in_tl and fx_rate_fn else None
+    paid_tl = bought if rate else None
+    if rate:
+        bought = bought / rate
+    if bought and price and (rate or not in_tl):
+        qty = parse_quantity(message)
+        tl_tr = " (" + f"{paid_tl:,.0f}".replace(",", ".") + f" ₺, bugünkü kurla: 1 $ = {rate:.2f} ₺)" if rate else ""
+        tl_en = f" ({paid_tl:,.0f} TRY at today's rate, $1 = {rate:.2f})" if rate else ""
+        net_all = (price / STEAM_FEE - bought) * qty
+        qty_tr = f" {qty} adet için toplam **{usd(net_all)}** (yazdığın fiyatı tanesi saydım)." if qty > 1 else ""
+        qty_en = f" For {qty} units that's **{usd(net_all)}** in total (taking your price as per unit)." if qty > 1 else ""
         net_steam = price / STEAM_FEE
         pl = net_steam - bought
         pl_pct = (net_steam / bought - 1) * 100
@@ -1060,12 +1227,12 @@ def item_facts(ctx: dict, message: str, lang: str, rng: random.Random) -> list:
             sp_line_tr = f" Skinport'ta (~%8 komisyon) satarsan ~{usd(net_sp)} alırsın ({pc((net_sp / bought - 1) * 100, lang)})."
             sp_line_en = f" Selling on Skinport (~8% fee) nets ~{usd(net_sp)} ({pc((net_sp / bought - 1) * 100, lang)})."
         b.add("profit_calc", {"profit"}, 12, [
-            (f"Alış fiyatın {usd(bought)} ise: bugün Steam'de {usd(price)} fiyatından satınca eline ~{usd(net_steam)} geçer → **{usd(pl)}** ({pc(pl_pct, lang)}).{sp_line_tr}"
+            (f"Alış fiyatın {usd(bought)}{tl_tr} ise: bugün Steam'de {usd(price)} fiyatından satınca eline ~{usd(net_steam)} geçer → **{usd(pl)}** ({pc(pl_pct, lang)}).{qty_tr}{sp_line_tr}"
              f" Başa baş için Steam fiyatının {usd(bought * STEAM_FEE)} olması gerekir.",
-             f"If you paid {usd(bought)}: selling on Steam at {usd(price)} nets ~{usd(net_steam)} → **{usd(pl)}** ({pc(pl_pct, lang)}).{sp_line_en}"
+             f"If you paid {usd(bought)}{tl_en}: selling on Steam at {usd(price)} nets ~{usd(net_steam)} → **{usd(pl)}** ({pc(pl_pct, lang)}).{qty_en}{sp_line_en}"
              f" To break even the Steam price needs to reach {usd(bought * STEAM_FEE)}."),
-        ])
-    elif bought and TL_RE.search(message):
+        ], first=True)
+    elif bought and in_tl:
         b.add("profit_calc", {"profit"}, 12, [
             ("Hesabı USD üzerinden yapıyorum; alış fiyatını dolar olarak yazarsan (ör. '80 dolara aldım') kâr/zararı Steam kesintisiyle hesaplarım.",
              "I calculate in USD; give the buy price in dollars (e.g. 'bought at $80') and I'll work out P/L after the Steam fee."),
@@ -1075,8 +1242,8 @@ def item_facts(ctx: dict, message: str, lang: str, rng: random.Random) -> list:
     dq = ctx.get("data_quality") or {}
     if dq.get("history_start"):
         b.add("data_quality", {"reliability", "history"}, 3, [
-            (f"Analiz {dq['history_start']} tarihinden beri {dq.get('total_points')} günlük fiyata dayanıyor.",
-             f"The analysis uses {dq.get('total_points')} daily prices going back to {dq['history_start']}."),
+            (f"Analiz {dq['history_start']} tarihinden beri {cnt(dq.get('total_points'))} günlük fiyata dayanıyor.",
+             f"The analysis uses {cnt(dq.get('total_points'))} daily prices going back to {dq['history_start']}."),
         ])
     elif not has_series and prof:
         b.add("data_quality", {"reliability", "forecast"}, 6, [
@@ -1172,6 +1339,14 @@ def market_facts(ctx: dict, message: str, lang: str, rng: random.Random, seen_co
     items = [i for i in ctx.get("items") or [] if not i.get("no_data")]
     allm = ctx.get("all_market") or {}
     rows = ctx.get("_rows") or []
+    if asks_certainty(message):
+        b.add("no_guarantee", {"forecast", "signal", "invest", "profit", "risk"}, 15, [
+            ("**Kesin bir şey söyleyemem:** hiçbir skinin fiyatı garanti değildir ve yarın ne olacağını kimse bilemez. "
+             "Aşağıdakiler geçmiş verilerden çıkan olasılıklar, söz değil.",
+             "**I can't promise anything:** no skin's price is guaranteed and nobody knows what happens tomorrow. "
+             "What follows are odds from past data, not a promise."),
+        ], first=True)
+
     def page(key):
         return sum(n for k, n in seen_counts.items() if k.split(":")[0] == key)
 
@@ -1180,9 +1355,12 @@ def market_facts(ctx: dict, message: str, lang: str, rng: random.Random, seen_co
         med = allm.get("median_change_7d")
         mood = (T("alıcılı", "bullish") if (allm["up"] > allm["down"] * 1.2) else
                 T("satıcılı", "bearish") if (allm["down"] > allm["up"] * 1.2) else T("kararsız", "mixed"))
+        # Yükselen + düşen + yatay aynı kümedendir (haftada 5+ satış). "liquid" başka bir küme: yanına yazılmaz.
+        flat = allm.get("flat") or 0
+        counted = allm["up"] + allm["down"] + flat
         b.add("m_breadth", {"summary", "gainers", "losers", "fallback"}, 9, [
-            (f"Tüm piyasa ({allm.get('total'):,} ürün) bu hafta **{mood}**: likit {allm['liquid']:,} skinden yükselişte olan {allm['up']:,}, düşüşte olan {allm['down']:,}; medyan haftalık değişim {pc(med, lang)}.",
-             f"The whole market ({allm.get('total'):,} items) is **{mood}** this week: of {allm['liquid']:,} liquid skins, {allm['up']:,} are up and {allm['down']:,} down; median weekly change {pc(med, lang)}."),
+            (f"Tüm piyasa ({allm.get('total'):,} ürün) bu hafta **{mood}**: haftada en az 5 kez satılan {counted:,} skinden {allm['up']:,} tanesi yükselişte, {allm['down']:,} tanesi düşüşte, {flat:,} tanesi yatay; medyan haftalık değişim {pc(med, lang)}.",
+             f"The whole market ({allm.get('total'):,} items) is **{mood}** this week: of {counted:,} skins sold at least 5 times a week, {allm['up']:,} are up, {allm['down']:,} down and {flat:,} flat; median weekly change {pc(med, lang)}."),
             (f"Genel hava {mood}: yükselen {allm['up']:,}, düşen {allm['down']:,}, yatay {allm.get('flat', 0):,} (medyan {pc(med, lang)} / 7 gün).",
              f"Overall mood is {mood}: {allm['up']:,} rising, {allm['down']:,} falling, {allm.get('flat', 0):,} flat (median {pc(med, lang)} / 7d)."),
         ])
@@ -1257,7 +1435,7 @@ def market_facts(ctx: dict, message: str, lang: str, rng: random.Random, seen_co
             ch = r.get("change_24h")
             return (f"- {r['market_hash_name']}: {usd(r.get('price'))}"
                     + (f" (24{'s' if lang == 'tr' else 'h'} {pc(ch, lang)})" if ch is not None else "")
-                    + T(f", {r.get('volume_24h')} satış", f", {r.get('volume_24h')} sales") + extra)
+                    + T(f", {cnt(r.get('volume_24h'))} satış", f", {cnt(r.get('volume_24h'))} sales") + extra)
 
         def d_list(key, tags, prio, title_opts, pool, size=5):
             if not pool:
@@ -1284,8 +1462,8 @@ def market_facts(ctx: dict, message: str, lang: str, rng: random.Random, seen_co
         cs = dly.get("cases") or {}
         if cs.get("most_sold"):
             hot_c = cs["most_sold"][0]
-            bits_tr = [f"en çok satılan {hot_c['market_hash_name']} ({hot_c.get('volume_24h')} satış, {usd(hot_c.get('price'))})"]
-            bits_en = [f"most sold {hot_c['market_hash_name']} ({hot_c.get('volume_24h')} sales, {usd(hot_c.get('price'))})"]
+            bits_tr = [f"en çok satılan {hot_c['market_hash_name']} ({cnt(hot_c.get('volume_24h'))} satış, {usd(hot_c.get('price'))})"]
+            bits_en = [f"most sold {hot_c['market_hash_name']} ({cnt(hot_c.get('volume_24h'))} sales, {usd(hot_c.get('price'))})"]
             if cs.get("gainer") and (cs["gainer"].get("change_24h") or 0) > 0:
                 bits_tr.append(f"en çok artan {cs['gainer']['market_hash_name']} ({pc(cs['gainer']['change_24h'], lang)})")
                 bits_en.append(f"top riser {cs['gainer']['market_hash_name']} ({pc(cs['gainer']['change_24h'], lang)})")
@@ -1330,7 +1508,7 @@ def market_facts(ctx: dict, message: str, lang: str, rng: random.Random, seen_co
     ranked_block("m_traded", {"traded", "liquidity"}, 7,
                  [("En çok el değiştirenler (30 gün)", "Most traded (30 days)")],
                  allm.get("most_traded_long") or allm.get("most_traded") or [],
-                 lambda r: T(f", {r.get('volume_30d')} satış", f", {r.get('volume_30d')} sales"))
+                 lambda r: T(f", {cnt(r.get('volume_30d'))} satış", f", {cnt(r.get('volume_30d'))} sales"))
 
     # Ucuz / pahalı adaylar (likit olanlar)
     cat = None
@@ -1358,22 +1536,25 @@ def market_facts(ctx: dict, message: str, lang: str, rng: random.Random, seen_co
                      [(f"Pahalı görünen likit skinler{scope_tr}", f"Liquid skins looking expensive{scope_en}")],
                      dear, lambda r: T(f", puan {r['signal']['score']:+}", f", score {r['signal']['score']:+}"))
 
+    low = parse_budget_low(message) if budget else None
     if budget:
-        pool = [r for r in liquid if 0.6 * budget <= r["price"] <= budget]
+        floor = low or 0.6 * budget
+        pool = [r for r in liquid if floor <= r["price"] <= budget]
         if len(pool) < 5:
             # Bıçak/eldiven gibi az satılan kategorilerde orta likiditeyle sınırlı kalma
             extra = [r for r in rows if r.get("liquidity") == "low" and (r.get("volume_30d") or 0) >= 8
-                     and 0.6 * budget <= (r.get("price") or 0) <= budget and (not cat or r.get("category") == cat)]
+                     and floor <= (r.get("price") or 0) <= budget and (not cat or r.get("category") == cat)]
             pool += [r for r in extra if r not in pool]
         not_dear = [r for r in pool if r["signal"]["key"] != "expensive"]
         if len(not_dear) >= 3:
             pool = not_dear
         pool.sort(key=lambda r: (-(r["signal"]["score"]), -r["volume_30d"]))
         bkey = f"m_budget{('_' + cat) if cat else ''}_{int(budget)}"
+        span = f"{usd(low)} – {usd(budget)}" if low else usd(budget)
         if pool:
             ranked_block(bkey, {"budget", "signal"}, 12,
-                         [(f"{usd(budget)} bütçeyle, satışı bol ve sinyali iyi olanlar{scope_tr}",
-                           f"With a {usd(budget)} budget, well-traded options with the best signal{scope_en}")],
+                         [(f"{span} bütçeyle, satışı bol ve sinyali iyi olanlar{scope_tr}",
+                           f"With a {span} budget, well-traded options with the best signal{scope_en}")],
                          pool, lambda r: T(f", sinyal {_L(lang, SIGNAL_SP[r['signal']['key']])}",
                                            f", signal {_L(lang, SIGNAL_SP[r['signal']['key']])}"))
         else:
@@ -1433,18 +1614,18 @@ def market_facts(ctx: dict, message: str, lang: str, rng: random.Random, seen_co
         nth_tr = "" if p == 0 else f" (sıralamada {p + 1}.)"
         nth_en = "" if p == 0 else f" (#{p + 1} in the ranking)"
         b.add(f"m_trend_top:{p}", {"trending", "fallback"}, 12, [
-            (f"Bugünün en revaçta skini{scope_tr}{nth_tr}: **{top['market_hash_name']}**: son 24 saatte {top.get('volume_24h')} satış, ortası {usd(top['price'])}{mv_tr}. Haftada {top.get('volume_7d')} kez el değiştirmiş.",
-             f"Today's most in-demand skin{scope_en}{nth_en}: **{top['market_hash_name']}**: {top.get('volume_24h')} sales in 24 hours, median {usd(top['price'])}{mv_en}. It changed hands {top.get('volume_7d')} times this week."),
-            (f"Günün gözdesi{scope_tr}{nth_tr} **{top['market_hash_name']}**: 24 saatte {top.get('volume_24h')} kez satılmış ({usd(top['price'])}){mv_tr}.",
-             f"Pick of the day{scope_en}{nth_en}: **{top['market_hash_name']}**, sold {top.get('volume_24h')} times in 24 hours ({usd(top['price'])}){mv_en}."),
+            (f"Bugünün en revaçta skini{scope_tr}{nth_tr}: **{top['market_hash_name']}**: son 24 saatte {cnt(top.get('volume_24h'))} satış, ortası {usd(top['price'])}{mv_tr}. Haftada {cnt(top.get('volume_7d'))} kez el değiştirmiş.",
+             f"Today's most in-demand skin{scope_en}{nth_en}: **{top['market_hash_name']}**: {cnt(top.get('volume_24h'))} sales in 24 hours, median {usd(top['price'])}{mv_en}. It changed hands {cnt(top.get('volume_7d'))} times this week."),
+            (f"Günün gözdesi{scope_tr}{nth_tr} **{top['market_hash_name']}**: 24 saatte {cnt(top.get('volume_24h'))} kez satılmış ({usd(top['price'])}){mv_tr}.",
+             f"Pick of the day{scope_en}{nth_en}: **{top['market_hash_name']}**, sold {cnt(top.get('volume_24h'))} times in 24 hours ({usd(top['price'])}){mv_en}."),
         ])
         paged_list("m_trend24", {"trending"}, 9,
                    [(f"Son 24 saatte en çok satılanlar{scope_tr}", f"Most sold in the last 24 hours{scope_en}"),
                     (f"Bugün en çok el değiştirenler{scope_tr}", f"Changing hands the most today{scope_en}")],
-                   hot, lambda r: T(f", 24s {r.get('volume_24h')} satış", f", {r.get('volume_24h')} sales/24h"))
-    surge = [r for r in scope_pool if r.get("volume_7d", 0) >= 12 and r.get("volume_30d", 0) >= 20 and r["price"] >= 1]
-    for r in surge:
-        r["_accel"] = r["volume_7d"] * 30 / 7 / max(1, r["volume_30d"])
+                   hot, lambda r: T(f", 24s {cnt(r.get('volume_24h'))} satış", f", {cnt(r.get('volume_24h'))} sales/24h"))
+    # Satırlar tüm siteyle ortak: üzerlerine yazma, kopyasına ekle
+    surge = [{**r, "_accel": r["volume_7d"] * 30 / 7 / max(1, r["volume_30d"])} for r in scope_pool
+             if r.get("volume_7d", 0) >= 12 and r.get("volume_30d", 0) >= 20 and r["price"] >= 1]
     surge = sorted([r for r in surge if r["_accel"] >= 1.3], key=lambda r: -r["_accel"])
     paged_list("m_hype", {"trending"}, 8,
                [(f"İlgisi hızla artanlar (bu haftaki satış hızı aylık ortalamanın üstünde){scope_tr}",
@@ -1521,12 +1702,12 @@ def market_facts(ctx: dict, message: str, lang: str, rng: random.Random, seen_co
     paged_list("m_cheapest" + (f"_{cat}" if cat else ""), {"cheapest"}, 12,
                [(f"En ucuz{(' ' + cat_tr.get(cat, cat)) if cat else ' (ayda 30+ satışı olan) skinler'}",
                  f"Cheapest{(' ' + cat.lower()) if cat else ' skins (30+ sales a month)'}")],
-               cheapest, lambda r: T(f", ayda {r.get('volume_30d')} satış", f", {r.get('volume_30d')} sales/mo"))
+               cheapest, lambda r: T(f", ayda {cnt(r.get('volume_30d'))} satış", f", {cnt(r.get('volume_30d'))} sales/mo"))
     priciest = sorted([r for r in scope_pool if r.get("volume_30d", 0) >= 1], key=lambda r: -r["price"])
     paged_list("m_priciest" + (f"_{cat}" if cat else ""), {"priciest"}, 12,
                [(f"En pahalı{(' ' + cat_tr.get(cat, cat)) if cat else ' skinler'} (son 30 günde satılmış)",
                  f"Most expensive{(' ' + cat.lower()) if cat else ' skins'} (sold in the last 30 days)")],
-               priciest, lambda r: T(f", ayda {r.get('volume_30d')} satış", f", {r.get('volume_30d')} sales/mo"))
+               priciest, lambda r: T(f", ayda {cnt(r.get('volume_30d'))} satış", f", {cnt(r.get('volume_30d'))} sales/mo"))
 
     # Takip edilen skinler
     if items:
@@ -1593,9 +1774,18 @@ def market_facts(ctx: dict, message: str, lang: str, rng: random.Random, seen_co
     ongoing = [e for e in ctx.get("recent_events") or [] if e.get("end") and e["end"] >= (ctx.get("today") or "")]
     if ongoing:
         e = ongoing[0]
+        kind = fold(f"{e.get('type')} {e.get('title')}")
+        if "major" in kind:
+            note_tr, note_en = ("; Major dönemlerinde souvenir ve çıkartma piyasası hareketlenir",
+                                "; souvenir and sticker markets get busy during Majors")
+        elif "indirim" in kind or "sale" in kind:
+            note_tr, note_en = ("; indirimde oyun almak için skin satanlar artar, etkisi genelde küçük ve geçicidir",
+                                "; more people sell skins to buy games during a sale, and the effect is usually small and short")
+        else:
+            note_tr = note_en = ""
         b.add("m_event", {"events", "summary", "daily"}, 5, [
-            (f"Şu an {tx(e['title'], 'tr')} sürüyor (bitiş {e.get('end')}); Major dönemlerinde souvenir ve çıkartma piyasası hareketlenir.",
-             f"{tx(e['title'], 'en')} is running now (until {e.get('end')}); souvenir and sticker markets get busy during Majors."),
+            (f"Şu an {tx(e['title'], 'tr')} sürüyor (bitiş {e.get('end')}){note_tr}.",
+             f"{tx(e['title'], 'en')} is running now (until {e.get('end')}){note_en}."),
         ])
     elif ctx.get("upcoming_events"):
         e = ctx["upcoming_events"][0]
@@ -1650,7 +1840,7 @@ def weapon_facts(weapon: str, rows: list, lang: str, rng: random.Random, budget=
             (f"En pahalı {weapon} skinleri:\n" + lines, f"Most expensive {weapon} skins:\n" + lines)], bullet=True)
     hot = sorted([r for r in pool if (r.get("volume_24h") or 0) >= 1], key=lambda r: -(r.get("volume_24h") or 0))[:5]
     if hot:
-        lines = "\n".join(_row_line(r, lang, (f", 24s {r.get('volume_24h')} satış" if lang == "tr" else f", {r.get('volume_24h')} sales/24h")) for r in hot)
+        lines = "\n".join(_row_line(r, lang, (f", 24s {cnt(r.get('volume_24h'))} satış" if lang == "tr" else f", {cnt(r.get('volume_24h'))} sales/24h")) for r in hot)
         b.add("w_hot", {"trending"}, 10, [
             (f"Bugün en çok satılan {weapon} skinleri:\n" + lines, f"Most sold {weapon} skins today:\n" + lines)], bullet=True)
     good = sorted([r for r in pool if r.get("liquidity") == "high" and r["signal"]["score"] >= 0],
@@ -1806,7 +1996,8 @@ def _choose(facts, intents, seen_counts, rng, max_n, forced=(), max_lists=2):
         chosen += extra[:room]
     else:
         chosen = fresh[:max_n]
-    if forced:
+    forced = set(forced) | {f.key for f in facts if f.key == "no_guarantee"}
+    if forced & {f.key for f in facts}:
         chosen = [f for f in facts if f.key in forced] + [f for f in chosen if f.key not in forced]
         chosen = chosen[:max(max_n, len(forced))]
     if not chosen:
@@ -1985,13 +2176,21 @@ def small_talk(kind, lang, rng, subject=None):
 def compare_text(a: dict, b: dict, lang: str) -> str:
     """İki skin bağlamını yan yana koyar."""
     T = lambda tr, en: en if lang == "en" else tr
+    # Steam fiyatı Skinport'tan %20-30 yüksektir: birini Steam, ötekini Skinport fiyatıyla
+    # kıyaslamak yanlış sonuç verir. İkisi de Skinport'ta varsa ikisi de oradan alınır.
+    same_source = all(((c.get("profile") or {}).get("skinport") or {}).get("price") for c in (a, b))
+    both_steam = a.get("last_price") is not None and b.get("last_price") is not None
 
     def pick(ctx):
         prof = ctx.get("profile") or {}
         sp = prof.get("skinport") or {}
+        if same_source:
+            ctx = {"display_name": ctx.get("display_name") or ctx.get("name")}
         ind = ctx.get("indicators") or {}
         fc = ctx.get("forecast_30d") or {}
         sig = ctx.get("signal") or {}
+        if sig.get("score") is None:
+            sig = {}
         price = ctx.get("last_price") or sp.get("price")
         return {
             "name": ctx.get("display_name") or ctx.get("name"),
@@ -2006,7 +2205,8 @@ def compare_text(a: dict, b: dict, lang: str) -> str:
 
     x, y = pick(a), pick(b)
     rows = [
-        (T("Fiyat", "Price"), usd(x["price"]), usd(y["price"])),
+        (T("Fiyat", "Price") + (" (Skinport)" if same_source else " (Steam)" if both_steam else ""),
+         usd(x["price"]), usd(y["price"])),
         (T("7 gün", "7 days"), pc(x["c7"], lang), pc(y["c7"], lang)),
         (T("30 gün", "30 days"), pc(x["c30"], lang), pc(y["c30"], lang)),
         (T("30 günlük tahmin", "30-day forecast"), pc(x["fc"], lang), pc(y["fc"], lang)),
@@ -2016,15 +2216,23 @@ def compare_text(a: dict, b: dict, lang: str) -> str:
     lines = [f"**{x['name']}** vs **{y['name']}**"]
     lines += [f"- {label}: {va} | {vb}" for label, va, vb in rows]
     notes = []
-    if x["c30"] is not None and y["c30"] is not None:
+    if not same_source and not both_steam:
+        notes.append(T("Dikkat: iki fiyat farklı pazarlardan (Steam ve Skinport) geliyor, birebir kıyaslanmaz.",
+                       "Note: the two prices come from different markets (Steam and Skinport), so they aren't directly comparable."))
+    if x["c30"] is not None and y["c30"] is not None and x["c30"] != y["c30"]:
         better = x if x["c30"] > y["c30"] else y
-        notes.append(T(f"Son 30 günde daha güçlü olan {better['name']}.", f"{better['name']} has been stronger over 30 days."))
+        if better["c30"] < 0:
+            notes.append(T(f"Son 30 günde ikisi de düştü; daha az düşen {better['name']}.",
+                           f"Both fell over 30 days; {better['name']} fell less."))
+        else:
+            notes.append(T(f"Son 30 günde daha güçlü olan {better['name']}.", f"{better['name']} has been stronger over 30 days."))
     if x["liq"] and y["liq"]:
         liq = x if x["liq"] > y["liq"] else y
         notes.append(T(f"Satması daha kolay olan {liq['name']} (daha çok satış).", f"{liq['name']} is easier to resell (more sales)."))
-    if x["fc"] is not None and y["fc"] is not None:
+    if x["fc"] is not None and y["fc"] is not None and x["fc"] != y["fc"]:
         f = x if x["fc"] > y["fc"] else y
-        notes.append(T(f"Trend/tahmin tarafında öndeki {f['name']}.", f"{f['name']} leads on trend/forecast."))
+        notes.append(T(f"30 günlük trend ikisinde de aşağı; {f['name']} için beklenen düşüş daha küçük.",
+                       f"The 30-day trend points down for both; the expected drop is smaller for {f['name']}.") if f["fc"] < 0 else T(f"Trend/tahmin tarafında öndeki {f['name']}.", f"{f['name']} leads on trend/forecast."))
     if notes:
         lines.append("\n" + " ".join(notes))
     return "\n".join(lines)

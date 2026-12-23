@@ -148,3 +148,20 @@ html.sp-standalone .x-toast-box { bottom: max(16px, env(safe-area-inset-bottom))
 @media (display-mode: standalone) {
     html { -webkit-tap-highlight-color: transparent; }
 }
+
+/* Telefonda şerit alçak dursun (tablo görünsün), düğmeler parmakla rahat basılsın */
+@media (max-width: 480px) {
+    .sp-install-bar { padding: 8px 6px 8px 10px; gap: 10px; }
+    .sp-install-bar img { width: 32px; height: 32px; }
+    .sp-install-text span { display: none; }
+    .sp-install-go { height: 44px; }
+    .sp-install-x { width: 44px; height: 44px; }
+}
+/* iPhone uygulamasının içinde "uygulamayı yükle" önerilmez */
+html.sp-native .sp-install-btn, html.sp-native .sp-install-bar { display: none !important; }
+
+/* Telefonda yükleme şeridi açıkken altında kalan yüzen düğmeler gizlenir (sınıfı pwa.js ekler). */
+@media (max-width: 640px) { html.sp-install-open .ai-fab, html.sp-install-open .kl-totop { visibility: hidden; } }
+/* En dar telefonlar: yazı sığsın diye simge gizlenir */
+.sp-install-text b { white-space: nowrap; }
+@media (max-width: 350px) { .sp-install-bar img { display: none; } }

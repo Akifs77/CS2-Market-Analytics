@@ -10,7 +10,7 @@ let priceChart = null;
 let returnsChart = null;
 let forecastChart = null;
 let currentDays = 7;
-let currentForecastDays = 7;
+let currentForecastDays = 30;   // ana tahmin 30 günlüktür; sinyal de bunu kullanır
 
 let analyticsRequestId = 0;
 let chartRequestId = 0;
@@ -80,6 +80,43 @@ function formatDate(value) {
     });
 }
 
+// Yeni metinler iki dilde burada yazılır; gösterildikleri öğelerde data-no-i18n vardır.
+function ipText(tr, en) {
+    return window.I18N && I18N.lang === "en" ? en : tr;
+}
+
+const IP_DAY = 86400000;
+
+// Kayıt tarihleri UTC gününü gösterir ("2026-12-13T00:00:00+00:00"); yerel saate
+// çevrilirse batıdaki ziyaretçi her noktayı bir gün önce görür.
+function dayKey(value) {
+    const date = value instanceof Date ? value : parseDate(value);
+    return date ? date.toISOString().slice(0, 10) : "";
+}
+
+function shiftDay(key, days) {
+    return new Date(Date.parse(key + "T00:00:00Z") + days * IP_DAY).toISOString().slice(0, 10);
+}
+
+function dayDiff(from, to) {
+    return Math.round((Date.parse(to + "T00:00:00Z") - Date.parse(from + "T00:00:00Z")) / IP_DAY);
+}
+
+function formatDay(key, style = "short") {
+    const options = style === "full" ? { day: "numeric", month: "long", year: "numeric" }
+        : style === "month" ? { month: "short", year: "numeric" }
+            : { day: "numeric", month: "short" };
+    return new Date(key + "T00:00:00Z").toLocaleDateString(
+        window.I18N ? I18N.locale : "tr-TR", { ...options, timeZone: "UTC" });
+}
+
+function percentText(value, digits = 1) {
+    const n = Number(value);
+    if (!Number.isFinite(n)) return "--";
+    const body = Math.abs(n).toFixed(digits);
+    return (Number(body) === 0 ? "" : n > 0 ? "+" : "-") + body + "%";
+}
+
 function getSortedHistory(records) {
     return [...records]
         .filter(record =>
@@ -98,304 +135,384 @@ function getSortedHistory(records) {
    CHART INITIALIZATION
    ========================================== */
 
-function initializeCharts() {
-    const priceCanvas = getElement("priceChart");
-    const returnsCanvas = getElement("returnsChart");
+// Arka arkaya en az bu kadar gün kayıt yoksa çizgi kesik çizilir: kayıt yokken
+// düz çizgi, o günlerde fiyat biliniyormuş gibi görünür.
+const IP_GAP_DAYS = 3;
 
+function isLightTheme() {
+    return document.documentElement.dataset.theme === "light";
+}
+
+// Çizgi renkleri temaya göre okunur (beyaz ortalama çizgisi açık temada görünmüyordu).
+function chartColor(name) {
+    const light = isLightTheme();
+    return {
+        price: light ? "#8a6a00" : "#f5c518",
+        actual: light ? "#2b3038" : "#e9edf2",
+        average7: light ? "#5a6069" : "#c9d0d9",
+        average30: light ? "#1f6fc4" : "#4aa3ff",
+        band: light ? "rgba(138, 106, 0, 0.16)" : "rgba(245, 197, 24, 0.16)",
+        bandEdge: light ? "rgba(138, 106, 0, 0.55)" : "rgba(245, 197, 24, 0.5)",
+        up: light ? "#15814e" : "#2ecc71",
+        down: light ? "#c4372e" : "#e74c3c",
+        surface: light ? "#fbfbf9" : "#15171b"
+    }[name];
+}
+
+// Kayıt olmayan günlerin üstünden geçen parça kesik çizilir.
+const gapSegment = {
+    borderDash: context => {
+        if (!context.p0.skip && !context.p1.skip) return undefined;
+        const data = context.chart.data.datasets[context.datasetIndex].data;
+        const empty = index => index >= 0 && index < data.length && data[index] === null;
+        let from = context.p0.skip ? context.p0DataIndex : context.p1DataIndex;
+        let to = from;
+        while (empty(from - 1)) from--;
+        while (empty(to + 1)) to++;
+        return to - from + 1 >= IP_GAP_DAYS ? [2, 5] : undefined;
+    }
+};
+
+function chartAxes(formatTick) {
+    return {
+        x: {
+            ticks: { color: "#a0a0a0", maxTicksLimit: 8, maxRotation: 0, autoSkipPadding: 12 },
+            grid: { display: false }
+        },
+        y: {
+            ticks: { color: "#a0a0a0", maxTicksLimit: 7, callback: formatTick },
+            grid: { color: "rgba(255,255,255,0.07)" }
+        }
+    };
+}
+
+function chartOptions(formatTick, tooltip) {
+    return {
+        responsive: true,
+        maintainAspectRatio: false,
+        animation: false,
+        interaction: { intersect: false, mode: "index" },
+        plugins: { legend: { display: false }, tooltip },
+        scales: chartAxes(formatTick)
+    };
+}
+
+function tooltipTitle(items) {
+    const first = items[0];
+    const day = first && first.chart.$eventDates && first.chart.$eventDates[first.dataIndex];
+    return day ? formatDay(day, "full") : first ? first.label : "";
+}
+
+function newChart(canvas, config) {
+    const old = Chart.getChart(canvas);
+    if (old) old.destroy();
+    return new Chart(canvas, config);
+}
+
+function initializeCharts() {
     if (typeof Chart === "undefined") {
         console.error("Chart.js yüklenemedi.");
+        const text = ipText("Grafik çizilemedi (grafik dosyası yüklenemedi). Sayılar aşağıda.",
+            "The chart could not be drawn (the chart file did not load). The numbers are below.");
+        ["chartMessage", "returnsMessage", "forecastMessage"].forEach(id => setChartMessage(id, text));
         return;
     }
 
-    // PRICE CHART
-    if (priceCanvas) {
-        priceChart = new Chart(priceCanvas, {
-            type: "line",
-
-            data: {
-                labels: [],
-                datasets: [
-                    {
-                        label: "Steam Market Price",
-                        data: [],
-                        borderColor: "#f5c518",
-                        backgroundColor: "rgba(245, 197, 24, 0.12)",
-                        borderWidth: 2,
-                        fill: true,
-                        tension: 0.35,
-                        pointRadius: 3,
-                        pointHoverRadius: 6
-                    },
-                    {
-                        label: "7 Günlük Ort.",
-                        data: [],
-                        borderColor: "#ffffff",
-                        borderWidth: 1.5,
-                        borderDash: [6, 5],
-                        pointRadius: 0,
-                        fill: false,
-                        tension: 0.3
-                    },
-                    {
-                        label: "30 Günlük Ort.",
-                        data: [],
-                        borderColor: "#4aa3ff",
-                        borderWidth: 1.5,
-                        pointRadius: 0,
-                        fill: false,
-                        tension: 0.3,
-                        spanGaps: true
-                    }
-                ]
-            },
-
-            options: {
-                responsive: true,
-                maintainAspectRatio: false,
-
-                interaction: {
-                    intersect: false,
-                    mode: "index"
-                },
-
-                plugins: {
-                    legend: {
-                        labels: {
-                            color: "#ffffff"
-                        }
-                    },
-
-                    tooltip: {
-                        callbacks: {
-                            label: function (context) {
-                                return context.dataset.label + ": " +
-                                    formatPrice(context.raw);
-                            }
-                        }
-                    }
-                },
-
-                scales: {
-                    x: {
-                        ticks: {
-                            color: "#a0a0a0"
-                        },
-                        grid: {
-                            color: "rgba(255,255,255,0.05)"
-                        }
-                    },
-
-                    y: {
-                        ticks: {
-                            color: "#a0a0a0",
-                            callback: function (value) {
-                                return formatPrice(value);
-                            }
-                        },
-                        grid: {
-                            color: "rgba(255,255,255,0.05)"
-                        }
-                    }
-                }
-            }
-        });
-    }
-
-    // RETURNS CHART
-    if (returnsCanvas) {
-        returnsChart = new Chart(returnsCanvas, {
-            type: "bar",
-
-            data: {
-                labels: [],
-                datasets: [
-                    {
-                        label: "Price Change (%)",
-                        data: [],
-                        backgroundColor: [],
-                        borderRadius: 5
-                    }
-                ]
-            },
-
-            options: {
-                responsive: true,
-                maintainAspectRatio: false,
-
-                plugins: {
-                    legend: {
-                        labels: {
-                            color: "#ffffff"
-                        }
-                    },
-
-                    tooltip: {
-                        callbacks: {
-                            label: function (context) {
-                                return "%" + Number(context.raw).toFixed(2);
-                            }
-                        }
-                    }
-                },
-
-                scales: {
-                    x: {
-                        ticks: {
-                            color: "#a0a0a0"
-                        },
-                        grid: {
-                            display: false
-                        }
-                    },
-
-                    y: {
-                        ticks: {
-                            color: "#a0a0a0",
-                            callback: value => "%" + value
-                        },
-                        grid: {
-                            color: "rgba(255,255,255,0.05)"
-                        }
-                    }
-                }
-            }
-        });
-    }
-
-    // FORECAST CHART
+    const priceCanvas = getElement("priceChart");
+    const returnsCanvas = getElement("returnsChart");
     const forecastCanvas = getElement("forecastChart");
 
-    if (forecastCanvas) {
-        forecastChart = new Chart(forecastCanvas, {
-            type: "line",
+    if (priceCanvas) {
+        const line = (label, color, extra) => ({
+            label, data: [], fill: false, tension: 0, spanGaps: true, segment: gapSegment,
+            borderColor: () => chartColor(color), backgroundColor: () => chartColor(color),
+            borderWidth: 1.5, pointRadius: 0, ...extra
+        });
 
+        priceChart = newChart(priceCanvas, {
+            type: "line",
             data: {
                 labels: [],
                 datasets: [
+                    line(ipText("Steam fiyatı", "Steam price"), "price", { borderWidth: 2.25, pointHoverRadius: 6 }),
+                    line(ipText("7 günlük ortalama", "7-day average"), "average7", { borderDash: [6, 5] }),
+                    line(ipText("30 günlük ortalama", "30-day average"), "average30")
+                ]
+            },
+            options: chartOptions(value => formatPrice(value), {
+                callbacks: {
+                    title: tooltipTitle,
+                    label: context => `${context.dataset.label}: ${formatPrice(context.raw)}`
+                }
+            })
+        });
+
+        renderChartLegend("priceChartLegend", priceChart);
+        makeChartReadable(priceChart);
+    }
+
+    if (returnsCanvas) {
+        returnsChart = newChart(returnsCanvas, {
+            type: "bar",
+            data: { labels: [], datasets: [{ label: ipText("Değişim", "Change"), data: [], borderRadius: 2, borderWidth: 1.5 }] },
+            options: chartOptions(value => percentText(value, 0), {
+                callbacks: {
+                    title: tooltipTitle,
+                    label: context => {
+                        const days = context.chart.$gaps?.[context.dataIndex] || 1;
+                        return percentText(context.raw, 2) + (days > 1
+                            ? ipText(` (${days} günde, arada kayıt yok)`, ` (over ${days} days, no records between)`) : "");
+                    }
+                }
+            })
+        });
+
+        makeChartReadable(returnsChart);
+    }
+
+    if (forecastCanvas) {
+        const edge = extra => ({
+            data: [], pointRadius: 0, pointHoverRadius: 0, borderWidth: 1, tension: 0,
+            borderColor: () => chartColor("bandEdge"), backgroundColor: () => chartColor("band"), ...extra
+        });
+
+        forecastChart = newChart(forecastCanvas, {
+            type: "line",
+            data: {
+                labels: [],
+                datasets: [
+                    edge({ label: ipText("Aralığın altı", "Low end"), fill: false }),
+                    edge({ label: ipText("Aralığın üstü", "High end"), fill: "-1" }),
                     {
-                        label: "Alt tahmin aralığı",
-                        data: [],
-                        borderColor: "rgba(245, 197, 24, 0)",
-                        backgroundColor: "rgba(245, 197, 24, 0)",
-                        pointRadius: 0,
-                        borderWidth: 0
+                        label: ipText("Orta tahmin", "Middle estimate"), data: [], fill: false, tension: 0,
+                        borderColor: () => chartColor("price"), backgroundColor: () => chartColor("price"),
+                        borderWidth: 2, borderDash: [7, 5], pointRadius: 0, pointHoverRadius: 6
                     },
                     {
-                        label: "Üst tahmin aralığı",
-                        data: [],
-                        borderColor: "rgba(245, 197, 24, 0)",
-                        backgroundColor: "rgba(245, 197, 24, 0.12)",
-                        pointRadius: 0,
-                        borderWidth: 0,
-                        fill: "-1"
-                    },
-                    {
-                        label: "Tahmini fiyat",
-                        data: [],
-                        borderColor: "#f5c518",
-                        backgroundColor: "rgba(245, 197, 24, 0.08)",
-                        borderWidth: 2,
-                        borderDash: [7, 5],
-                        pointRadius: 2,
-                        pointHoverRadius: 6,
-                        tension: 0.25,
-                        fill: false
-                    },
-                    {
-                        label: "Gerçek fiyat (son 60 gün)",
-                        data: [],
-                        borderColor: "#e9edf2",
-                        borderWidth: 1.5,
-                        pointRadius: 0,
-                        tension: 0.2,
-                        fill: false
+                        label: ipText("Gerçek fiyat", "Actual price"), data: [], fill: false, tension: 0,
+                        spanGaps: true, segment: gapSegment,
+                        borderColor: () => chartColor("actual"), backgroundColor: () => chartColor("actual"),
+                        borderWidth: 1.75, pointRadius: 0, pointHoverRadius: 5
                     }
                 ]
             },
-
-            options: {
-                responsive: true,
-                maintainAspectRatio: false,
-
-                interaction: {
-                    intersect: false,
-                    mode: "index"
-                },
-
-                plugins: {
-                    legend: {
-                        labels: {
-                            color: "#ffffff",
-                            filter: function (item) {
-                                return item.text !== "Alt tahmin aralığı" &&
-                                    item.text !== "Üst tahmin aralığı";
-                            }
-                        }
-                    },
-
-                    tooltip: {
-                        callbacks: {
-                            label: function (context) {
-                                if (context.raw === null || context.raw === undefined) return null;
-                                if (context.datasetIndex === 3) {
-                                    return "Gerçek fiyat: " + formatPrice(context.raw);
-                                }
-                                if (context.datasetIndex !== 2) return null;
-                                const lower = context.chart.data.datasets[0].data[context.dataIndex];
-                                const upper = context.chart.data.datasets[1].data[context.dataIndex];
-                                return "Tahmini fiyat: " + formatPrice(context.raw) +
-                                    (lower !== upper ? `  (%90 aralık ${formatPrice(lower)} – ${formatPrice(upper)})` : "");
-                            }
-                        }
-                    }
-                },
-
-                scales: {
-                    x: {
-                        ticks: {
-                            color: "#a0a0a0"
-                        },
-                        grid: {
-                            color: "rgba(255,255,255,0.05)"
-                        }
-                    },
-
-                    y: {
-                        ticks: {
-                            color: "#a0a0a0",
-                            callback: function (value) {
-                                return formatPrice(value);
-                            }
-                        },
-                        grid: {
-                            color: "rgba(255,255,255,0.05)"
-                        }
+            options: chartOptions(value => formatPrice(value), {
+                filter: item => item.raw !== null && item.raw !== undefined && item.datasetIndex >= 2,
+                callbacks: {
+                    title: tooltipTitle,
+                    label: context => {
+                        const text = `${context.dataset.label}: ${formatPrice(context.raw)}`;
+                        if (context.datasetIndex !== 2) return text;
+                        const low = context.chart.data.datasets[0].data[context.dataIndex];
+                        const high = context.chart.data.datasets[1].data[context.dataIndex];
+                        return low !== high
+                            ? [text, ipText("Olası aralık", "Likely range") + `: ${formatPrice(low)} – ${formatPrice(high)}`]
+                            : text;
                     }
                 }
-            }
+            })
         });
+
+        makeChartReadable(forecastChart);
     }
+}
+
+/* ==========================================
+   GRAFİK: AÇIKLAMA DÜĞMELERİ, KLAVYE, MESAJ
+   ========================================== */
+
+// Tuval içindeki lejant yerine düğmeler: klavyeyle ve ekran okuyucuyla da kullanılır.
+function renderChartLegend(containerId, chart) {
+    const box = getElement(containerId);
+    if (!box) return;
+    box.textContent = "";
+
+    chart.data.datasets.forEach((dataset, index) => {
+        const button = document.createElement("button");
+        const swatch = document.createElement("i");
+        const paint = () => {
+            const color = typeof dataset.borderColor === "function" ? dataset.borderColor() : dataset.borderColor;
+            swatch.style.borderTop = `3px ${dataset.borderDash ? "dashed" : "solid"} ${color}`;
+        };
+        paint();
+        document.addEventListener("cs2:theme", paint);
+        button.type = "button";
+        button.setAttribute("aria-pressed", String(chart.isDatasetVisible(index)));
+        button.append(swatch, dataset.label);
+        button.addEventListener("click", () => {
+            const visible = !chart.isDatasetVisible(index);
+            chart.setDatasetVisibility(index, visible);
+            button.setAttribute("aria-pressed", String(visible));
+            chart.update();
+        });
+        box.appendChild(button);
+    });
+}
+
+// Tema düğmesi (extras.js) data-theme değiştirir: açıklama renkleri de yenilensin.
+new MutationObserver(() => document.dispatchEvent(new CustomEvent("cs2:theme")))
+    .observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+
+// Grafiğe klavyeyle gelinir; sol/sağ ok gün gün gezer, değer ekran okuyucuya da söylenir.
+function makeChartReadable(chart) {
+    const canvas = chart.canvas;
+    canvas.tabIndex = 0;
+    canvas.setAttribute("role", "img");
+    if (!canvas.dataset.ipReady) {
+        canvas.dataset.ipReady = "1";
+        const live = document.createElement("p");
+        live.className = "ip-sr";
+        live.setAttribute("aria-live", "polite");
+        live.setAttribute("data-no-i18n", "");
+        canvas.insertAdjacentElement("afterend", live);
+
+        const current = () => Chart.getChart(canvas);
+        const pointsAt = (c, index) => c.data.datasets
+            .map((dataset, datasetIndex) => ({ datasetIndex, index, value: dataset.data[index] }))
+            .filter(p => p.value !== null && p.value !== undefined && c.isDatasetVisible(p.datasetIndex));
+
+        const select = (c, index) => {
+            const points = index < 0 ? [] : pointsAt(c, index);
+            const active = points.map(({ datasetIndex }) => ({ datasetIndex, index }));
+            const element = points.length ? c.getDatasetMeta(points[0].datasetIndex).data[index] : null;
+            c.setActiveElements(active);
+            c.tooltip.setActiveElements(active, element ? { x: element.x, y: element.y } : { x: 0, y: 0 });
+            c.update("none");
+            c.$keyIndex = index;
+            live.textContent = points.length
+                ? [].concat(c.tooltip.title || [], (c.tooltip.body || []).flatMap(b => b.lines)).join(", ")
+                : "";
+        };
+
+        canvas.addEventListener("keydown", event => {
+            const c = current();
+            if (!c || event.ctrlKey || event.metaKey || event.altKey) return;
+            const last = c.data.labels.length - 1;
+            const step = { ArrowLeft: -1, ArrowRight: 1, Home: 1, End: -1 }[event.key];
+            if (event.key === "Escape") { select(c, -1); return; }
+            if (!step || last < 0) return;
+            event.preventDefault();
+            let index = event.key === "Home" ? 0 : event.key === "End" ? last
+                : (c.$keyIndex ?? -1) < 0 ? last : c.$keyIndex + step;
+            const direction = (c.$keyIndex ?? -1) < 0 && event.key.startsWith("Arrow") ? -1 : step;
+            while (index >= 0 && index <= last && !pointsAt(c, index).length) index += direction;
+            if (index >= 0 && index <= last) select(c, index);
+        });
+        canvas.addEventListener("blur", () => { const c = current(); if (c && (c.$keyIndex ?? -1) >= 0) select(c, -1); });
+    }
+}
+
+// Yükleniyor / boş / hata yazısı; retry verilirse "Tekrar dene" düğmesiyle.
+function setChartMessage(id, text, retry) {
+    const box = getElement(id);
+    if (!box) return;
+    box.setAttribute("data-no-i18n", "");
+    box.hidden = !text;
+    box.textContent = text || "";
+    if (text && retry) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.textContent = ipText("Tekrar dene", "Try again");
+        button.addEventListener("click", () => retry());
+        box.append(" ", button);
+    }
+}
+
+/* ==========================================
+   GÜNLÜK SERİ (takvime göre)
+   ========================================== */
+
+let dailySeries = null;
+
+// Kayıtları takvim günlerine yerleştirir. Kayıt olmayan gün null kalır; ortalamalar
+// Analiz sekmesiyle aynı yöntemle (son bilinen fiyat taşınarak) hesaplanır.
+function buildDailySeries(records) {
+    if (!records.length) return null;
+
+    const byDay = new Map(records.map(record => [dayKey(record.recorded_at), Number(record.price)]));
+    const first = dayKey(records[0].recorded_at);
+    const last = dayKey(records[records.length - 1].recorded_at);
+    const today = dayKey(new Date());
+    // Son kayıt eskiyse eksen bugüne kadar sürsün: boşluk görünür kalır.
+    const end = dayDiff(last, today) > 2 ? today : last;
+    const dates = [];
+    const prices = [];
+    const carried = [];
+    let known = null;
+
+    for (let day = first; day <= end; day = shiftDay(day, 1)) {
+        const price = byDay.has(day) ? byDay.get(day) : null;
+        if (price !== null) known = price;
+        dates.push(day);
+        prices.push(price);
+        carried.push(known);
+    }
+
+    const averages = period => calculateMovingAverage(carried, period, true)
+        .map((value, index) => (prices[index] === null ? null : value));
+
+    return { dates, prices, sma7: averages(7), sma30: averages(30), last };
+}
+
+// Dönemin başı: son kayıt tazeyse ondan, eskiyse bugünden geriye sayılır.
+function periodStart(days) {
+    if (!dailySeries) return "";
+    const today = dayKey(new Date());
+    const anchor = dayDiff(dailySeries.last, today) <= 10 ? dailySeries.last : today;
+    const start = shiftDay(anchor, -days);
+    return start > dailySeries.dates[0] ? start : dailySeries.dates[0];
+}
+
+function periodRecords(days) {
+    if (!dailySeries) return [];
+    const start = periodStart(days);
+    return allPriceHistory.filter(record => dayKey(record.recorded_at) >= start);
+}
+
+// Son kaydın "days" gün öncesine göre değişimi. O güne yakın kayıt yoksa null.
+function changeOver(days) {
+    if (!dailySeries) return null;
+    const { dates, prices, last } = dailySeries;
+    const target = dates.indexOf(shiftDay(last, -days));
+    if (target < 0) return null;
+    const slack = days <= 1 ? 0 : days <= 7 ? 2 : days <= 30 ? 4 : 10;
+    for (let i = target; i >= Math.max(0, target - slack); i--) {
+        if (prices[i]) return (prices[dates.indexOf(last)] / prices[i] - 1) * 100;
+    }
+    return null;
 }
 
 /* ==========================================
    LOAD ITEM DETAILS
    ========================================== */
 
+function showItemHead(item) {
+    setText("itemName", item.name || "Unknown Item");
+    if (item.name) document.title = `${item.name} | SkinPulse`;
+    setText("itemWear", item.wear ? item.wear + " durumunda" : "STANDARD ITEM");
+
+    const image = getElement("itemImage");
+    const url = getSkinImage(item);
+    if (!image || !url) return;
+    image.style.display = "";
+    // Sunucunun verdiği görsel sayfa açılırken konduysa ikinci kez indirme; o yüklenemezse yedeğe geç.
+    if (window.SP_EARLY_IMAGE && image.src === window.SP_EARLY_IMAGE && url !== image.src) {
+        if (!image.complete) {
+            image.addEventListener("error", () => { image.src = url; }, { once: true });
+            return;
+        }
+        if (image.naturalWidth) return;
+    }
+    if (image.src !== new URL(url, document.baseURI).href) image.src = url;
+}
+
 async function loadItemDetails() {
     try {
-        if (!itemId) {
-            throw new Error("Ürün ID bulunamadı.");
-        }
+        let item = await window.SP_ITEM;
 
-        const response = await fetch(
-            `${API_URL}/items/${encodeURIComponent(itemId)}`
-        );
+        if (!item) return;   // "bulunamadı" ekranı gösteriliyor
 
-        if (!response.ok) {
-            throw new Error("Ürün bilgileri alınamadı.");
-        }
-
-        let item = await response.json();
+        showItemHead(item);   // ad ve görsel, yavaş olan canlı fiyatı beklemesin
 
         // Listedeki Steam fiyat bilgilerini de al
         try {
@@ -427,43 +544,25 @@ async function loadItemDetails() {
             console.warn("Steam fiyatı alınamadı:", error);
         }
 
-        // Ürün adı
-        setText("itemName", item.name || "Unknown Item");
-        if (item.name) document.title = `${item.name} | SkinPulse`;
-        setText(
-    "itemWear",
-    item.wear ? item.wear + " durumunda" : "STANDARD ITEM"
-);
-
-        // Görsel
-        const image = getElement("itemImage");
-
-        if (image) {
-            const imageUrl = getSkinImage(item);
-
-            if (imageUrl) {
-                image.src = imageUrl;
-                image.style.display = "";
-            }
-        }
-
         // Fiyat
         const currentPrice =
+            item.lowest_price ??
             item.steam_price ??
             item.price;
 
         setText("itemPrice", formatPrice(currentPrice));
 
         // Değişim
-        setText("itemChange", formatPercent(item.change));
 
         updatePriceStatus(item);
 
     } catch (error) {
         console.error("Item details error:", error);
-        showItemError(error.message);
+        setText("priceMessage", ipText("Fiyat bilgisi yüklenemedi.", "The price could not be loaded."));
     }
-}/* ==========================================
+}
+
+/* ==========================================
    SKIN SPECIFICATIONS
 ========================================== */
 
@@ -652,12 +751,7 @@ async function loadMarketSnapshot() {
             volume ?? "--"
         );
 
-        setText(
-            "detailMarketUpdated",
-            data.fetched_at
-                ? new Date(data.fetched_at).toLocaleString(window.I18N ? I18N.locale : "tr-TR")
-                : "--"
-        );
+        renderPriceAge(data.fetched_at);
 
         setText(
             "marketSnapshotMessage",
@@ -670,7 +764,7 @@ async function loadMarketSnapshot() {
         setText("detailLowestPrice", "--");
         setText("detailMedianPrice", "--");
         setText("detailMarketVolume", "--");
-        setText("detailMarketUpdated", "--");
+        renderPriceAge(null);
 
         setText(
             "marketSnapshotMessage",
@@ -679,6 +773,51 @@ async function loadMarketSnapshot() {
     }
 }
 
+
+/* ==========================================
+   BAŞLIK: DEĞİŞİM VE VERİNİN YAŞI
+========================================== */
+
+let priceFetchedAt = null;
+
+function setChange(id, value) {
+    const element = getElement(id);
+    if (!element) return;
+    element.classList.remove("positive", "negative");
+    element.textContent = value === null ? "--" : percentText(value);
+    const wrap = element.closest("[data-ip-change]");
+    if (wrap) wrap.hidden = value === null;
+    if (value !== null && Math.abs(value) >= 0.05) element.classList.add(value > 0 ? "positive" : "negative");
+}
+
+function renderHeroChanges() {
+    // items.change elle girilmiş eski bir metindir ("+0%"); değişim geçmişten hesaplanır.
+    setChange("itemChange", changeOver(7));
+    setChange("itemChange30", changeOver(30));
+    setChange("itemChange365", changeOver(365));
+}
+
+function ageText(value) {
+    const date = parseDate(value);
+    if (!date) return "--";
+    const minutes = Math.max(0, Math.round((Date.now() - date.getTime()) / 60000));
+    if (minutes < 1) return ipText("az önce", "just now");
+    const format = new Intl.RelativeTimeFormat(window.I18N ? I18N.locale : "tr-TR", { numeric: "always" });
+    if (minutes < 60) return format.format(-minutes, "minute");
+    if (minutes < 48 * 60) return format.format(-Math.round(minutes / 60), "hour");
+    return format.format(-Math.round(minutes / 1440), "day");
+}
+
+function renderPriceAge(fetchedAt) {
+    priceFetchedAt = fetchedAt || null;
+    const element = getElement("detailMarketUpdated");
+    if (!element) return;
+    element.textContent = ageText(priceFetchedAt);
+    const date = parseDate(priceFetchedAt);
+    element.title = date ? date.toLocaleString(window.I18N ? I18N.locale : "tr-TR") : "";
+}
+
+setInterval(() => { if (priceFetchedAt) renderPriceAge(priceFetchedAt); }, 60000);
 
 /* ==========================================
    PRICE PARSER
@@ -707,6 +846,10 @@ function parseMarketPrice(value) {
 function updatePriceStatus(item) {
     const T = text => (window.t ? window.t(text) : text);
     const statusElement = getElement("priceStatus");
+    const estimated = (item.source || item.price_source) === "skinport_estimate" || item.price_status === "skinport";
+    setText("itemPriceLabel", estimated
+        ? ipText("Tahmini Steam fiyatı", "Estimated Steam price")
+        : ipText("Steam fiyatı", "Steam price"));
     const messageElement = getElement("priceMessage");
 
     if (!statusElement) return;
@@ -717,12 +860,12 @@ function updatePriceStatus(item) {
     let label, cls, message;
 
     if (source === "skinport_estimate" || status === "skinport") {
-        label = "SKİNPORT'TAN";
-        cls = "status-live";
+        label = "TAHMİNİ (SKINPORT)";
+        cls = "status-warning";
         const sp = Number(item.skinport_price);
-        message = T("Steam'e ulaşılamadığı için fiyat Skinport'tan hesaplandı ve Steam fiyat düzeyine göre ayarlandı.")
+        message = T("Steam fiyatı alınamadı. Bu, Skinport verisinden hesaplanan bir tahmindir; gerçek Steam fiyatından farklı olabilir.")
             + (Number.isFinite(sp) && sp > 0 ? ` (Skinport: ${formatPrice(sp)})` : "");
-    } else if (source === "steam_cache" || status === "fresh") {
+    } else if (["steam_live", "steam_cache"].includes(source) || (!source && status === "fresh")) {
         label = "CANLI STEAM";
         cls = "status-live";
         message = T("Steam Market'ten alınan güncel fiyat.");
@@ -757,7 +900,11 @@ async function loadPriceHistory() {
             Array.isArray(history) ? history : []
         );
 
-        await changeChart(currentDays);
+        dailySeries = buildDailySeries(allPriceHistory);
+        renderHeroChanges();
+
+        // 7 günde çizilecek kadar kayıt yoksa boş grafik yerine ilk dolu dönemi aç.
+        await changeChart([currentDays, 30, 90, 365].find(days => periodRecords(days).length >= 4) || currentDays);
 
         // Tahmin geçmişten önce yüklendiyse "Gerçek fiyat (son 60 gün)" çizgisi boş kalıyordu.
         if (lastPredictionResult) {
@@ -768,9 +915,12 @@ async function loadPriceHistory() {
         console.error("Price history error:", error);
 
         allPriceHistory = [];
+        dailySeries = null;
 
         updateLocalStats([]);
-        updateChartMessage("Fiyat geçmişi yüklenemedi.");
+        const failed = ipText("Fiyat geçmişi yüklenemedi.", "The price history could not be loaded.");
+        setChartMessage("chartMessage", failed, loadPriceHistory);
+        setChartMessage("returnsMessage", failed, loadPriceHistory);
     }
 }
 
@@ -783,68 +933,93 @@ async function changeChart(days) {
 
     const requestId = ++chartRequestId;
 
-    const now = new Date();
-    const startDate = new Date();
-
-    startDate.setDate(now.getDate() - currentDays);
-
-    const filteredHistory = allPriceHistory.filter(record => {
-        const date = parseDate(record.recorded_at);
-
-        return date &&
-            date >= startDate &&
-            date <= now;
+    document.querySelectorAll(".chart-buttons [data-days]").forEach(button => {
+        const on = Number(button.dataset.days) === currentDays;
+        button.classList.toggle("active", on);
+        button.setAttribute("aria-pressed", String(on));
     });
 
-    const labels = filteredHistory.map(record =>
-        formatDate(record.recorded_at)
-    );
+    const records = periodRecords(currentDays);
+    const from = dailySeries ? dailySeries.dates.indexOf(periodStart(currentDays)) : 0;
+    const part = name => (dailySeries && records.length ? dailySeries[name].slice(from) : []);
+    const dates = part("dates");
+    const long = dates.length > 400;
 
-    const prices = filteredHistory.map(record =>
-        Number(record.price)
-    );
-
-    // Ortalamaları tüm geçmiş üzerinden hesapla ki dönem başında da doğru olsun.
-    const allPrices = allPriceHistory.map(record => Number(record.price));
-    const offset = allPriceHistory.length - filteredHistory.length;
-    const sma7 = calculateMovingAverage(allPrices, 7, true).slice(offset);
-    const sma30 = calculateMovingAverage(allPrices, 30, true).slice(offset);
-
-    // Fiyat grafiği
     if (priceChart) {
-        const dense = prices.length > 90;
-        priceChart.data.labels = labels;
-        priceChart.data.datasets[0].data = prices;
-        priceChart.data.datasets[0].pointRadius = dense ? 0 : 3;
-        priceChart.data.datasets[0].tension = dense ? 0.1 : 0.35;
-        priceChart.data.datasets[1].data = sma7;
-        priceChart.data.datasets[2].data = sma30;
+        const datasets = priceChart.data.datasets;
+        priceChart.data.labels = dates.map(day => formatDay(day, long ? "month" : "short"));
+        datasets[0].data = part("prices");
+        datasets[0].pointRadius = dates.length > 100 ? 0 : 2.5;
+        datasets[1].data = part("sma7");
+        datasets[2].data = part("sma30");
         // Olay işaretleri (extras.js) için her noktanın tarihi.
-        priceChart.$eventDates = filteredHistory.map(record =>
-            String(record.recorded_at).slice(0, 10)
-        );
+        priceChart.$eventDates = dates;
         priceChart.update();
     }
 
-    // Getiri grafiği
-    updateReturnsChart(filteredHistory);
+    updateReturnsChart(records);
+    updateLocalStats(records);
+    describePriceChart(records, dates);
 
-    // Yerel istatistikler
-    updateLocalStats(filteredHistory);
+    const all = currentDays >= 9999;
+    setText("chartPeriodLabel", all ? ipText("Tüm geçmiş", "Full history") : ipText(`Son ${currentDays} gün`, `Last ${currentDays} days`));
+    setText("analysisPeriod", (all ? ipText("Tüm geçmiş", "Full history") : ipText(`Son ${currentDays} gün`, `Last ${currentDays} days`))
+        + (dates.length ? ` · ${formatDay(dates[0], "full")} – ${formatDay(dates[dates.length - 1], "full")}` : ""));
+    setText("chartRecordCount", ipText(`${records.length} günde kayıt var`, `${records.length} days with records`));
 
-    setText("chartPeriodLabel", `${currentDays} Gün`);
-    setText("chartRecordCount", `${filteredHistory.length} kayıt`);
-
-    if (filteredHistory.length === 0) {
-        updateChartMessage(
-            `${currentDays} günlük dönemde fiyat verisi bulunamadı.`
-        );
-    } else {
-        updateChartMessage("");
+    if (typeof Chart !== "undefined") {
+        setChartMessage("chartMessage", records.length ? "" : ipText(
+            "Bu dönemde fiyat kaydı yok. Daha uzun bir dönem seç.",
+            "No price records in this period. Pick a longer one."));
     }
 
     // Eski isteklerin sonuçlarını dikkate alma
     await loadAnalytics(currentDays, requestId);
+}
+
+// Grafiğin söylediğini yazıyla da ver: ekran okuyucu, küçük ekran ve grafik açılmadığında.
+function describePriceChart(records, dates) {
+    const canvas = getElement("priceChart");
+    if (!records.length) {
+        setText("priceChartSummary", "");
+        setText("priceChartNote", "");
+        if (canvas) canvas.setAttribute("aria-label", ipText("Fiyat grafiği: kayıt yok", "Price chart: no records"));
+        return;
+    }
+
+    const prices = records.map(record => Number(record.price));
+    const low = Math.min(...prices);
+    const high = Math.max(...prices);
+    const lowDay = formatDay(dayKey(records[prices.indexOf(low)].recorded_at), dates.length > 330 ? "full" : "short");
+    const highDay = formatDay(dayKey(records[prices.indexOf(high)].recorded_at), dates.length > 330 ? "full" : "short");
+    const first = prices[0];
+    const last = prices[prices.length - 1];
+    const change = percentText((last / first - 1) * 100);
+
+    const summary = ipText(
+        `${formatPrice(first)} → ${formatPrice(last)} (${change}). En düşük ${formatPrice(low)} (${lowDay}), en yüksek ${formatPrice(high)} (${highDay}).`,
+        `${formatPrice(first)} → ${formatPrice(last)} (${change}). Low ${formatPrice(low)} (${lowDay}), high ${formatPrice(high)} (${highDay}).`);
+    setText("priceChartSummary", summary);
+    if (canvas) canvas.setAttribute("aria-label", ipText("Fiyat grafiği. ", "Price chart. ") + summary);
+
+    const notes = [];
+    const axisStart = priceChart ? priceChart.scales.y.min : 0;
+    if (axisStart > 0) notes.push(ipText(`Dikey eksen sıfırdan değil ${formatPrice(axisStart)} değerinden başlar.`,
+        `The vertical axis starts at ${formatPrice(axisStart)}, not at zero.`));
+
+    // En uzun kayıtsız bölüm
+    let gap = { days: 0 };
+    const days = records.map(record => dayKey(record.recorded_at));
+    const lastDay = dates[dates.length - 1];
+    if (lastDay > days[days.length - 1]) days.push(shiftDay(lastDay, 1));
+    for (let i = 1; i < days.length; i++) {
+        const missing = dayDiff(days[i - 1], days[i]) - 1;
+        if (missing > gap.days) gap = { days: missing, from: shiftDay(days[i - 1], 1), to: shiftDay(days[i], -1) };
+    }
+    if (gap.days >= IP_GAP_DAYS) notes.push(ipText(
+        `Kesik çizgi: kayıt olmayan günler (en uzunu ${formatDay(gap.from)} – ${formatDay(gap.to)}, ${gap.days} gün).`,
+        `Dashed line: days without records (longest ${formatDay(gap.from)} – ${formatDay(gap.to)}, ${gap.days} days).`));
+    setText("priceChartNote", notes.join(" "));
 }
 
 /* ==========================================
@@ -870,10 +1045,9 @@ function calculateMovingAverage(data, period = 3, strict = false) {
    ========================================== */
 
 function updateReturnsChart(history) {
-    if (!returnsChart) return;
-
-    const labels = [];
+    const dates = [];
     const returns = [];
+    const gaps = [];
 
     for (let i = 1; i < history.length; i++) {
         const previousPrice = Number(history[i - 1].price);
@@ -881,29 +1055,45 @@ function updateReturnsChart(history) {
 
         if (previousPrice === 0) continue;
 
-        const change =
-            ((currentPrice - previousPrice) / previousPrice) * 100;
-
-        labels.push(formatDate(history[i].recorded_at));
-        returns.push(Number(change.toFixed(2)));
+        const day = dayKey(history[i].recorded_at);
+        dates.push(day);
+        gaps.push(dayDiff(dayKey(history[i - 1].recorded_at), day));
+        returns.push(Number((((currentPrice - previousPrice) / previousPrice) * 100).toFixed(2)));
     }
 
-    returnsChart.data.labels = labels;
-    returnsChart.data.datasets[0].data = returns;
-
-    returnsChart.data.datasets[0].backgroundColor = returns.map(
-        value => value >= 0
-            ? "rgba(46, 204, 113, 0.75)"
-            : "rgba(231, 76, 60, 0.75)"
-    );
-
-    returnsChart.update();
-
-    if (returns.length === 0) {
-        setText("returnsMessage", "Getiri hesaplamak için yeterli veri yok.");
-    } else {
-        setText("returnsMessage", "");
+    if (returnsChart) {
+        const dataset = returnsChart.data.datasets[0];
+        const color = context => chartColor(Number(context.raw) >= 0 ? "up" : "down");
+        returnsChart.data.labels = dates.map(day => formatDay(day, dates.length > 330 ? "month" : "short"));
+        returnsChart.$eventDates = dates;
+        returnsChart.$gaps = gaps;
+        dataset.data = returns;
+        // Birden çok günü kapsayan değişim içi boş çizilir: günlük değişimle karışmasın.
+        dataset.borderColor = color;
+        dataset.backgroundColor = context => (gaps[context.dataIndex] > 1 ? "transparent" : color(context));
+        dataset.borderWidth = dates.length > 120 ? 0.5 : 1.5;
+        returnsChart.update();
     }
+
+    if (typeof Chart !== "undefined") {
+        setChartMessage("returnsMessage", returns.length ? "" : ipText(
+            "Değişim hesaplamak için en az iki günlük kayıt gerekiyor.",
+            "At least two days of records are needed to calculate changes."));
+    }
+
+    let summary = "";
+    if (returns.length) {
+        const best = Math.max(...returns);
+        const worst = Math.min(...returns);
+        const up = returns.filter(value => value > 0).length;
+        const down = returns.filter(value => value < 0).length;
+        summary = ipText(
+            `${up} gün yukarı, ${down} gün aşağı. En sert yükseliş ${percentText(best)} (${formatDay(dates[returns.indexOf(best)])}), en sert düşüş ${percentText(worst)} (${formatDay(dates[returns.indexOf(worst)])}).`,
+            `${up} days up, ${down} days down. Biggest rise ${percentText(best)} (${formatDay(dates[returns.indexOf(best)])}), biggest fall ${percentText(worst)} (${formatDay(dates[returns.indexOf(worst)])}).`)
+            + (gaps.some(days => days > 1) ? ipText(" İçi boş çubuk: arada kayıt olmayan günler var.", " Hollow bar: there are days without records in between.") : "");
+    }
+    setText("returnsSummary", summary);
+    getElement("returnsChart")?.setAttribute("aria-label", ipText("Günlük değişim grafiği. ", "Daily change chart. ") + summary);
 }
 
 /* ==========================================
@@ -1023,66 +1213,15 @@ async function loadAnalytics(days, chartId = chartRequestId) {
             return;
         }
 
-        // Backend verileri
-        if (analytics.lowest_price !== null &&
-            analytics.lowest_price !== undefined) {
-            setText("lowestPrice", formatPrice(analytics.lowest_price));
-        }
-
-        if (analytics.highest_price !== null &&
-            analytics.highest_price !== undefined) {
-            setText("highestPrice", formatPrice(analytics.highest_price));
-        }
-
-        if (analytics.average_price !== null &&
-            analytics.average_price !== undefined) {
-            setText("averagePrice", formatPrice(analytics.average_price));
-        }
-
-        if (analytics.first_price !== null &&
-            analytics.first_price !== undefined) {
-            setText("firstPrice", formatPrice(analytics.first_price));
-        }
-
-        if (analytics.last_price !== null &&
-            analytics.last_price !== undefined) {
-            setText("lastPrice", formatPrice(analytics.last_price));
-        }
-
-        if (analytics.change_percent !== null &&
-            analytics.change_percent !== undefined) {
-            setText(
-                "periodChange",
-                formatPercent(analytics.change_percent)
-            );
-
-            updateTrend(Number(analytics.change_percent));
-        }
-
+        // En düşük, en yüksek, değişim vb. updateLocalStats'ta, grafikte çizilen
+        // kayıtlardan hesaplanır. Sunucunun dönemi bir gün kaydığı için aynı 30 gün
+        // iki sekmede iki farklı değişim gösteriyordu.
         if (analytics.volatility_percent !== null &&
             analytics.volatility_percent !== undefined) {
             setText(
                 "volatility",
                 "%" + Number(analytics.volatility_percent).toFixed(2)
             );
-        }
-
-        if (analytics.data_points !== undefined) {
-            setText("dataPoints", analytics.data_points);
-            setText("insightPoints", analytics.data_points);
-        }
-
-        if (
-            analytics.lowest_price !== null &&
-            analytics.lowest_price !== undefined &&
-            analytics.highest_price !== null &&
-            analytics.highest_price !== undefined
-        ) {
-            const range =
-                Number(analytics.highest_price) -
-                Number(analytics.lowest_price);
-
-            setText("priceRange", formatPrice(range));
         }
 
         renderIndicators(analytics);
@@ -1130,7 +1269,8 @@ function renderIndicators(analytics) {
             "dqSummary",
             `Sadece sitenin kendi kayıtları: ${quality.total_points || 0} gün`
         );
-        if (importButton) importButton.hidden = false;
+        // Aktarma yalnızca site sahibinin kendi bilgisayarında işe yarar.
+        if (importButton) importButton.hidden = !IS_LOCAL_SITE;
     }
 
     setText("dqNotes", (quality.notes || []).join(" "));
@@ -1145,11 +1285,10 @@ function renderIndicators(analytics) {
         return;
     }
 
-    setSignedText("indChange1d", ind.change_1d_percent);
-    setSignedText("indChange7d", ind.change_7d_percent);
-    setSignedText("indChange30d", ind.change_30d_percent);
-    setSignedText("indChange90d", ind.change_90d_percent);
-    setSignedText("indChange365d", ind.change_365d_percent);
+    // O güne yakın kayıt yoksa sunucu daha eski bir fiyatla karşılaştırıyor (1 gün ile
+    // 7 gün aynı sayıyı gösteriyordu); yanlış sayı yerine boş bırak.
+    [1, 7, 30, 90, 365].forEach(days => setSignedText(`indChange${days}d`,
+        dailySeries && changeOver(days) === null ? null : ind[`change_${days}d_percent`]));
 
     setText("indSma7", ind.sma_7 != null ? formatPrice(ind.sma_7) : "--");
     setText("indSma30", ind.sma_30 != null ? formatPrice(ind.sma_30) : "--");
@@ -1213,6 +1352,9 @@ function renderIndicators(analytics) {
     }
 
     setText("indLiquidity", ind.liquidity || "--");
+    const place = ind.liquidity_source === "skinport" ? "Skinport" : "Steam";
+    setText("indLiquidityNote", ipText(`${place}'de ne kadar kolay alınıp satıldığı`, `How easily it is bought and sold on ${place}`)
+        .replace("Skinport'de", "Skinport'ta"));
 
     const badge = getElement("indTrendBadge");
     if (badge) {
@@ -1261,37 +1403,42 @@ async function importSteamHistory() {
    PRICE FORECAST
    ========================================== */
 
-async function loadPrediction(forecastDays = 7) {
+const predictionCache = new Map();
+
+async function fetchPrediction(days) {
+    const cached = predictionCache.get(days);
+    if (cached && Date.now() - cached.at < 10 * 60000) return cached.result;
+
+    const response = await fetch(
+        `${API_URL}/items/${encodeURIComponent(itemId)}/prediction?days=30&forecast_days=${days}&lang=${ipText("tr", "en")}`
+    ).catch(() => null);
+    const result = response && response.ok ? await response.json().catch(() => null) : null;
+
+    if (!result) {
+        throw new Error(ipText("Tahmin şu an alınamadı.", "The forecast is not available right now."));
+    }
+
+    predictionCache.set(days, { at: Date.now(), result });
+    return result;
+}
+
+async function loadPrediction(forecastDays = 30) {
     currentForecastDays = Number(forecastDays);
 
     const requestId = ++forecastRequestId;
-    const message = getElement("forecastMessage");
 
-    if (message) {
-        message.textContent = "Tahmin verileri hesaplanıyor...";
+    if (typeof Chart !== "undefined") {
+        setChartMessage("forecastMessage", ipText("Tahmin hesaplanıyor...", "Calculating the forecast..."));
     }
 
-    // Seçili tahmin süresini görsel olarak belirt.
-    document.querySelectorAll(".forecast-section .chart-buttons button")
-        .forEach(button => {
-            button.classList.toggle(
-                "active",
-                Number(button.getAttribute("onclick").match(/\d+/)?.[0]) === currentForecastDays
-            );
-        });
+    document.querySelectorAll(".forecast-section .chart-buttons button").forEach(button => {
+        const on = Number(button.dataset.forecastDays) === currentForecastDays;
+        button.classList.toggle("active", on);
+        button.setAttribute("aria-pressed", String(on));
+    });
 
     try {
-        const response = await fetch(
-            `${API_URL}/items/${encodeURIComponent(itemId)}/prediction?days=30&forecast_days=${currentForecastDays}&lang=${window.ForecastExplain ? ForecastExplain.lang() : "tr"}`
-        );
-
-        const result = await response.json();
-
-        if (!response.ok) {
-            throw new Error(
-                result.detail || result.message || "Tahmin oluşturulamadı."
-            );
-        }
+        const result = await fetchPrediction(currentForecastDays);
 
         // Daha yeni bir tahmin isteği geldiyse eski sonucu ekrana basma.
         if (requestId !== forecastRequestId) return;
@@ -1307,25 +1454,27 @@ async function loadPrediction(forecastDays = 7) {
         if (requestId !== forecastRequestId) return;
 
         console.error("Prediction error:", error);
+        lastPredictionResult = null;
 
-        setText("forecastCurrentPrice", "--");
-        setText("forecastExpectedPrice", "--");
-        setText("forecastChange", "--");
-        setText("forecastModel", "--");
-        setText("forecastConfidence", "Tahmin aralığı hesaplanamadı");
+        ["forecastCurrentPrice", "forecastExpectedPrice", "forecastChange", "forecastModel", "forecastRange"]
+            .forEach(id => setText(id, "--"));
+        setText("forecastConfidence", "");
+        setText("forecastChartSummary", "");
+        if (window.ForecastExplain) ForecastExplain.render("forecastExplain", null);
+        const models = getElement("forecastModels");
+        if (models) models.hidden = true;
 
-        if (message) {
-            message.textContent = error.message ||
-                "Tahmin verileri alınamadı.";
-        }
+        // Yetersiz veri kalıcıdır; bağlantı hatası için tekrar denenebilir.
+        const retry = error.noData ? null : () => loadPrediction(currentForecastDays);
+        setChartMessage("forecastMessage", error.message, retry);
+        if (currentForecastDays === 30) renderMainForecast(null, error.message);
 
         if (forecastChart) {
             forecastChart.data.labels = [];
-
+            forecastChart.$eventDates = [];
             forecastChart.data.datasets.forEach(dataset => {
                 dataset.data = [];
             });
-
             forecastChart.update();
         }
     }
@@ -1333,142 +1482,170 @@ async function loadPrediction(forecastDays = 7) {
 
 let lastPredictionResult = null;
 
-function renderPrediction(result) {
-    lastPredictionResult = result;
-    const rawPredictions = Array.isArray(result.predictions)
-        ? result.predictions
-        : [];
-
-    const predictions = rawPredictions.map(point => {
-        const predictedPrice = Number(
-            point.predicted_price ??
-            point.predictedPrice ??
-            point.price ??
-            point.prediction
-        );
-
+// Sunucu cevabından ekranda kullanılan sayılar; sayfadaki bütün tahmin yazıları buradan okur.
+function readPrediction(result) {
+    const predictions = (Array.isArray(result.predictions) ? result.predictions : []).map(point => {
+        const price = Number(point.predicted_price ?? point.price);
         return {
-            date: point.date || point.forecast_date || point.recorded_at || "",
-
-            price: predictedPrice,
-
-            lower: Number(
-                point.lower_bound ??
-                point.lower ??
-                point.confidence_lower ??
-                predictedPrice
-            ),
-
-            upper: Number(
-                point.upper_bound ??
-                point.upper ??
-                point.confidence_upper ??
-                predictedPrice
-            )
+            date: String(point.date || "").slice(0, 10),
+            price,
+            lower: Number(point.lower_bound ?? price),
+            upper: Number(point.upper_bound ?? price)
         };
-    }).filter(point =>
-        Number.isFinite(point.price) &&
-        Number.isFinite(point.lower) &&
-        Number.isFinite(point.upper)
-    );
+    }).filter(point => point.date && [point.price, point.lower, point.upper].every(Number.isFinite));
+    const current = Number(result.current_price);
 
-    const currentPrice = Number(
-        result.current_price ??
-        result.currentPrice
-    );
-
-    if (!Number.isFinite(currentPrice) || predictions.length === 0) {
-        throw new Error("Tahmin için yeterli ve geçerli veri bulunamadı.");
+    if (result.success === false || !Number.isFinite(current) || !predictions.length) {
+        const error = new Error(ipText(
+            "Bu skin için tahmin yapılamıyor: yeterli fiyat kaydı yok.",
+            "No forecast for this skin: there are not enough price records."));
+        error.noData = true;
+        throw error;
     }
 
-    const lastPrediction = predictions[predictions.length - 1];
+    const end = predictions[predictions.length - 1];
+    const hasRange = end.upper > end.lower;
+    return {
+        predictions, current, end, hasRange,
+        change: current ? (end.price / current - 1) * 100 : 0,
+        assessment: window.ForecastExplain
+            ? ForecastExplain.assess(result.explanation, {
+                low: hasRange ? end.lower : null, high: hasRange ? end.upper : null, dataDepth: result.data_depth
+            })
+            : null
+    };
+}
 
-    const expectedChange = currentPrice !== 0
-        ? ((lastPrediction.price - currentPrice) / currentPrice) * 100
-        : 0;
+function renderPrediction(result) {
+    const view = readPrediction(result);
+    const { predictions, current, end, hasRange, change } = view;
+    lastPredictionResult = result;
 
-    setText("forecastCurrentPrice", formatPrice(currentPrice));
-    setText("forecastExpectedPrice", formatPrice(lastPrediction.price));
-    setText("forecastChange", formatPercent(expectedChange));
-    setText("forecastModel", result.model || "Linear Regression");
-    setText("forecastPeriod", `${currentForecastDays} GÜNLÜK TAHMİN`);
-
-    const warning = result.warning ||
-        "Tahminler geçmiş fiyat gözlemlerine dayalı istatistiksel tahminlerdir; gelecekteki fiyatları garanti etmez.";
-
-    setText("forecastWarning", warning);
+    setText("forecastCurrentPrice", formatPrice(current));
+    setText("forecastExpectedPrice", formatPrice(end.price));
+    setText("forecastChange", percentText(change));
+    setText("forecastRange", hasRange
+        ? `${formatPrice(end.lower)} – ${formatPrice(end.upper)}`
+        : ipText("hesaplanamadı", "not available"));
+    setText("forecastModel", result.model ? (window.t ? window.t(result.model) : result.model) : "--");
+    setText("forecastPeriod", ipText(`${currentForecastDays} günlük tahmin`, `${currentForecastDays}-day forecast`)
+        + (currentForecastDays === 30 ? "" : ipText(" (sayfanın ana tahmini 30 günlüktür)", " (the page's main forecast is the 30-day one)")));
+    setText("forecastWarning", result.warning ||
+        "Tahminler geçmiş fiyat gözlemlerine dayalı istatistiksel tahminlerdir; gelecekteki fiyatları garanti etmez.");
+    setText("forecastConfidence", view.assessment ? view.assessment.text : "");
 
     // "Bu tahmin neye dayanıyor?" paneli (forecast-explain.js)
     if (window.ForecastExplain) {
-        ForecastExplain.render("forecastExplain", result.explanation || null);
-    }
-
-    const hasConfidenceRange =
-        lastPrediction.lower !== lastPrediction.price ||
-        lastPrediction.upper !== lastPrediction.price;
-
-    if (hasConfidenceRange) {
-        setText(
-            "forecastConfidence",
-            `Son gün için %90 olasılıkla: ${formatPrice(lastPrediction.lower)} – ${formatPrice(lastPrediction.upper)}`
-        );
-    } else {
-        setText(
-            "forecastConfidence",
-            "Belirsizlik aralığı sağlanmadı"
-        );
+        ForecastExplain.render("forecastExplain", result.explanation || null, {
+            low: hasRange ? end.lower : null, high: hasRange ? end.upper : null, dataDepth: result.data_depth
+        });
     }
 
     if (forecastChart) {
-        // Son 60 günlük gerçek fiyatı tahminin önüne ekle.
-        const recent = allPriceHistory.slice(-61, -1);
-        const labels = recent.map(record => formatDate(record.recorded_at));
-        const actualLine = recent.map(record => Number(record.price));
-        const lowerLine = recent.map(() => null);
-        const upperLine = recent.map(() => null);
-        const predictedLine = recent.map(() => null);
+        // Son 60 günün gerçek fiyatı, takvim günleriyle.
+        const base = String(result.last_date || "").slice(0, 10) || shiftDay(predictions[0].date, -1);
+        const start = shiftDay(base, -60);
+        const known = new Map(allPriceHistory.map(record => [dayKey(record.recorded_at), Number(record.price)]));
+        const past = [];
+        for (let day = start; day < base; day = shiftDay(day, 1)) past.push(day);
+        while (past.length && !known.has(past[0])) past.shift();
 
-        labels.push("Bugün");
-        actualLine.push(currentPrice);
-        predictedLine.push(currentPrice);
-        lowerLine.push(currentPrice);
-        upperLine.push(currentPrice);
+        const blank = past.map(() => null);
+        const ahead = predictions.map(() => null);
+        const dates = [...past, base, ...predictions.map(point => point.date)];
+        const sets = forecastChart.data.datasets;
 
-        predictions.forEach(point => {
-            labels.push(
-                formatDate(point.date) !== "--"
-                    ? formatDate(point.date)
-                    : point.date || `Gün ${labels.length}`
-            );
-
-            predictedLine.push(point.price);
-            lowerLine.push(point.lower);
-            upperLine.push(point.upper);
-        });
-
-        forecastChart.data.labels = labels;
-
-        forecastChart.data.datasets[0].data = lowerLine;
-        forecastChart.data.datasets[1].data = upperLine;
-        forecastChart.data.datasets[2].data = predictedLine;
-        forecastChart.data.datasets[3].data = actualLine.concat(
-            predictions.map(() => null)
-        );
-
+        forecastChart.data.labels = dates.map(day =>
+            day === dayKey(new Date()) ? ipText("Bugün", "Today") : formatDay(day));
+        forecastChart.$eventDates = dates;
+        sets[0].data = hasRange ? [...blank, current, ...predictions.map(point => point.lower)] : [];
+        sets[1].data = hasRange ? [...blank, current, ...predictions.map(point => point.upper)] : [];
+        sets[2].data = [...blank, current, ...predictions.map(point => point.price)];
+        sets[3].data = [...past.map(day => known.get(day) ?? null), current, ...ahead];
         forecastChart.update();
     }
 
-    renderModelTable(result);
+    const summary = ipText(
+        `${formatDay(end.date, "full")} için orta tahmin ${formatPrice(end.price)} (${percentText(change)})`,
+        `Middle estimate for ${formatDay(end.date, "full")}: ${formatPrice(end.price)} (${percentText(change)})`)
+        + (hasRange ? ipText(`, olası aralık ${formatPrice(end.lower)} – ${formatPrice(end.upper)}.`,
+            `, likely range ${formatPrice(end.lower)} – ${formatPrice(end.upper)}.`) : ".");
+    setText("forecastChartSummary", summary);
+    getElement("forecastChart")?.setAttribute("aria-label", ipText("Tahmin grafiği. ", "Forecast chart. ") + summary);
 
-    setText("forecastMessage", "");
-}function renderModelTable(result) {
+    renderModelTable(result);
+    if (currentForecastDays === 30) renderMainForecast(view, "", result);
+    if (typeof Chart !== "undefined") setChartMessage("forecastMessage", "");
+}
+
+// Genel Bakış'taki tek ana tahmin: önce aralık, sonra orta değer.
+function renderMainForecast(view, message, result) {
+    const box = getElement("mainForecastBody");
+    if (!box) return;
+    box.textContent = "";
+
+    const add = (tag, className, text, parent = box) => {
+        const node = document.createElement(tag);
+        node.className = className;
+        if (text) node.textContent = text;
+        parent.appendChild(node);
+        return node;
+    };
+
+    if (!view) {
+        add("p", "ip-muted", message);
+        return;
+    }
+
+    const { current, end, hasRange, change, assessment } = view;
+    const flat = result.model_key === "naive";
+    const lead = add("div", "ip-fc-lead");
+    add("strong", "ip-fc-range", hasRange ? `${formatPrice(end.lower)} – ${formatPrice(end.upper)}` : formatPrice(end.price), lead);
+    add("span", "ip-muted", hasRange
+        ? ipText(`Orta tahmin ${formatPrice(end.price)}, bugüne göre ${percentText(change)}`,
+            `Middle estimate ${formatPrice(end.price)}, ${percentText(change)} from today`)
+        : ipText("Aralık hesaplanamadı; bu sayı tek başına güvenilir değil.",
+            "No range could be calculated; this number is not reliable on its own."), lead);
+
+    if (hasRange) {
+        // Çubuk: aralık, orta tahmin ve bugünkü fiyat aynı ölçekte.
+        const min = Math.min(end.lower, current);
+        const max = Math.max(end.upper, current);
+        const pad = (max - min) * 0.06;
+        const at = value => `${((value - min + pad) / (max - min + 2 * pad)) * 100}%`;
+        const bar = add("div", "ip-fc-bar");
+        bar.setAttribute("aria-hidden", "true");
+        const band = add("i", "ip-fc-band", "", bar);
+        band.style.left = at(end.lower);
+        band.style.right = `calc(100% - ${at(end.upper)})`;
+        add("i", "ip-fc-mid", "", bar).style.left = at(end.price);
+        add("i", "ip-fc-now", "", bar).style.left = at(current);
+        const key = add("div", "ip-fc-key");
+        key.setAttribute("aria-hidden", "true");
+        add("span", "ip-fc-key-now", ipText(`Bugün ${formatPrice(current)}`, `Today ${formatPrice(current)}`), key);
+        add("span", "ip-fc-key-mid", ipText("Orta tahmin", "Middle estimate"), key);
+        add("span", "ip-fc-key-band", ipText("Olası aralık", "Likely range"), key);
+    }
+
+    if (assessment) add("p", "ip-fc-conf", assessment.text);
+    add("p", "ip-muted", (flat
+        ? ipText("Hiçbir model “fiyat aynı kalır” varsayımını geçemedi; bu bir yön beklentisi değildir. ",
+            "No model beat the “price stays the same” assumption, so this is not a view on direction. ") : "")
+        + ipText("Kaynak: Steam satış geçmişi. Geçmiş fiyatlardan hesaplanan bir tahmindir, yatırım tavsiyesi değildir.",
+            "Source: Steam sales history. An estimate from past prices, not investment advice."));
+}
+
+function renderModelTable(result) {
     const wrapper = getElement("forecastModels");
     const body = getElement("forecastModelsBody");
     const backtest = result.backtest;
 
     if (!wrapper || !body) return;
 
-    if (!backtest || !backtest.success || !backtest.models) {
+    // Paneldeki "Denenen tüm modeller" aynı tabloyu daha ayrıntılı veriyor.
+    const inPanel = (result.explanation?.model_board || []).length > 0;
+
+    if (!backtest || !backtest.success || !backtest.models || inPanel) {
         wrapper.hidden = true;
         return;
     }
@@ -1606,46 +1783,154 @@ async function loadPredictionAccuracy() {
 }
 
 /* ==========================================
-   CHART MESSAGE
+   BULUNAMADI / AÇILAMADI
    ========================================== */
 
-function updateChartMessage(message) {
-    setText("chartMessage", message);
+// Skin yoksa boş grafikler yerine arama ve bağlantılar gösterilir.
+// itemName'e yazılmaz: kolaylik.js onu "son bakılanlar"a ekliyor.
+function showItemProblem(kind) {
+    const texts = {
+        none: [ipText("Hangi skine bakmak istersin?", "Which skin do you want to see?"),
+            ipText("Bu adreste bir skin seçilmemiş. Aşağıdan ara ya da listeden seç.",
+                "No skin is selected in this address. Search below or pick one from the list.")],
+        missing: [ipText("Bu skin bulunamadı", "This skin was not found"),
+            ipText("Bağlantı eski ya da hatalı olabilir. Aşağıdan arayarak doğru sayfayı bulabilirsin.",
+                "The link may be old or wrong. Search below to find the right page.")],
+        failed: [ipText("Skin bilgisi alınamadı", "The skin could not be loaded"),
+            ipText("Sunucuya şu an ulaşılamıyor. Bağlantını kontrol edip tekrar dene.",
+                "The server cannot be reached right now. Check your connection and try again.")]
+    }[kind];
+
+    document.querySelector(".detail-page")?.classList.add("ip-problem");
+    const box = getElement("itemProblem");
+    if (!box) return;
+    box.hidden = false;
+    setText("itemProblemTitle", texts[0]);
+    setText("itemProblemText", texts[1]);
+    document.title = `${texts[0]} | SkinPulse`;
+
+    const retry = getElement("itemProblemRetry");
+    retry.hidden = kind !== "failed";
+    retry.onclick = () => location.reload();
+
+    getElement("itemProblemForm").addEventListener("submit", event => {
+        event.preventDefault();
+        searchSkins(getElement("itemProblemInput").value.trim());
+    });
+    if (kind !== "failed") loadSuggestions();
 }
 
-/* ==========================================
-   ERROR HANDLING
-   ========================================== */
+function skinLink(name, detail, href) {
+    const row = document.createElement("li");
+    const link = document.createElement("a");
+    const title = document.createElement("b");
+    const note = document.createElement("span");
+    link.href = href;
+    title.textContent = name;
+    note.textContent = detail;
+    link.append(title, note);
+    row.appendChild(link);
+    return row;
+}
 
-function showItemError(message) {
-    console.error(message);
+function showSkinLinks(heading, rows) {
+    setText("itemProblemListTitle", heading);
+    getElement("itemProblemList").replaceChildren(...rows);
+}
 
-    setText("itemName", "Ürün yüklenemedi");
-    setText("priceMessage", message || "Bir hata oluştu.");
+async function searchSkins(query) {
+    if (query.length < 2) return;
+    try {
+        const response = await fetch(`${API_URL}/market/search?limit=8&q=${encodeURIComponent(query)}`);
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const results = (await response.json()).results || [];
+        showSkinLinks(results.length
+            ? ipText("Arama sonuçları", "Search results")
+            : ipText(`“${query}” için sonuç yok`, `No results for “${query}”`),
+        results.map(row => skinLink(row.market_hash_name, row.price ? formatPrice(row.price) : "",
+            row.tracked_id ? `item.html?id=${Number(row.tracked_id)}`
+                : `market.html#skin=${encodeURIComponent(row.market_hash_name)}`)));
+    } catch (error) {
+        console.error("Search error:", error);
+        showSkinLinks(ipText("Arama şu an çalışmıyor. Biraz sonra tekrar dene.", "Search is not working right now. Try again shortly."), []);
+    }
+}
+
+async function loadSuggestions() {
+    try {
+        const response = await fetch(`${API_URL}/items`);
+        if (!response.ok) return;
+        const items = (await response.json()).slice(0, 8);
+        if (!items.length || getElement("itemProblemList").children.length) return;
+        showSkinLinks(ipText("Detaylı sayfası olan skinler", "Skins with a detail page"), items.map(item =>
+            skinLink(item.name + (item.wear ? ` (${item.wear})` : ""), item.price ? formatPrice(item.price) : "",
+                `item.html?id=${Number(item.id)}`)));
+    } catch (error) { /* arama yine çalışır */ }
 }
 
 /* ==========================================
    INITIALIZATION
    ========================================== */
 
-async function initializeItemPage() {
-    if (!itemId) {
-        showItemError("URL içerisinde ürün ID bulunamadı.");
-        return;
+// Sayfanın skini: bulunduysa bilgisi, yoksa null. item-extras.js de bunu bekler.
+window.SP_ITEM = (async () => {
+    if (!/^[1-9]\d{0,9}$/.test(itemId || "")) return { problem: itemId ? "missing" : "none" };
+    try {
+        const response = await fetch(`${API_URL}/items/${encodeURIComponent(itemId)}`);
+        if (response.status === 404 || response.status === 422) return { problem: "missing" };
+        if (!response.ok) return { problem: "failed" };
+        return { item: await response.json() };
+    } catch (error) {
+        return { problem: "failed" };
     }
+})().then(async found => {
+    if (document.readyState === "loading") {
+        await new Promise(resolve => document.addEventListener("DOMContentLoaded", resolve, { once: true }));
+    }
+    if (found.item) return found.item;
+    showItemProblem(found.problem);
+    return null;
+});
+
+function setupBackLink() {
+    // Marketten gelindiyse geri git: kaydırma yeri ve filtreler korunur.
+    let fromMarket = false;
+    try {
+        const from = new URL(document.referrer);
+        fromMarket = from.origin === location.origin && from.pathname.endsWith("/market.html");
+    } catch (error) { /* doğrudan açılmış */ }
+    if (!fromMarket || history.length < 2) return;
+    document.querySelectorAll(".back-link").forEach(link => link.addEventListener("click", event => {
+        if (event.ctrlKey || event.metaKey || event.shiftKey || event.button) return;
+        event.preventDefault();
+        history.back();
+    }));
+}
+
+function translateStaticTexts() {
+    // item.html içindeki yeni metinler: Türkçesi sayfada, İngilizcesi data-ip-en'de.
+    if (!window.I18N || I18N.lang !== "en") return;
+    document.querySelectorAll("[data-ip-en]").forEach(element => {
+        element.textContent = element.dataset.ipEn;
+    });
+}
+
+async function initializeItemPage() {
+    translateStaticTexts();
+    setupBackLink();
+
+    const item = await window.SP_ITEM;
+    if (!item) return;
 
     initializeCharts();
 
     await Promise.all([
-    loadItemDetails(),
-    loadPriceHistory(),
-    loadPrediction(7),
-    loadSkinSpecifications(
-        await fetch(`${API_URL}/items/${encodeURIComponent(itemId)}`)
-            .then(response => response.json())
-    ),
-    loadMarketSnapshot()
-]);
+        loadItemDetails(),
+        loadPriceHistory(),
+        loadPrediction(currentForecastDays),
+        loadSkinSpecifications(item),
+        loadMarketSnapshot()
+    ]);
 
     // Doğruluk tablosu, seçili tahmin ufkuna göre hesaplanır.
     loadPredictionAccuracy();

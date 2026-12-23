@@ -47,12 +47,13 @@ def market(monkeypatch):
     for s in skins.values():
         if s["collection"] and s["rarity"] in tradeup.RARITIES:
             pools.setdefault((s["collection"], s["rarity"]), []).append(s["base_name"])
-    rare = {"Test Case": ["★ Karambit | Fade", "★ Karambit | Fade", "★ Sport Gloves | Vice"]}
+    rare = {"Test Case": ["★ Karambit | Fade", "★ Sport Gloves | Vice"]}
     monkeypatch.setattr(tradeup, "_state", {"stamp": ("t", "t"), "skins": skins, "pools": pools,
                                             "rare": rare, "checked_at": time.time() + 10_000})
     by_name = {}
     for name, price in PRICES.items():
-        by_name[name] = {"market_hash_name": name, "price": price, "volume_30d": 50}
+        by_name[name] = {"market_hash_name": name, "price": price, "volume_30d": 50, "volume_7d": 12, "listings": 40,
+                         "price_basis": "sales_7d", "min_price": price, "avg_30d": price}
     monkeypatch.setattr(ma, "_load_index", lambda *a, **k: None)
     monkeypatch.setitem(ma._state, "by_name", by_name)
     monkeypatch.setitem(ma._state, "loaded_at", "test-tradeup")
@@ -102,7 +103,7 @@ def test_costs_ev_and_profit(market):
     assert s["expected_profit"] == pytest.approx(11.0)
     assert s["profit_probability"] == pytest.approx(0.5)
     steam = tradeup.calculate(inputs, fee="steam")["summary"]
-    assert steam["ev_net"] == pytest.approx(21.0 * 0.85)
+    assert steam["ev_net"] == pytest.approx(21.0 / 1.15, abs=0.01)
     # Kullanıcının girdiği alış fiyatı piyasa fiyatının yerine geçer.
     custom = [{"name": "AK-47 | Girdi", "float": 0.15, "price": 0.5}] * 10
     assert tradeup.calculate(custom, fee="none")["summary"]["cost"] == pytest.approx(5.0)
@@ -126,9 +127,8 @@ def test_knife_contract_uses_case_pool(market):
     inputs = [{"name": "AWP | Gizli", "float": 0.5}] * 5
     data = tradeup.calculate(inputs, mode="knife", fee="none")
     probs = {o["name"]: o["probability"] for o in data["outcomes"]}
-    # Havuzda Karambit iki kez (iki faz) + eldiven: 2/3 ve 1/3
-    assert probs["★ Karambit | Fade"] == pytest.approx(2 / 3)
-    assert probs["★ Sport Gloves | Vice"] == pytest.approx(1 / 3)
+    assert probs["★ Karambit | Fade"] == pytest.approx(1 / 2)
+    assert probs["★ Sport Gloves | Vice"] == pytest.approx(1 / 2)
     out = {o["name"]: o for o in data["outcomes"]}
     assert out["★ Karambit | Fade"]["float"] == pytest.approx(0.04)
     # StatTrak kontratından eldiven çıkmaz.
@@ -175,6 +175,11 @@ def test_missing_outcome_price_is_reported(market):
     # 0.2 -> normalleştirilmiş 0.4 -> M4A4 0.4 (Well-Worn): fiyatı yok
     data = tradeup.calculate([{"name": "AK-47 | Girdi", "float": 0.2}] * 10, fee="none")
     assert data["summary"]["priced_probability"] == pytest.approx(0.5)
+    # Eksik fiyat 0 $ sayılıp zarar gösterilmez.
+    s = data["summary"]
+    assert s["complete"] is False
+    assert s["expected_profit"] is None and s["roi_percent"] is None and s["profit_probability"] is None
+    assert s["profit_probability_min"] == pytest.approx(0.5)
     m4 = next(o for o in data["outcomes"] if o["name"] == "M4A4 | Ucuz")
     assert m4["price"] is None and m4["profit"] is None
 

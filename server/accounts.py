@@ -61,7 +61,10 @@ SYNC_KEY_RE = re.compile(r"^cs2[A-Za-z0-9_]{1,60}$")
 NEVER_SYNC = {
     "cs2AdminToken", "cs2StoreMode", "cs2i18n", "cs2VisitBase",
     "cs2PubAlertCheck", "cs2LastNotificationId", "cs2ToastBox",
-    "cs2Account", "cs2SyncMeta", "cs2SyncState",
+    "cs2Account", "cs2SyncMeta", "cs2SyncState", "cs2LastVisit",
+    # Bildirim aboneliği cihaza özeldir: başka cihaza taşınırsa o cihaz abone
+    # olurken ilk cihazın aboneliğini siler.
+    "cs2PushEndpoint", "cs2PushKey", "cs2PushOff", "cs2PwaDismissUntil",
 }
 
 # scrypt ayarları (~16 MB bellek, ~50 ms). Değişirse eski özetler de
@@ -82,6 +85,15 @@ class AccountError(Exception):
 # --------------------------------------------------
 # VERİTABANI (Postgres ya da SQLite)
 # --------------------------------------------------
+
+# Tek başına kalmış vekil karakterler (yarım emoji) UTF-8'e çevrilemez; NUL'u
+# Postgres metin alanı kabul etmez.
+_BAD_CHARS = re.compile("[\ud800-\udfff\x00]")
+
+
+def clean_text(text: str) -> str:
+    return _BAD_CHARS.sub("\ufffd", text)
+
 
 _init_lock = threading.Lock()
 _ready = False
@@ -187,7 +199,7 @@ def _ensure():
 
 def hash_secret(secret: str) -> str:
     salt = secrets.token_bytes(16)
-    digest = hashlib.scrypt(secret.encode("utf-8"), salt=salt, n=SCRYPT_N, r=SCRYPT_R,
+    digest = hashlib.scrypt(secret.encode("utf-8", "surrogatepass"), salt=salt, n=SCRYPT_N, r=SCRYPT_R,
                             p=SCRYPT_P, maxmem=64 * 1024 * 1024, dklen=32)
     return f"scrypt${SCRYPT_N}${SCRYPT_R}${SCRYPT_P}${salt.hex()}${digest.hex()}"
 
@@ -197,7 +209,7 @@ def verify_secret(secret: str, stored: str) -> bool:
         kind, n, r, p, salt, digest = stored.split("$")
         if kind != "scrypt":
             return False
-        calc = hashlib.scrypt(secret.encode("utf-8"), salt=bytes.fromhex(salt), n=int(n),
+        calc = hashlib.scrypt(secret.encode("utf-8", "surrogatepass"), salt=bytes.fromhex(salt), n=int(n),
                               r=int(r), p=int(p), maxmem=64 * 1024 * 1024,
                               dklen=len(bytes.fromhex(digest)))
         return hmac.compare_digest(calc, bytes.fromhex(digest))
@@ -279,10 +291,10 @@ def clean_data(data) -> dict:
             continue
         try:
             stamp = int(entry.get("t") or 0)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             stamp = 0
         stamp = max(0, min(stamp, (_now() + 86400) * 1000))
-        out[key] = {"v": value, "t": stamp}
+        out[key] = {"v": None if value is None else clean_text(value), "t": stamp}
     if len(json.dumps(out, ensure_ascii=False).encode("utf-8")) > MAX_DATA_BYTES:
         raise AccountError("too_large", "Senkron verisi çok büyük (en fazla 512 KB).", 413)
     return out
@@ -297,7 +309,7 @@ def _create_session(conn: _Conn, user_id: int, device: str) -> str:
     now = _now()
     conn.execute(
         "INSERT INTO sp_sessions (token_hash, user_id, device, created_at, last_seen) VALUES (?, ?, ?, ?, ?)",
-        (_token_hash(token), user_id, (device or "")[:80], now, now),
+        (_token_hash(token), user_id, clean_text(device or "")[:80], now, now),
     )
     # Çok eski / fazla oturumları temizle.
     conn.execute("DELETE FROM sp_sessions WHERE last_seen < ?", (now - SESSION_IDLE_DAYS * 86400,))
@@ -330,11 +342,16 @@ def register(username: str, password: str, device: str = "") -> dict:
         if conn.one("SELECT id FROM sp_users WHERE username_key = ?", (username.lower(),)):
             raise AccountError("taken", "Bu kullanıcı adı alınmış.", 409)
         now = _now()
-        cur = conn.execute(
-            "INSERT INTO sp_users (username, username_key, pw_hash, recovery_hash, created_at) "
-            "VALUES (?, ?, ?, ?, ?)" + (" RETURNING id" if conn.pg else ""),
-            (username, username.lower(), pw_hash, rec_hash, now),
-        )
+        try:
+            cur = conn.execute(
+                "INSERT INTO sp_users (username, username_key, pw_hash, recovery_hash, created_at) "
+                "VALUES (?, ?, ?, ?, ?)" + (" RETURNING id" if conn.pg else ""),
+                (username, username.lower(), pw_hash, rec_hash, now),
+            )
+        except Exception as exc:  # aynı anda iki kayıt
+            if "unique" in str(exc).lower() or "duplicate" in str(exc).lower():
+                raise AccountError("taken", "Bu kullanıcı adı alınmış.", 409)
+            raise
         user_id = cur.fetchone()[0] if conn.pg else cur.lastrowid
         token = _create_session(conn, user_id, device)
         return {"token": token, "user": _user_info(conn, user_id, username, now),

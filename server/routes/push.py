@@ -4,6 +4,7 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from .. import deploy, push
+from ..schemas import MAX_ID, Price
 
 router = APIRouter()
 
@@ -23,9 +24,9 @@ class Subscription(BaseModel):
 
 class PushAlert(BaseModel):
     id: int | str
-    item_id: int = Field(gt=0)
+    item_id: int = Field(gt=0, le=MAX_ID)
     condition: str = Field(pattern="^(above|below)$")
-    target_price: float = Field(gt=0)
+    target_price: Price
     is_active: int = 1
 
 

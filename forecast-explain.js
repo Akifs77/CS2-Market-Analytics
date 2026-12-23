@@ -16,8 +16,11 @@
     const LABELS = {
         tr: {
             title: "Bu tahmin neye dayanıyor?",
-            conf: "Güven",
-            expected: "Beklenen fiyat",
+            conf: "Güven", score: "puan", levels: { high: "Yüksek", medium: "Orta", low: "Düşük" }, depth: "Veri miktarı",
+            wideMedium: "aralık geniş olduğu için yüksek sayılmadı", wideLow: "aralık çok geniş",
+            missed: "geçmiş testte aralık hedefin altında tuttu", noRange: "aralık hesaplanamadı",
+            rangeIs: "Aralık ±%{n}", more: "Hesabın ayrıntıları",
+            expected: "Orta tahmin",
             trend: "Trend / model etkisi",
             events: "Olay etkisi",
             drivers: "Tahmini oluşturan etkenler",
@@ -36,8 +39,8 @@
             quick: "Hızlı tahmin (Skinport satış özetlerinden)",
             approx: "tarih yaklaşık",
             category: "Skin türü",
-            scen: "Senaryolar (%90 aralık)", scenDays: "Süre", scenLow: "Kötü", scenExp: "Olası", scenHigh: "İyi",
-            scenNote: "Kötü ve iyi senaryo aralığın uçlarıdır: fiyatın 10 seferden 9'unda bu ikisinin arasında kalması beklenir.",
+            scen: "Olası aralık (%90 hedefli)", scenDays: "Süre", scenLow: "Alt uç", scenExp: "Orta", scenHigh: "Üst uç",
+            scenNote: "Hedef, fiyatın 10 seferden 9'unda bu aralıkta kalmasıdır.", scenReal: "Geçmiş testte %{n} oranında kaldı.",
             days: "{n} gün",
             why: "Model neden bunu söylüyor?",
             record: "Geçmiş karnesi",
@@ -54,8 +57,11 @@
         },
         en: {
             title: "What is this forecast based on?",
-            conf: "Confidence",
-            expected: "Expected price",
+            conf: "Confidence", score: "score", levels: { high: "High", medium: "Medium", low: "Low" }, depth: "Amount of data",
+            wideMedium: "not rated high because the range is wide", wideLow: "the range is very wide",
+            missed: "in past tests the range held less often than intended", noRange: "no range could be calculated",
+            rangeIs: "Range ±{n}%", more: "Calculation details",
+            expected: "Middle estimate",
             trend: "Trend / model effect",
             events: "Event effect",
             drivers: "Factors behind the forecast",
@@ -74,8 +80,8 @@
             quick: "Quick forecast (from Skinport sales summaries)",
             approx: "approximate date",
             category: "Item type",
-            scen: "Scenarios (90% range)", scenDays: "Horizon", scenLow: "Bad", scenExp: "Likely", scenHigh: "Good",
-            scenNote: "Bad and good cases are the ends of the range: the price should stay between them 9 times out of 10.",
+            scen: "Likely range (90% target)", scenDays: "Horizon", scenLow: "Low end", scenExp: "Middle", scenHigh: "High end",
+            scenNote: "The aim is for the price to stay in this range 9 times out of 10.", scenReal: "In past tests it did so {n}% of the time.",
             days: "{n} days",
             why: "Why does the model say this?",
             record: "Track record",
@@ -138,8 +144,53 @@
         return en ? n + "%" : "%" + n;
     }
 
+    function coverageOf(ex) {
+        const value = ex && ex.accuracy && ex.accuracy.band ? ex.accuracy.band.coverage_percent : null;
+        return value === null || value === undefined || !Number.isFinite(Number(value)) ? null : Number(value);
+    }
+
+    /* Güven düzeyi: sunucunun puanı, aralığın genişliği ve aralığın geçmişteki isabetiyle
+       sınırlanır (eşikler analysis.py band_level ile aynı: üst/alt 1,4 ve 2 kat).
+       data_depth yalnızca veri miktarıdır; güven yerine geçmez, ayrıca yazılır. */
+    const ORDER = ["low", "medium", "high"];
+    function assess(ex, options) {
+        const o = options || {};
+        const conf = (ex && ex.confidence) || {};
+        const L = LABELS[(ex ? ex.lang : lang()) === "en" ? "en" : "tr"];
+        const known = o.low !== undefined || o.high !== undefined;
+        const low = Number(o.low), high = Number(o.high);
+        const own = ORDER.includes(conf.key) ? conf.key : "low";
+        const reasons = [];
+        let key = own;
+        const cap = (level, reason) => {
+            if (ORDER.indexOf(level) < ORDER.indexOf(key)) key = level;
+            else if (ORDER.indexOf(level) > ORDER.indexOf(key)) return;
+            if (level !== own || conf.limited_by_range) reasons.push(reason);
+        };
+        if (known) {
+            const ratio = low > 0 && high > low ? high / low : null;
+            if (ratio === null) cap("low", L.noRange);
+            else if (ratio > 2) cap("low", L.wideLow);
+            else if (ratio > 1.4) cap("medium", L.wideMedium);
+        }
+        const coverage = coverageOf(ex);
+        if (coverage !== null && coverage < 75) cap("medium", L.missed);
+        const rawScore = Number(conf.score);
+        const score = Number.isFinite(rawScore) ? Math.min(rawScore, { high: 100, medium: 64, low: 39 }[key]) : null;
+        const label = L.levels[key];
+        const depth = o.dataDepth || (ex && ex.data_depth) || conf.data_depth;
+        const half = known && low > 0 && high > low ? Math.round((high - low) / (high + low) * 100) : null;
+        const text = [
+            `${L.conf}: ${label}${reasons.length ? ` (${reasons.join(", ")})` : ""}`,
+            half !== null ? fill(L.rangeIs, half) : "",
+            L.levels[depth] ? `${L.depth}: ${L.levels[depth].toLowerCase()}` : ""
+        ].filter(Boolean).join(" · ");
+        return { key, label, score, reasons, depth: L.levels[depth] ? depth : null, text, capped: key !== own };
+    }
+
     function detailSections(ex, L) {
         const en = ex.lang === "en";
+        const coverage = coverageOf(ex);
         let html = "";
 
         const sc = ex.scenarios || [];
@@ -154,7 +205,7 @@
                         <td class="fx-num">${money(r.high)}<small class="${cls(r.high_percent)}">${pct(r.high_percent)}</small></td>
                     </tr>`).join("")}</tbody>
                 </table>
-                <small class="fx-muted">${esc(L.scenNote)}</small>`;
+                <small class="fx-muted">${esc(L.scenNote)}${coverage !== null ? " " + esc(fill(L.scenReal, coverage.toFixed(0))) : ""}</small>`;
         }
 
         const why = ex.model_why || [];
@@ -213,7 +264,7 @@
                 [L.dDays, `${d.recorded_days} / ${d.calendar_days}`],
                 [L.dUsed, d.used_days ? fill(L.dUsedVal, d.used_days) : "—"],
                 [L.dFilled, d.filled_percent_last_year === null || d.filled_percent_last_year === undefined ? "—" : pctPlain(d.filled_percent_last_year, en)],
-                [L.dLiq, (d.liquidity ? d.liquidity.label : "—") + (d.avg_daily_sales_30d !== null && d.avg_daily_sales_30d !== undefined ? " · " + fill(L.dSales, d.avg_daily_sales_30d) : "")],
+                [L.dLiq + (d.liquidity && d.liquidity.source ? ", " + (d.liquidity.source === "skinport" ? "Skinport" : "Steam") : ""), (d.liquidity ? d.liquidity.label : "—") + (d.avg_daily_sales_30d !== null && d.avg_daily_sales_30d !== undefined ? " · " + fill(L.dSales, d.avg_daily_sales_30d) : "")],
                 [L.dAge, d.age_days > 0 ? fill(L.dAgeVal, d.age_days) : L.dToday]
             ];
             html += `<h4>${esc(L.data)}</h4><dl class="fx-data">${rows.map(r => `<dt>${esc(r[0])}</dt><dd>${esc(r[1])}</dd>`).join("")}</dl>`;
@@ -226,13 +277,20 @@
         return html;
     }
 
-    function render(target, ex) {
+    function render(target, ex, options) {
         const el = typeof target === "string" ? document.getElementById(target) : target;
         if (!el) return;
         if (!ex) { el.innerHTML = ""; el.hidden = true; return; }
         el.hidden = false;
         const L = LABELS[ex.lang === "en" ? "en" : "tr"];
         const conf = ex.confidence || {};
+        const rows = ex.scenarios || [];
+        const end = rows[rows.length - 1];
+        const level = assess(ex, options || (end ? { low: end.low, high: end.high } : null));
+        // Düzey burada düşürüldüyse özetteki eski "Güven: ..." cümlesi çelişmesin.
+        const summary = level.capped
+            ? String(ex.summary || "").replace(/\s*(Güven|Confidence): [^.]*\.\s*$/, "")
+            : ex.summary || "";
 
         const drivers = (ex.drivers || []).map(d => `
             <tr>
@@ -287,12 +345,14 @@
                         <h3>${esc(L.title)}</h3>
                         ${ex.quick ? `<small class="fx-muted">${esc(L.quick)}</small>` : ""}
                     </div>
-                    <div class="fx-conf fx-conf-${esc(conf.key || "low")}" title="${esc(L.confHow)}">
-                        <b>${esc(conf.score)}</b><span>/100</span>
-                        <small>${esc(L.conf)}: ${esc(conf.label || "")}</small>
+                    <div class="fx-conf fx-conf-${esc(level.key)}">
+                        <small>${esc(L.conf)}</small>
+                        <b>${esc(level.label)}</b>
+                        ${level.score !== null ? `<span>${esc(L.score)} ${esc(level.score)}/100</span>` : ""}
                     </div>
                 </div>
-                <p class="fx-summary">${esc(ex.summary || "")}</p>
+                <p class="fx-summary">${esc(summary)}</p>
+                ${level.reasons.length ? `<p class="fx-muted fx-reason">${esc(level.text)}</p>` : ""}
                 <div class="fx-split">
                     <div><span>${esc(L.expected)}</span><b>${money(ex.expected_price)}</b><small class="${cls(ex.expected_change_percent)}">${pct(ex.expected_change_percent)}</small></div>
                     <div><span>${esc(L.trend)}</span><b class="${cls(ex.base_change_percent)}">${pct(ex.base_change_percent)}</b></div>
@@ -302,6 +362,7 @@
 
                 ${detailSections(ex, L)}
 
+                <details class="fx-basis fx-more"><summary>${esc(L.more)}</summary>
                 <h4>${esc(L.drivers)}</h4>
                 <table class="fx-table">
                     <thead><tr><th>${esc(L.factor)}</th><th>${esc(L.effect)}</th><th>${esc(L.weight)}</th></tr></thead>
@@ -321,9 +382,8 @@
 
                 ${histHtml}
 
-                <details class="fx-basis">
-                    <summary>${esc(L.basis)}</summary>
-                    <ul>${(ex.basis || []).map(b => `<li>${esc(b)}</li>`).join("")}</ul>
+                <h4>${esc(L.basis)}</h4>
+                    <ul class="fx-why">${(ex.basis || []).map(b => `<li>${esc(b)}</li>`).join("")}</ul>
                 </details>
                 ${(ex.caveats || []).length ? `<ul class="fx-caveats">${ex.caveats.map(c => `<li>${esc(c)}</li>`).join("")}</ul>` : ""}
             </div>`;
@@ -333,5 +393,5 @@
         return (window.I18N && window.I18N.lang === "en") ? "en" : "tr";
     }
 
-    window.ForecastExplain = { render, lang };
+    window.ForecastExplain = { render, lang, assess };
 })();

@@ -4,7 +4,7 @@
 
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>CS2 Skin Fiyatları ve Piyasa Analizi | SkinPulse</title>
     <meta name="theme-color" content="#0a0c10">
     <link rel="icon" href="favicon.svg" type="image/svg+xml">
@@ -48,7 +48,6 @@
     <link rel="stylesheet" href="pros.css">
     <link rel="stylesheet" href="pros-inv.css">
     <link rel="stylesheet" href="forecast-explain.css">
-    <link rel="stylesheet" href="bg-pattern.css">
     <link rel="stylesheet" href="sp-ui.css">
     <link rel="stylesheet" href="rahat.css">
     <link rel="stylesheet" href="endeks.css">
@@ -59,6 +58,7 @@
     <link rel="stylesheet" href="hesap.css">
     <link rel="stylesheet" href="tradeup.css">
     <link rel="stylesheet" href="loadout.css">
+    <link rel="stylesheet" href="defter.css">
     <script src="i18n-dict.js"></script>
     <script src="i18n.js"></script>
     <script>
@@ -73,27 +73,49 @@
         <a class="brand" href="index.html" style="text-decoration:none" title="Tanıtım sayfası">
             <img class="brand-icon brand-logo" src="images/skinpulse-mark.svg" alt="" width="42" height="42">
             <div>
-                <h1 data-no-i18n>SKIN<span>PULSE</span></h1>
+                <strong class="brand-name" data-no-i18n>SKIN<span>PULSE</span></strong>
                 <p data-no-i18n>CS2 SKIN MARKET ANALYTICS</p>
             </div>
         </a>
 
-        <nav class="main-nav">
-            <button class="nav-tab active" data-tab="overview">Overview</button>
-            <button class="nav-tab" data-tab="market">Market</button>
-            <button class="nav-tab" data-tab="inventory">Envanter</button>
-            <button class="nav-tab" data-tab="compare">Compare</button>
-            <button class="nav-tab" data-tab="history">Fiyat Geçmişi</button>
-            <button class="nav-tab" data-tab="forecast">Prediction</button>
-            <button class="nav-tab" data-tab="alerts">Alerts</button>
-            <button class="nav-tab" data-tab="explorer">Explorer</button>
-            <button class="nav-tab" data-tab="cases">Kasalar</button>
-            <button class="nav-tab" data-tab="tradeup">Trade-up</button>
-            <button class="nav-tab" data-tab="pros">E-sporcular</button>
+        <!-- Beş bölüm (telefonda alt çubuk) + açık bölümün sekmeleri. Yeni sekme: data-tab + data-in yeterli (sp-kabuk.js). -->
+        <nav class="main-nav sp-nav" aria-label="Bölümler">
+            <div class="sp-groups">
+                <button type="button" class="sp-group active" data-group="piyasa" aria-current="true">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l5-6 4 4 8-9"/><path d="M15 6h5v5"/></svg><span data-en="Market" data-no-i18n>Piyasa</span>
+                </button>
+                <button type="button" class="sp-group" data-group="skinler">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg><span data-en="Skins" data-no-i18n>Skinler</span>
+                </button>
+                <button type="button" class="sp-group" data-group="kasalar">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h16v10H4z"/><path d="M6 9l1.5-4h9L18 9M10 13h4"/></svg><span data-en="Cases" data-no-i18n>Kasalar</span>
+                </button>
+                <button type="button" class="sp-group" data-group="envanter">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h16v11H4z"/><path d="M9 8V5h6v3M4 13h16"/></svg><span data-en="Inventory" data-no-i18n>Envanter</span>
+                </button>
+                <button type="button" class="sp-group" data-group="araclar">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h9M18 7h1M5 12h2M11 12h8M5 17h7M16 17h3"/><circle cx="16" cy="7" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="14" cy="17" r="2"/></svg><span data-en="Tools" data-no-i18n>Araçlar</span>
+                </button>
+            </div>
+            <div class="sp-subs" data-group="piyasa">
+                <button type="button" class="nav-tab active" data-tab="overview" data-in="piyasa">Genel Bakış</button>
+                <button type="button" class="nav-tab" data-tab="market" data-in="skinler">Tüm skinler</button>
+                <button type="button" class="nav-tab" data-tab="inventory" data-in="envanter">Envanter</button>
+                <button type="button" class="nav-tab" data-tab="compare" data-in="araclar">Karşılaştır</button>
+                <button type="button" class="nav-tab" data-tab="history" data-in="araclar">Fiyat Geçmişi</button>
+                <button type="button" class="nav-tab" data-tab="forecast" data-in="araclar">Tahmin</button>
+                <button type="button" class="nav-tab" data-tab="alerts" data-in="envanter">Alarmlar</button>
+                <button type="button" class="nav-tab" data-tab="explorer" data-in="skinler">Keşfet</button>
+                <button type="button" class="nav-tab" data-tab="cases" data-in="kasalar">Kasalar</button>
+                <button type="button" class="nav-tab" data-tab="tradeup" data-in="araclar">Trade-up</button>
+                <button type="button" class="nav-tab" data-tab="pros" data-in="araclar">E-sporcular</button>
+            </div>
         </nav>
     </header>
 
     <main class="terminal-main">
+
+        <h1 class="sp-page-title" data-en="CS2 skin prices and market analysis" data-no-i18n>CS2 skin fiyatları ve piyasa analizi</h1>
 
         <!-- OVERVIEW -->
         <div class="tab-content active" id="tab-overview">
@@ -104,12 +126,12 @@
 
                 <div class="kl-card kl-tips" id="klTips" hidden>
                     <div class="kl-card-head">
-                        <h3><span class="kl-ic" aria-hidden="true">💡</span> İpuçları</h3>
+                        <h3>İpuçları</h3>
                         <button type="button" class="kl-x" id="klTipsClose" title="Kapat">×</button>
                     </div>
                     <ul class="kl-tip-list">
                         <li><kbd>/</kbd> ile her yerden skin ara</li>
-                        <li><kbd>1</kbd>–<kbd>8</kbd> ile sekmeler arasında geç</li>
+                        <li><kbd>1</kbd>–<kbd>9</kbd> ile sekmeler arasında geç</li>
                         <li>Kartlardaki ☆ ile favorilere ekle, burada takip et</li>
                         <li><kbd>?</kbd> tüm kısayolları gösterir</li>
                     </ul>
@@ -118,7 +140,7 @@
 
                 <div class="kl-card">
                     <div class="kl-card-head">
-                        <h3>★ Favorilerim</h3>
+                        <h3>Favorilerim</h3>
                         <span class="kl-count" id="klFavCount"></span>
                     </div>
                     <ul class="kl-list" id="klFavList"><li class="kl-empty">Yükleniyor...</li></ul>
@@ -126,21 +148,21 @@
 
                 <div class="kl-card">
                     <div class="kl-card-head">
-                        <h3><span class="kl-ic" aria-hidden="true">🕘</span> Son baktıkların</h3>
+                        <h3>Son baktıkların</h3>
                         <button type="button" class="kl-link" id="klRecentClear">Temizle</button>
                     </div>
                     <ul class="kl-list" id="klRecentList"><li class="kl-empty">Henüz bir skine bakmadın.</li></ul>
                 </div>
 
                 <div class="kl-card">
-                    <div class="kl-card-head"><h3><span class="kl-ic" aria-hidden="true">⚡</span> Hızlı işlemler</h3></div>
+                    <div class="kl-card-head"><h3>Hızlı işlemler</h3></div>
                     <div class="kl-actions">
-                        <button type="button" class="kl-act" data-kl-action="search"><span>⌕</span>Skin ara</button>
-                        <button type="button" class="kl-act" data-kl-action="alert"><span>🔔</span>Alarm kur</button>
-                        <button type="button" class="kl-act" data-kl-action="inventory"><span>🎒</span>Envantere ekle</button>
-                        <button type="button" class="kl-act" data-kl-action="compare"><span>⇄</span>Karşılaştır</button>
-                        <button type="button" class="kl-act" data-kl-action="csv"><span>⬇</span>Tabloyu indir (CSV)</button>
-                        <button type="button" class="kl-act" data-kl-action="share"><span>🔗</span>Linki kopyala</button>
+                        <button type="button" class="kl-act" data-kl-action="search">Skin ara</button>
+                        <button type="button" class="kl-act" data-kl-action="alert">Alarm kur</button>
+                        <button type="button" class="kl-act" data-kl-action="inventory">Envantere ekle</button>
+                        <button type="button" class="kl-act" data-kl-action="compare">Karşılaştır</button>
+                        <button type="button" class="kl-act" data-kl-action="csv">Tabloyu indir (CSV)</button>
+                        <button type="button" class="kl-act" data-kl-action="share">Linki kopyala</button>
                     </div>
                 </div>
 
@@ -153,15 +175,12 @@
                 <div class="terminal-section-heading">
                     <div>
                         <span class="eyebrow" id="wsWeek">HAFTANIN SKİNLERİ</span>
-                        <h2>Haftanın Skinleri</h2>
+                        <h2>Haftanın skinleri</h2>
                     </div>
                     <button type="button" class="ma-btn-sm" data-goto-all>Tüm skinleri gör →</button>
                 </div>
                 <div class="ws-pulse" id="wsPulse" aria-live="polite"></div>
-                <div class="ws-cards" id="wsCards">
-                    <div class="ws-card ws-skel"></div><div class="ws-card ws-skel"></div><div class="ws-card ws-skel"></div><div class="ws-card ws-skel"></div>
-                    <div class="ws-card ws-skel"></div><div class="ws-card ws-skel"></div><div class="ws-card ws-skel"></div><div class="ws-card ws-skel"></div>
-                </div>
+                <div class="ws-list" id="wsCards" aria-busy="true"><p class="ma-muted">Yükleniyor...</p></div>
                 <h4 class="ws-sub">Öne çıkan skinler <small>en çok işlem gören ve en değerli</small></h4>
                 <div class="ws-strip" id="wsImportant"></div>
                 <p class="mp-note" id="wsNote"></p>
@@ -171,21 +190,21 @@
 
                 <div class="terminal-section-heading ov-heading">
                     <div>
-                        <span class="eyebrow">MARKET INTELLIGENCE</span>
-                        <h2>Market Overview</h2>
+                        <span class="eyebrow">PİYASA ZEKASI</span>
+                        <h2>Piyasa Özeti</h2>
                     </div>
 
                     <div class="ov-heading-right">
-                        <div class="ov-period" id="overviewPeriod" role="group" aria-label="Period">
-                            <button type="button" data-days="7">7D</button>
-                            <button type="button" data-days="30" class="active">30D</button>
-                            <button type="button" data-days="90">90D</button>
+                        <div class="ov-period" id="overviewPeriod" role="group" aria-label="Dönem">
+                            <button type="button" data-days="7">7G</button>
+                            <button type="button" data-days="30" class="active">30G</button>
+                            <button type="button" data-days="90">90G</button>
                             <button type="button" data-days="365">1Y</button>
                             <button type="button" data-days="1095">3Y</button>
                         </div>
                         <span class="market-status">
                             <span class="status-dot"></span>
-                            <span id="ovDataStatus">STEAM MARKET DATA</span>
+                            <span id="ovDataStatus">STEAM PİYASA VERİSİ</span>
                         </span>
                     </div>
                 </div>
@@ -193,25 +212,25 @@
                 <!-- KPI KARTLARI -->
                 <div class="analytics-cards ov-kpis ov-kpis-primary">
                     <div class="analytics-card">
-                        <span class="metric-label">TRACKED ASSETS</span>
+                        <span class="metric-label">TAKİP EDİLEN SKİN</span>
                         <p id="totalItems">--</p>
                         <small class="ov-sub" id="ovTrackedSub">&nbsp;</small>
                     </div>
 
                     <div class="analytics-card">
-                        <span class="metric-label">MARKET VALUE</span>
+                        <span class="metric-label">PİYASA DEĞERİ</span>
                         <p id="ovTotalValue">--</p>
-                        <small class="ov-sub">Sum of current prices</small>
+                        <small class="ov-sub">Güncel fiyatların toplamı</small>
                     </div>
 
                     <div class="analytics-card ov-kpi-accent">
-                        <span class="metric-label">MARKET INDEX · <span class="ov-period-label">30D</span></span>
+                        <span class="metric-label">PİYASA ENDEKSİ · <span class="ov-period-label">30G</span></span>
                         <p id="ovIndexChange">--</p>
-                        <small class="ov-sub" id="ovIndexSub">Equal-weighted</small>
+                        <small class="ov-sub" id="ovIndexSub">Eşit ağırlıklı</small>
                     </div>
 
                     <div class="analytics-card">
-                        <span class="metric-label">MARKET BREADTH</span>
+                        <span class="metric-label">PİYASA GENİŞLİĞİ</span>
                         <p id="ovBreadth">--</p>
                         <div class="ov-breadth-bar" id="ovBreadthBar">
                             <span class="up"></span><span class="flat"></span><span class="down"></span>
@@ -219,6 +238,8 @@
                     </div>
 
                 </div>
+
+                <button type="button" class="sp-more-toggle" id="spOvMore" aria-expanded="false" data-en="Show the tracked skins report" data-no-i18n>Takip edilen skinlerin raporunu göster</button>
 
                 <!-- TÜM PİYASA (market-all.js) -->
                 <div class="mp-panel" id="marketPulse">
@@ -243,7 +264,7 @@
                         <div class="analytics-card">
                             <span class="metric-label">MEDYAN DEĞİŞİM · 7G</span>
                             <p id="mpMedian">--</p>
-                            <small class="ov-sub">Likit skinler (30 günde 20+ satış)</small>
+                            <small class="ov-sub">Haftada 5+ satışı olan skinler</small>
                         </div>
                         <div class="analytics-card">
                             <span class="metric-label">UCUZ GÖRÜNEN</span>
@@ -253,9 +274,9 @@
                     </div>
                     <div class="mp-range" id="mpRange">
                         <span class="mp-range-label">Fiyat aralığı</span>
-                        <label class="mp-range-field"><span class="mp-cur">$</span><input type="number" id="mpMin" min="0" step="any" inputmode="decimal" placeholder="min" aria-label="En düşük fiyat"></label>
+                        <label class="mp-range-field"><span class="mp-cur">$</span><input type="number" id="mpMin" min="0" step="any" inputmode="decimal" placeholder="min" aria-label="En Düşük Fiyat"></label>
                         <span class="mp-range-dash">–</span>
-                        <label class="mp-range-field"><span class="mp-cur">$</span><input type="number" id="mpMax" min="0" step="any" inputmode="decimal" placeholder="max" aria-label="En yüksek fiyat"></label>
+                        <label class="mp-range-field"><span class="mp-cur">$</span><input type="number" id="mpMax" min="0" step="any" inputmode="decimal" placeholder="max" aria-label="En Yüksek Fiyat"></label>
                         <button type="button" class="mp-range-clear" id="mpRangeClear" hidden>Temizle</button>
                     </div>
                     <div class="mp-lists">
@@ -283,7 +304,7 @@
                         <div class="ov-index-wrapper">
                             <canvas id="marketIndexChart" role="img" aria-label="Takip edilen skin endeksi grafiği"></canvas>
                         </div>
-                        <p class="ov-footnote" id="ovIndexNote">Each skin starts the period at 100; the line is their geometric average.</p>
+                        <p class="ov-footnote" id="ovIndexNote">Her skin döneme 100 ile başlar; çizgi bunların geometrik ortalamasıdır.</p>
                     </div>
 
                 </div>
@@ -292,16 +313,16 @@
                 <div class="market-movers-grid ov-movers">
                     <div class="mover-panel">
                         <div class="panel-heading">
-                            <h3>Top Gainers</h3>
-                            <span class="positive-label">▲ <span class="ov-period-label">30D</span></span>
+                            <h3>En Çok Yükselenler</h3>
+                            <span class="positive-label">▲ <span class="ov-period-label">30G</span></span>
                         </div>
                         <div id="topGainers" class="ov-mover-list"></div>
                     </div>
 
                     <div class="mover-panel">
                         <div class="panel-heading">
-                            <h3>Top Losers</h3>
-                            <span class="negative-label">▼ <span class="ov-period-label">30D</span></span>
+                            <h3>En Çok Düşenler</h3>
+                            <span class="negative-label">▼ <span class="ov-period-label">30G</span></span>
                         </div>
                         <div id="topLosers" class="ov-mover-list"></div>
                     </div>
@@ -311,27 +332,27 @@
                 <div class="overview-chart-card ov-board-card">
                     <div class="overview-chart-heading">
                         <div>
-                            <span class="eyebrow">ALL TRACKED ASSETS</span>
-                            <h3>Market Board</h3>
+                            <span class="eyebrow">TÜM TAKİP EDİLENLER</span>
+                            <h3>Piyasa Tablosu</h3>
                         </div>
-                        <span class="chart-type-label">CLICK A COLUMN TO SORT</span>
+                        <span class="chart-type-label">SIRALAMAK İÇİN SÜTUNA TIKLA</span>
                     </div>
                     <div class="ov-board-scroll">
                         <table class="ov-board" id="ovBoard">
                             <thead>
                                 <tr>
-                                    <th data-sort="name">ASSET</th>
-                                    <th data-sort="price" class="num">PRICE</th>
-                                    <th data-sort="change_percent" class="num">CHANGE</th>
+                                    <th data-sort="name">SKİN</th>
+                                    <th data-sort="price" class="num">Fiyat</th>
+                                    <th data-sort="change_percent" class="num">DEĞİŞİM</th>
                                     <th class="ov-col-spark">TREND</th>
-                                    <th class="ov-col-range">PERIOD RANGE</th>
-                                    <th data-sort="volatility" class="num">DAILY VOL.</th>
-                                    <th data-sort="volume" class="num">SALES</th>
-                                    <th data-sort="from_ath_percent" class="num">FROM ATH</th>
+                                    <th class="ov-col-range">DÖNEM ARALIĞI</th>
+                                    <th data-sort="volatility" class="num">GÜNLÜK OYN.</th>
+                                    <th data-sort="volume" class="num">SATIŞ</th>
+                                    <th data-sort="from_ath_percent" class="num">ZİRVEDEN</th>
                                 </tr>
                             </thead>
                             <tbody id="ovBoardBody">
-                                <tr><td colspan="8" class="ov-empty">Loading market data...</td></tr>
+                                <tr><td colspan="8" class="ov-empty">Piyasa verisi yükleniyor...</td></tr>
                             </tbody>
                         </table>
                     </div>
@@ -343,10 +364,10 @@
                     <div class="overview-chart-card overview-performance-card">
                         <div class="overview-chart-heading">
                             <div>
-                                <span class="eyebrow">ASSET PERFORMANCE</span>
-                                <h3>Performance Ranking</h3>
+                                <span class="eyebrow">SKİN PERFORMANSI</span>
+                                <h3>Performans Sıralaması</h3>
                             </div>
-                            <span class="chart-type-label">CHANGE · <span class="ov-period-label">30D</span></span>
+                            <span class="chart-type-label">DEĞİŞİM · <span class="ov-period-label">30G</span></span>
                         </div>
                         <div class="overview-performance-wrapper">
                             <canvas id="assetPerformanceChart"></canvas>
@@ -363,21 +384,21 @@
 
                 <div class="kl-card">
                     <div class="kl-card-head">
-                        <h3><span class="kl-ic" aria-hidden="true">📊</span> Hızlı bilgi</h3>
-                        <span class="kl-count"><span class="ov-period-label">30D</span></span>
+                        <h3>Hızlı bilgi</h3>
+                        <span class="kl-count"><span class="ov-period-label">30G</span></span>
                     </div>
                     <div class="kl-quick">
-                        <div class="kl-qi"><span class="metric-label">AVERAGE PRICE</span>
+                        <div class="kl-qi"><span class="metric-label">ORTALAMA FİYAT</span>
                         <p id="averagePrice">--</p>
                         <small class="ov-sub" id="ovMedianSub">&nbsp;</small>
                         </div>
-                        <div class="kl-qi"><span class="metric-label">HIGHEST VALUE</span>
+                        <div class="kl-qi"><span class="metric-label">EN DEĞERLİ</span>
                         <p id="mostExpensive" class="ov-kpi-name">--</p>
                         </div>
-                        <div class="kl-qi"><span class="metric-label">LOWEST VALUE</span>
+                        <div class="kl-qi"><span class="metric-label">EN UCUZ</span>
                         <p id="cheapest" class="ov-kpi-name">--</p>
                         </div>
-                        <div class="kl-qi"><span class="metric-label">SALES VOLUME · <span class="ov-period-label">30D</span></span>
+                        <div class="kl-qi"><span class="metric-label">SATIŞ HACMİ · <span class="ov-period-label">30G</span></span>
                         <p id="ovVolume">--</p>
                         <small class="ov-sub" id="ovVolatilitySub">&nbsp;</small>
                         </div>
@@ -387,10 +408,10 @@
                     <div class="overview-chart-card kl-card kl-sentiment">
                         <div class="overview-chart-heading">
                             <div>
-                                <span class="eyebrow">MARKET SENTIMENT</span>
-                                <h3>Rising vs Falling</h3>
+                                <span class="eyebrow">PİYASA DUYARLILIĞI</span>
+                                <h3>Yükselen ve Düşen</h3>
                             </div>
-                            <span class="chart-type-label"><span class="ov-period-label">30D</span></span>
+                            <span class="chart-type-label"><span class="ov-period-label">30G</span></span>
                         </div>
                         <div class="overview-doughnut-wrapper ov-sentiment-wrapper">
                             <canvas id="marketSentimentChart"></canvas>
@@ -401,7 +422,7 @@
 
                 <div class="kl-card">
                     <div class="kl-card-head">
-                        <h3><span class="kl-ic" aria-hidden="true">🔔</span> Alarmlarım</h3>
+                        <h3>Alarmlarım</h3>
                         <button type="button" class="kl-link" data-kl-goto="alerts">Tümü →</button>
                     </div>
                     <ul class="kl-list" id="klAlertList"><li class="kl-empty">Yükleniyor...</li></ul>
@@ -427,18 +448,18 @@
                 </div>
 
                 <div class="kl-card">
-                    <div class="kl-card-head"><h3><span class="kl-ic" aria-hidden="true">📅</span> Piyasa takvimi</h3></div>
+                    <div class="kl-card-head"><h3>Piyasa takvimi</h3></div>
                     <ul class="kl-list kl-events" id="klEvents"><li class="kl-empty">Yükleniyor...</li></ul>
                 </div>
 
                 <div class="kl-card kl-keys-card">
                     <div class="kl-card-head">
-                        <h3><span class="kl-ic" aria-hidden="true">⌨</span> Kısayollar</h3>
+                        <h3>Kısayollar</h3>
                         <button type="button" class="kl-link" data-kl-action="help">Tümü</button>
                     </div>
                     <ul class="kl-keys">
                         <li><kbd>/</kbd><span>Skin ara</span></li>
-                        <li><kbd>1</kbd>–<kbd>8</kbd><span>Sekme değiştir</span></li>
+                        <li><kbd>1</kbd>–<kbd>9</kbd><span>Sekme değiştir</span></li>
                         <li><kbd>T</kbd><span>Tema değiştir</span></li>
                         <li><kbd>?</kbd><span>Kısayol listesi</span></li>
                     </ul>
@@ -449,43 +470,18 @@
         </div>
 
         <!-- MARKET -->
-        <div class="tab-content" id="tab-market">
+        <div class="tab-content" id="tab-market" data-view="all">
 
-            <section class="market-section terminal-panel" id="marketWatch">
-
-                <div class="terminal-section-heading">
-                    <div>
-                        <span class="eyebrow">LIVE ASSET TRACKING</span>
-                        <h2>Market Watch</h2>
-                    </div>
-                    <span class="data-label">USD · STEAM</span>
+            <div class="sp-market-top">
+                <div class="search-area" role="search">
+                    <input type="search" id="searchInput" enterkeyhint="search" aria-label="Tüm skinlerde ara"
+                        placeholder="Skin ara: ak redline ft, st awp asiimov, kelebek fade...">
                 </div>
-
-                <div class="search-area">
-                    <span class="search-icon">⌕</span>
-
-                    <input
-                        type="text"
-                        id="searchInput"
-                        placeholder="Skin ara: ak redline ft, st awp asiimov, kelebek fade..."
-                    >
-
-                    <button id="showAllButton" class="filter-button active">
-                        ALL ASSETS
-                    </button>
-
-                    <button id="showFavoritesButton" class="filter-button">
-                        ★ WATCHLIST
-                    </button>
-
-                    <button onclick="searchItems()">
-                        SEARCH
-                    </button>
+                <div class="sp-view" role="group" aria-label="Liste">
+                    <button type="button" data-view="all" class="active" aria-pressed="true">Tüm skinler</button>
+                    <button type="button" data-view="watch" aria-pressed="false"><span data-en="Tracked skins" data-no-i18n>Takip edilenler</span></button>
                 </div>
-
-                <div id="itemContainer" class="item-container"></div>
-
-            </section>
+            </div>
 
             <!-- TÜM SKİNLER (market-all.js) -->
             <section class="market-section terminal-panel ma-panel" id="allSkinsPanel">
@@ -493,7 +489,7 @@
                 <div class="terminal-section-heading">
                     <div>
                         <span class="eyebrow">TÜM CS2 SKİNLERİ · FİYAT ANALİZİ</span>
-                        <h2>Tüm Skinler</h2>
+                        <h2>Tüm skinler</h2>
                     </div>
                     <div class="ma-head-right">
                         <span class="ma-status" id="maStatus">Yükleniyor...</span>
@@ -502,10 +498,11 @@
                 </div>
 
                 <p class="section-description">
-                    Takip listesinden bağımsız olarak bütün skinler: güncel fiyat, değişim, hacim, 30 günlük tahmin ve sinyal. Tablonun üstündeki arama kutusuyla bütün skinler içinde arayabilirsin; bir satıra tıklayınca detaylı analiz açılır.
+                    Takip listesinden bağımsız olarak bütün skinler: güncel fiyat, değişim, hacim, 30 günlük tahmin ve sinyal. Yukarıdaki arama çubuğu bu tabloyu da filtreler; bir satıra tıklayınca detaylı analiz açılır.
                 </p>
 
-                <div class="ma-search-row" role="search">
+                <!-- Arama kutusu artık sayfanın üstünde (#searchInput) ve bu tabloyu da süzer; #maSearch market-all.js için duruyor. -->
+                <div class="ma-search-row" hidden>
                     <span class="ma-search-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></span>
                     <input type="search" id="maSearch" placeholder="Tüm skinlerde ara: ak redline, kelebek fade, awp asiimov ft..." aria-label="Tüm skinlerde ara" autocomplete="off" spellcheck="false" maxlength="100">
                     <button type="button" class="ma-search-clear" id="maSearchClear" title="Temizle" hidden>✕</button>
@@ -521,7 +518,7 @@
                         <button type="button" data-wear="Battle-Scarred">BS</button>
                     </div>
                     <select id="maWear" hidden>
-                        <option value="">Tüm aşınmalar</option>
+                        <option value="">Tüm Aşınmalar</option>
                         <option value="Factory New">Factory New</option>
                         <option value="Minimal Wear">Minimal Wear</option>
                         <option value="Field-Tested">Field-Tested</option>
@@ -535,7 +532,7 @@
                         <option value="souvenir">Souvenir</option>
                     </select>
                     <select id="maCategory" title="Kategori">
-                        <option value="">Tüm kategoriler</option>
+                        <option value="">Tüm Kategoriler</option>
                         <option value="Rifles">Tüfekler</option>
                         <option value="Pistols">Tabancalar</option>
                         <option value="SMGs">Hafif makineliler</option>
@@ -544,7 +541,7 @@
                         <option value="Gloves">Eldivenler</option>
                     </select>
                     <select id="maRarity" title="Nadirlik">
-                        <option value="">Tüm nadirlikler</option>
+                        <option value="">Tüm Nadirlikler</option>
                         <option value="Consumer Grade">Consumer Grade</option>
                         <option value="Industrial Grade">Industrial Grade</option>
                         <option value="Mil-Spec Grade">Mil-Spec Grade</option>
@@ -615,9 +612,22 @@
                     <div class="ma-pager" id="maPager"></div>
                 </div>
 
-                <p class="ma-note" id="maBrotliNote" hidden>Skinport verisi için bir kez 'pip install brotli' çalıştırıp backend'i yeniden başlatın.</p>
-                <p class="ma-note">Fiyatlar Skinport satışlarından (USD) gelir, 15 dakikada bir güncellenir ve Steam fiyatından farklı olabilir. Tahminler istatistiksel tahmindir, yatırım tavsiyesi değildir. Kısayol: aramaya odaklanmak için <kbd class="ma-kbd">/</kbd></p>
+                <p class="ma-note" id="maBrotliNote" data-en="Market data is not available right now." data-no-i18n hidden>Piyasa verisi şu an alınamıyor.</p>
+                <p class="ma-note"><span data-en="Prices come from Skinport sales (USD), refresh every 15 minutes and may differ from Steam prices. Forecasts are statistical estimates, not investment advice." data-no-i18n>Fiyatlar Skinport satışlarından (USD) gelir, 15 dakikada bir güncellenir ve Steam fiyatından farklı olabilir. Tahminler istatistiksel tahmindir, yatırım tavsiyesi değildir.</span> <span class="sp-key-note"><span data-en="Shortcut: focus the search with" data-no-i18n>Kısayol: aramaya odaklanmak için</span> <kbd class="ma-kbd">/</kbd></span></p>
 
+            </section>
+
+            <!-- TAKİP EDİLENLER (script.js) -->
+            <section class="market-section terminal-panel" id="marketWatch">
+                <div class="terminal-section-heading">
+                    <h2 data-en="Tracked skins" data-no-i18n>Takip edilen skinler</h2>
+                    <div class="sp-watch-filter">
+                        <button type="button" id="showAllButton" class="filter-button active" data-en="All" data-no-i18n>Hepsi</button>
+                        <button type="button" id="showFavoritesButton" class="filter-button" data-en="★ Favorites" data-no-i18n>★ Favorilerim</button>
+                    </div>
+                </div>
+                <p class="section-description" data-en="Skins the site records every day on Steam. Tap the star to add one to your favorites." data-no-i18n>Sitenin Steam fiyatını her gün kaydettiği skinler. Yıldıza dokunarak favorilerine ekleyebilirsin.</p>
+                <div id="itemContainer" class="item-container"></div>
             </section>
         </div>
 
@@ -645,7 +655,7 @@
                     <label class="tu-check"><input type="checkbox" id="tuStatTrak"> StatTrak</label>
                     <label class="tu-fee">Satış komisyonu
                         <select id="tuFee">
-                            <option value="steam">Steam (%15)</option>
+                            <option value="steam" data-en="Steam (price ÷ 1.15)" data-no-i18n>Steam (fiyat ÷ 1,15)</option>
                             <option value="skinport">Skinport (%8)</option>
                             <option value="none">Yok</option>
                         </select>
@@ -708,7 +718,7 @@
                 <div class="tu-ideas">
                     <div class="tu-ideas-head">
                         <div>
-                            <h3>Kârlı görünen kontratlar</h3>
+                            <h3>Getirisi en yüksek kontratlar</h3>
                             <p>Her koleksiyon ve aşınma için en ucuz girdiden 10 tane (bıçak kontratında 5 tane) alındığı varsayılarak hesaplandı. Yukarıdaki kontrat türü, StatTrak ve komisyon seçimi burada da geçerli.</p>
                         </div>
                         <label class="tu-fee">En fazla maliyet
@@ -858,20 +868,20 @@
                 <!-- STEAM MARKET COMPARISON -->
                 <div class="terminal-section-heading">
                     <div>
-                        <span class="eyebrow">RELATIVE PERFORMANCE</span>
-                        <h2>Asset Comparison</h2>
+                        <span class="eyebrow">GÖRELİ PERFORMANS</span>
+                        <h2>Skin Karşılaştırma</h2>
                     </div>
-                    <span class="data-label">SIDE-BY-SIDE ANALYSIS</span>
+                    <span class="data-label">YAN YANA ANALİZ</span>
                 </div>
 
                 <p class="section-description">
-                    Compare any two CS2 skins: performance, price movements and volatility.
+                    Herhangi iki CS2 skinini karşılaştır: performans, fiyat hareketleri ve oynaklık.
                 </p>
 
                 <div class="comparison-controls">
 
                     <div class="comparison-select">
-                        <label for="compareItem1Search">FIRST ASSET</label>
+                        <label for="compareItem1Search">BİRİNCİ SKİN</label>
                         <div class="skin-picker" data-picker="compare1">
                             <input type="text" id="compareItem1Search" class="sp-input">
                             <input type="hidden" id="compareItem1">
@@ -879,7 +889,7 @@
                     </div>
 
                     <div class="comparison-select">
-                        <label for="compareItem2Search">SECOND ASSET</label>
+                        <label for="compareItem2Search">İKİNCİ SKİN</label>
                         <div class="skin-picker" data-picker="compare2">
                             <input type="text" id="compareItem2Search" class="sp-input">
                             <input type="hidden" id="compareItem2">
@@ -887,38 +897,38 @@
                     </div>
 
                     <div class="comparison-select">
-                        <label for="compareDays">TIME PERIOD</label>
+                        <label for="compareDays">ZAMAN ARALIĞI</label>
                         <select id="compareDays">
-                            <option value="7">7 Days</option>
-                            <option value="30" selected>30 Days</option>
-                            <option value="90">90 Days</option>
-                            <option value="180">180 Days</option>
-                            <option value="365">1 Year</option>
+                            <option value="7">7 gün</option>
+                            <option value="30" selected>30 gün</option>
+                            <option value="90">90 gün</option>
+                            <option value="180">180 gün</option>
+                            <option value="365">1 yıl</option>
                         </select>
                     </div>
 
                     <button id="compareButton" onclick="compareItems()">
-                        COMPARE ASSETS
+                        KARŞILAŞTIR
                     </button>
 
                 </div>
 
                 <p id="comparisonMessage" class="comparison-message">
-                    Select two skins to start comparing.
+                    Karşılaştırmaya başlamak için iki skin seç.
                 </p>
 
                 <div id="comparisonCards" class="comparison-cards"></div>
 
                 <div class="comparison-chart-container">
                     <div class="comparison-chart-heading">
-                        <h3>Performance Comparison</h3>
-                        <span>Percentage change from starting price</span>
+                        <h3>Performans Karşılaştırması</h3>
+                        <span>Başlangıç fiyatından yüzde değişim</span>
                     </div>
                     <canvas id="comparisonChart"></canvas>
                 </div>
 
                 <div class="comparison-volatility">
-                    <h3>Market Volatility</h3>
+                    <h3>Piyasa Oynaklığı</h3>
                     <div id="volatilityCards" class="volatility-cards"></div>
                 </div>
 
@@ -927,40 +937,40 @@
 
                     <div class="terminal-section-heading">
                         <div>
-                            <span class="eyebrow">CS2 FULL DATABASE</span>
-                            <h2>Skin Comparison</h2>
+                            <span class="eyebrow">TÜM CS2 VERİTABANI</span>
+                            <h2>Katalog Karşılaştırma</h2>
                         </div>
-                        <span class="data-label">2,246+ SKINS</span>
+                        <span class="data-label">2.246+ SKİN</span>
                     </div>
 
                     <p class="section-description">
-                        Compare weapon skins, knives and gloves from the full CS2 catalog.
+                        Tüm CS2 kataloğundaki silah skinlerini, bıçakları ve eldivenleri karşılaştır.
                     </p>
 
                     <div class="comparison-selects">
 
                         <div>
-                            <label for="compareSkin1">FIRST SKIN</label>
+                            <label for="compareSkin1">BİRİNCİ KATALOG SKİNİ</label>
                             <select id="compareSkin1">
-                                <option value="">Select first skin</option>
+                                <option value="">İlk skini seç</option>
                             </select>
                         </div>
 
                         <div>
-                            <label for="compareSkin2">SECOND SKIN</label>
+                            <label for="compareSkin2">İKİNCİ KATALOG SKİNİ</label>
                             <select id="compareSkin2">
-                                <option value="">Select second skin</option>
+                                <option value="">İkinci skini seç</option>
                             </select>
                         </div>
 
                     </div>
 
                     <button id="compareSkinsButton" type="button">
-                        COMPARE SKINS
+                        SKİNLERİ KARŞILAŞTIR
                     </button>
 
                     <p id="skinComparisonMessage" class="comparison-message">
-                        Select two skins to compare their properties.
+                        Özelliklerini karşılaştırmak için iki skin seç.
                     </p>
 
                     <div id="skinComparisonResult"></div>
@@ -977,19 +987,19 @@
 
                 <div class="terminal-section-heading">
                     <div>
-                        <span class="eyebrow">HISTORICAL DATA</span>
-                        <h2>Price History</h2>
+                        <span class="eyebrow">GEÇMİŞ VERİ</span>
+                        <h2>Fiyat Geçmişi</h2>
                     </div>
-                    <span class="data-label">PRICE ANALYSIS</span>
+                    <span class="data-label">FİYAT ANALİZİ</span>
                 </div>
 
                 <p class="section-description">
-                    Analyze historical price movements of any CS2 skin.
+                    Herhangi bir CS2 skininin geçmiş fiyat hareketlerini incele.
                 </p>
 
                 <div class="price-history-controls">
                     <div class="history-select-group">
-                        <label for="historyItemSearch">SELECT ASSET</label>
+                        <label for="historyItemSearch">SKİN SEÇ</label>
                         <div class="skin-picker" data-picker="history">
                             <input type="text" id="historyItemSearch" class="sp-input">
                             <input type="hidden" id="historyItemSelect">
@@ -997,51 +1007,51 @@
                     </div>
 
                     <div class="history-select-group">
-                        <label for="historyPeriodSelect">TIME PERIOD</label>
+                        <label for="historyPeriodSelect">ZAMAN ARALIĞI</label>
                         <select id="historyPeriodSelect">
-                            <option value="7">7 Days</option>
-                            <option value="30" selected>30 Days</option>
-                            <option value="90">90 Days</option>
-                            <option value="180">180 Days</option>
-                            <option value="365">1 Year</option>
+                            <option value="7">7 gün</option>
+                            <option value="30" selected>30 gün</option>
+                            <option value="90">90 gün</option>
+                            <option value="180">180 gün</option>
+                            <option value="365">1 yıl</option>
                         </select>
                     </div>
 
                     <button id="loadPriceHistoryButton" type="button">
-                        ANALYZE PRICE
+                        FİYATI ANALİZ ET
                     </button>
                 </div>
 
                 <p id="priceHistoryMessage">
-                    Select a skin to view its historical prices.
+                    Geçmiş fiyatlarını görmek için bir skin seç.
                 </p>
 
                 <div class="price-history-stats">
                     <div class="history-stat-card">
-                        <h3>Starting Price</h3>
+                        <h3>Başlangıç Fiyatı</h3>
                         <p id="historyFirstPrice">--</p>
                     </div>
                     <div class="history-stat-card">
-                        <h3>Current Price</h3>
+                        <h3>Güncel Fiyat</h3>
                         <p id="historyLastPrice">--</p>
                     </div>
                     <div class="history-stat-card">
-                        <h3>Highest Price</h3>
+                        <h3>En Yüksek Fiyat</h3>
                         <p id="historyHighestPrice">--</p>
                     </div>
                     <div class="history-stat-card">
-                        <h3>Lowest Price</h3>
+                        <h3>En Düşük Fiyat</h3>
                         <p id="historyLowestPrice">--</p>
                     </div>
                     <div class="history-stat-card">
-                        <h3>Price Change</h3>
+                        <h3>Fiyat Değişimi</h3>
                         <p id="historyChange">--</p>
                     </div>
                 </div>
 
                 <div class="price-history-chart-container">
                     <div class="price-history-chart-heading">
-                        <h3>Historical Price Movement</h3>
+                        <h3>Geçmiş Fiyat Hareketi</h3>
                         <span id="priceHistorySource">STEAM MARKET · USD</span>
                     </div>
                     <div class="ph-chart-box">
@@ -1063,28 +1073,28 @@
 
                     <div class="terminal-section-heading">
                         <div>
-                            <span class="eyebrow">PREDICTIVE ANALYTICS</span>
-                            <h2>Price Forecast</h2>
+                            <span class="eyebrow">TAHMİN ANALİTİĞİ</span>
+                            <h2>Fiyat Tahmini</h2>
                         </div>
                     </div>
 
                     <p class="section-description">
-                        Estimate future prices using historical market data.
+                        Geçmiş piyasa verisiyle gelecekteki fiyatları tahmin et.
                     </p>
 
                     <div class="prediction-controls">
                         <select id="predictionItemSelect">
-                            <option value="">Select a skin</option>
+                            <option value="">Bir skin seç</option>
                         </select>
 
                         <select id="predictionDaysSelect">
-                            <option value="7">7 Days</option>
-                            <option value="14">14 Days</option>
-                            <option value="30">30 Days</option>
+                            <option value="7">7 gün</option>
+                            <option value="14">14 gün</option>
+                            <option value="30">30 gün</option>
                         </select>
 
                         <button id="loadPredictionButton">
-                            GENERATE FORECAST
+                            TAHMİN OLUŞTUR
                         </button>
                     </div>
 
@@ -1092,19 +1102,19 @@
 
                     <div class="prediction-stats">
                         <div class="stat-card">
-                            <h3>Current Price</h3>
+                            <h3>Güncel Fiyat</h3>
                             <p id="forecastCurrentPrice">--</p>
                         </div>
                         <div class="stat-card">
-                            <h3>Expected Price</h3>
+                            <h3>Beklenen Fiyat</h3>
                             <p id="forecastExpectedPrice">--</p>
                         </div>
                         <div class="stat-card">
-                            <h3>Expected Change</h3>
+                            <h3>Beklenen Değişim</h3>
                             <p id="forecastChange">--</p>
                         </div>
                         <div class="stat-card">
-                            <h3>Prediction Model</h3>
+                            <h3>Tahmin Modeli</h3>
                             <p id="forecastModel">--</p>
                         </div>
                     </div>
@@ -1119,29 +1129,29 @@
 
                     <div class="terminal-section-heading">
                         <div>
-                            <span class="eyebrow">MODEL PERFORMANCE</span>
-                            <h2>Prediction Accuracy</h2>
+                            <span class="eyebrow">MODEL PERFORMANSI</span>
+                            <h2>Tahmin Doğruluğu</h2>
                         </div>
                     </div>
 
                     <p class="section-description">
-                        Evaluate the reliability of previous predictions.
+                        Geçmiş tahminlerin ne kadar güvenilir olduğunu ölç.
                     </p>
 
                     <div class="filter-controls">
                         <select id="accuracyItemSelect">
-                            <option value="">Select a skin</option>
+                            <option value="">Bir skin seç</option>
                         </select>
 
                         <select id="accuracyPeriodSelect">
-                            <option value="30">Last 30 Days</option>
-                            <option value="90">Last 90 Days</option>
-                            <option value="180">Last 180 Days</option>
-                            <option value="365">Last 365 Days</option>
+                            <option value="30">Son 30 Gün</option>
+                            <option value="90">Son 90 Gün</option>
+                            <option value="180">Son 180 gün</option>
+                            <option value="365">Son 365 Gün</option>
                         </select>
 
                         <button id="loadAccuracyButton">
-                            ANALYZE ACCURACY
+                            DOĞRULUĞU ANALİZ ET
                         </button>
                     </div>
 
@@ -1149,19 +1159,19 @@
 
                     <div class="stats-grid">
                         <div class="stat-card">
-                            <span>Mean Absolute Error</span>
+                            <span>Ortalama Mutlak Hata</span>
                             <strong id="accuracyMAE">-</strong>
                         </div>
                         <div class="stat-card">
-                            <span>Root Mean Squared Error</span>
+                            <span>Karesel Ortalama Hata</span>
                             <strong id="accuracyRMSE">-</strong>
                         </div>
                         <div class="stat-card">
-                            <span>Mean Absolute Percentage Error</span>
+                            <span>Ortalama Yüzde Hata</span>
                             <strong id="accuracyMAPE">-</strong>
                         </div>
                         <div class="stat-card">
-                            <span>Directional Accuracy</span>
+                            <span>Yön İsabeti</span>
                             <strong id="accuracyScore">-</strong>
                         </div>
                         </div>
@@ -1170,31 +1180,31 @@
                         <summary>Detaylı metrikler</summary>
                         <div class="stats-grid">
                         <div class="stat-card">
-                            <span>Evaluated Predictions</span>
+                            <span>Değerlendirilen Tahmin</span>
                             <strong id="accuracyCount">-</strong>
                         </div>
                         <div class="stat-card">
-                            <span>Correct Direction Predictions</span>
+                            <span>Doğru Yön Tahmini</span>
                             <strong id="accuracyCorrectDirections">-</strong>
                         </div>
                         <div class="stat-card">
-                            <span>Naive Baseline MAE</span>
+                            <span>Basit Model (Sabit Fiyat) MAE</span>
                             <strong id="accuracyNaiveMAE">-</strong>
                         </div>
                         <div class="stat-card">
-                            <span>Highest Prediction Error</span>
+                            <span>En Büyük Tahmin Hatası</span>
                             <strong id="accuracyMaxError">-</strong>
                         </div>
                         <div class="stat-card">
-                            <span>Median Absolute Error</span>
+                            <span>Medyan Mutlak Hata</span>
                             <strong id="accuracyMedianError">-</strong>
                         </div>
                         <div class="stat-card">
-                            <span>Model vs Baseline</span>
+                            <span>Model ve Basit Model</span>
                             <strong id="accuracyBaseline">-</strong>
                         </div>
                         <div class="stat-card">
-                            <span>Model Reliability</span>
+                            <span>Model Güvenilirliği</span>
                             <strong id="accuracyReliability">-</strong>
                         </div>
                         </div>
@@ -1205,7 +1215,7 @@
                     </div>
 
                     <div class="chart-container">
-                        <h3>Price Direction Prediction</h3>
+                        <h3>Fiyat Yönü Tahmini</h3>
                         <canvas id="directionAccuracyChart"></canvas>
                     </div>
 
@@ -1221,35 +1231,35 @@
 
                 <div class="terminal-section-heading">
                     <div>
-                        <span class="eyebrow">AUTOMATED MONITORING</span>
-                        <h2>Price Alerts</h2>
+                        <span class="eyebrow">OTOMATİK TAKİP</span>
+                        <h2>Fiyat Alarmları</h2>
                     </div>
-                    <span class="data-label">ALERT MANAGEMENT</span>
+                    <span class="data-label">ALARM YÖNETİMİ</span>
                 </div>
 
                 <p class="section-description">
-                    Set price targets and monitor market movements.
+                    Hedef fiyat belirle, piyasa hareketlerini takip et.
                 </p>
 
                 <div class="alert-form">
 
                     <div class="alert-input-group">
-                        <label for="alertItem">SELECT SKIN</label>
+                        <label for="alertItem">SKİN SEÇİMİ</label>
                         <select id="alertItem">
-                            <option value="">Select a skin</option>
+                            <option value="">Bir skin seç</option>
                         </select>
                     </div>
 
                     <div class="alert-input-group">
-                        <label for="alertCondition">CONDITION</label>
+                        <label for="alertCondition">Koşul</label>
                         <select id="alertCondition">
-                            <option value="below">Price falls below</option>
-                            <option value="above">Price rises above</option>
+                            <option value="below">Fiyat şunun altına düşerse</option>
+                            <option value="above">Fiyat şunun üstüne çıkarsa</option>
                         </select>
                     </div>
 
                     <div class="alert-input-group">
-                        <label for="alertTargetPrice">TARGET PRICE (USD)</label>
+                        <label for="alertTargetPrice">HEDEF FİYAT (USD)</label>
                         <input
                             type="number"
                             id="alertTargetPrice"
@@ -1260,7 +1270,7 @@
                     </div>
 
                     <button id="createAlertButton" type="button">
-                        CREATE ALERT
+                        ALARM OLUŞTUR
                     </button>
 
                 </div>
@@ -1269,15 +1279,15 @@
 
                 <div class="alerts-list">
                     <div class="alerts-list-heading">
-                        <h3>Active Alerts</h3>
+                        <h3>Aktif Alarmlar</h3>
 
                         <div class="alert-actions">
                             <button id="enableNotificationsButton" type="button">
-                                ENABLE NOTIFICATIONS
+                                BİLDİRİMLERİ AÇ
                             </button>
 
                             <button id="refreshAlertsButton" type="button">
-                                REFRESH
+                                YENİLE
                             </button>
                         </div>
                     </div>
@@ -1285,7 +1295,7 @@
                     <p id="notificationMessage" class="alert-message"></p>
 
                     <div id="alertsContainer">
-                        Loading alerts...
+                        Alarmlar yükleniyor...
                     </div>
                 </div>
 
@@ -1296,36 +1306,36 @@
 
                 <div class="notification-history-heading">
                     <div>
-                        <span class="eyebrow">ALERT RECORDS</span>
-                        <h2>Notification History</h2>
+                        <span class="eyebrow">ALARM KAYITLARI</span>
+                        <h2>Bildirim Geçmişi</h2>
                     </div>
 
                     <button id="refreshHistoryButton" type="button">
-                        REFRESH
+                        YENİLE
                     </button>
                 </div>
 
                 <div class="history-filters">
 
                     <div class="alert-input-group">
-                        <label for="historyStartDate">START DATE</label>
+                        <label for="historyStartDate">BAŞLANGIÇ TARİHİ</label>
                         <input type="date" id="historyStartDate">
                     </div>
 
                     <div class="alert-input-group">
-                        <label for="historyEndDate">END DATE</label>
+                        <label for="historyEndDate">BİTİŞ TARİHİ</label>
                         <input type="date" id="historyEndDate">
                     </div>
 
                     <div class="history-filter-actions">
                         <button id="filterHistoryButton" type="button">
-                            FILTER
+                            FİLTRELE
                         </button>
                         <button id="clearHistoryFilterButton" type="button">
-                            CLEAR FILTER
+                            FİLTREYİ TEMİZLE
                         </button>
                         <button id="deleteHistoryButton" type="button">
-                            DELETE HISTORY
+                            GEÇMİŞİ SİL
                         </button>
                     </div>
 
@@ -1334,7 +1344,7 @@
                 <p id="historyMessage" class="alert-message"></p>
 
                 <div id="notificationHistoryContainer">
-                    <p>No notifications yet.</p>
+                    <p>Henüz bildirim yok.</p>
                 </div>
 
             </section>
@@ -1362,13 +1372,13 @@
                     <div class="x-kpi"><span>TOPLAM MALİYET</span><strong id="invCost">--</strong><small id="invUnits">&nbsp;</small></div>
                     <div class="x-kpi"><span>GÜNCEL DEĞER</span><strong id="invValue">--</strong><small>Steam en düşük ilan</small></div>
                     <div class="x-kpi"><span>KÂR / ZARAR</span><strong id="invPnl">--</strong><small id="invPnlPct">&nbsp;</small></div>
-                    <div class="x-kpi"><span>SATARSAN ELİNE GEÇEN</span><strong id="invNet">--</strong><small id="invNetPnl">Steam ~%15 kesinti sonrası</small></div>
+                    <div class="x-kpi"><span>SATARSAN ELİNE GEÇEN</span><strong id="invNet">--</strong><small id="invNetPnl" data-en="After the Steam fee (price ÷ 1.15)">Steam kesintisi sonrası (fiyat ÷ 1,15)</small></div>
                 </div>
 
                 <form class="x-inv-form" id="invForm" autocomplete="off">
                     <input type="hidden" id="invEditId">
                     <div class="alert-input-group">
-                        <label for="invItem">SKIN</label>
+                        <label for="invItem">SKİN</label>
                         <select id="invItem" required></select>
                     </div>
                     <div class="alert-input-group x-narrow">
@@ -1473,14 +1483,14 @@
 
                 <div class="terminal-section-heading">
                     <div>
-                        <span class="eyebrow">CS2 ASSET DATABASE</span>
-                        <h2>Skin Explorer</h2>
+                        <span class="eyebrow">CS2 SKİN VERİTABANI</span>
+                        <h2>Skin Kataloğu</h2>
                     </div>
-                    <span class="data-label">FULL CATALOG</span>
+                    <span class="data-label">TÜM KATALOG</span>
                 </div>
 
                 <p class="section-description">
-                    Explore weapon, knife and glove finishes across the CS2 market.
+                    CS2 piyasasındaki silah, bıçak ve eldiven desenlerini keşfet.
                 </p>
 
                 <div class="catalog-controls">
@@ -1488,18 +1498,18 @@
                     <input
                         type="text"
                         id="catalogSearchInput"
-                        placeholder="Search all CS2 skins..."
+                        placeholder="Tüm CS2 skinlerinde ara..."
                     >
 
                     <select id="catalogCategoryFilter">
-                        <option value="">All Categories</option>
-                        <option value="weapon">Weapon Skins</option>
-                        <option value="knife">Knives</option>
-                        <option value="glove">Gloves</option>
+                        <option value="">Tüm Kategoriler</option>
+                        <option value="weapon">Silah Skinleri</option>
+                        <option value="knife">Bıçaklar</option>
+                        <option value="glove">Eldivenler</option>
                     </select>
 
                     <select id="catalogRarityFilter">
-                        <option value="">All Rarities</option>
+                        <option value="">Tüm Nadirlikler</option>
                         <option value="Consumer Grade">Consumer Grade</option>
                         <option value="Industrial Grade">Industrial Grade</option>
                         <option value="Mil-Spec">Mil-Spec</option>
@@ -1511,7 +1521,7 @@
                     </select>
 
                     <select id="catalogWearFilter">
-                        <option value="">All Conditions</option>
+                        <option value="">Tüm Aşınmalar</option>
                         <option value="Factory New">Factory New</option>
                         <option value="Minimal Wear">Minimal Wear</option>
                         <option value="Field-Tested">Field-Tested</option>
@@ -1520,56 +1530,58 @@
                     </select>
 
                     <select id="catalogStatTrakFilter">
-                        <option value="">All StatTrak Options</option>
-                        <option value="true">StatTrak Only</option>
-                        <option value="false">Non-StatTrak Only</option>
+                        <option value="">Tüm StatTrak Seçenekleri</option>
+                        <option value="true">Sadece StatTrak</option>
+                        <option value="false">StatTrak olmayanlar</option>
                     </select>
 
                     <select id="catalogSouvenirFilter">
-                        <option value="">All Souvenir Options</option>
-                        <option value="true">Souvenir Only</option>
-                        <option value="false">Non-Souvenir Only</option>
+                        <option value="">Tüm Hatıra Seçenekleri</option>
+                        <option value="true">Sadece Hatıra</option>
+                        <option value="false">Hatıra olmayanlar</option>
                     </select>
 
                 </div>
 
                 <div class="catalog-summary">
-                    <span>CATALOG ASSETS</span>
+                    <span>KATALOG SKİNLERİ</span>
                     <strong id="catalogCount">--</strong>
                 </div>
 
                 <p id="catalogMessage" class="message"></p>
 
                 <div id="skinCatalogGrid" class="skin-catalog-grid">
-                    <p>Catalog will be loaded here.</p>
+                    <p>Katalog burada yüklenecek.</p>
                 </div>
+
+                <button type="button" class="sp-show-more" id="catalogMore" hidden></button>
 
                 <!-- SKIN DETAIL MODAL -->
                 <div id="catalogDetailModal" class="catalog-modal">
 
-                    <div class="catalog-modal-content">
+                    <div class="catalog-modal-content" role="dialog" aria-modal="true" aria-labelledby="catalogDetailName">
 
-                        <button id="catalogDetailClose" class="catalog-modal-close">
+                        <button type="button" id="catalogDetailClose" class="catalog-modal-close" aria-label="Kapat">
                             &times;
                         </button>
 
                         <div class="catalog-modal-image">
-                            <img id="catalogDetailImage" src="" alt="Skin Image">
+                            <img id="catalogDetailImage" src="" alt="Skin görseli">
                         </div>
 
                         <div class="catalog-modal-info">
 
                             <span id="catalogDetailRarity" class="catalog-detail-rarity">
-                                RARITY
+                                NADİRLİK
                             </span>
 
-                            <h2 id="catalogDetailName">Skin Name</h2>
+                            <h2 id="catalogDetailName">Skin adı</h2>
 
-                            <p id="catalogDetailWeapon">Weapon</p>
+                            <p id="catalogDetailWeapon">Silah</p>
 
-                            <p id="catalogDetailCategory">Category</p>
+                            <p id="catalogDetailCategory">Kategori</p>
 
-                            <label for="catalogDetailWear">SELECT CONDITION</label>
+                            <label for="catalogDetailWear">AŞINMA SEÇ</label>
 
                             <select id="catalogDetailWear"></select>
 
@@ -1577,7 +1589,7 @@
                             <p id="catalogDetailSouvenir"></p>
 
                             <div class="catalog-detail-section">
-                                <h3>SKIN TECHNICAL DATA</h3>
+                                <h3>SKİN TEKNİK VERİSİ</h3>
                                 <p id="catalogDetailFloat"></p>
                                 <p id="catalogDetailPattern"></p>
                                 <p id="catalogDetailPaintIndex"></p>
@@ -1585,27 +1597,27 @@
                             </div>
 
                             <div class="catalog-detail-section">
-                                <h3>COLLECTION</h3>
+                                <h3>KOLEKSİYON</h3>
                                 <div id="catalogDetailCollections" class="catalog-related-items">
-                                    <p>Collection information unavailable.</p>
+                                    <p>Koleksiyon bilgisi yok.</p>
                                 </div>
                             </div>
 
                             <div class="catalog-detail-section">
-                                <h3>AVAILABLE CASES</h3>
+                                <h3>BULUNDUĞU KASALAR</h3>
                                 <div id="catalogDetailCrates" class="catalog-related-items">
-                                    <p>Case information unavailable.</p>
+                                    <p>Kasa bilgisi yok.</p>
                                 </div>
                             </div>
 
                             <button id="catalogDetailAddButton" class="add-watchlist-button">
-                                ADD TO WATCHLIST
+                                TAKİBE EKLE
                             </button>
 
                             <p id="catalogDetailMessage"></p>
 
                             <button id="catalogDetailAnalysisButton" style="display:none;">
-                                OPEN ANALYSIS
+                                ANALİZİ AÇ
                             </button>
 
                         </div>
@@ -1676,6 +1688,12 @@
 
     </main>
 
+    <nav class="sp-legal" aria-label="SkinPulse">
+        <a href="/gizlilik.html" data-en="Privacy" data-no-i18n>Gizlilik</a>
+        <a href="/destek.html" data-en="Support" data-no-i18n>Destek</a>
+    </nav>
+
+    <script src="sp-kabuk.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.6.3/dist/chart.umd.min.js" crossorigin></script>
     <script src="sp-polish.js"></script>
     <script src="config.js"></script>
@@ -1689,7 +1707,6 @@
     <script src="market-all.js"></script>
     <script src="kolaylik.js"></script>
     <script src="yayin.js"></script>
-    <script src="bg-pattern.js"></script>
     <script src="skin-picker.js"></script>
     <script src="cases.js"></script>
     <script src="pros-inv.js"></script>

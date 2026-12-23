@@ -21,7 +21,7 @@
     --i-grid: rgba(255, 255, 255, 0.025);
     --i-card-shadow: none;
     --i-font: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
-    --i-display: "Saira Semi Condensed", "Arial Narrow", "Segoe UI", sans-serif;
+    --i-display: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
 }
 html[data-theme="light"] {
     --i-bg: #e9ebee;
@@ -39,16 +39,7 @@ html[data-theme="light"] {
 }
 
 /* Hareket: tek bir şey hareket etsin (fiyat şeridi). */
-.i-glow, .i-crosshair, .i-card-front::before, .i-feature::after, .i-final::before { display: none !important; }
-.i-hero-copy > *, .i-hero-visual, .i-card, .i-card-left, .i-card-right, .i-card-front { animation: none !important; }
-.i-reveal { opacity: 1 !important; transform: none !important; transition: none !important; }
-.i-dot { animation: none !important; box-shadow: none !important; }
-
-/* Büyük harf ve harf aralığı */
-.i-kicker, .i-eyebrow, .i-hero-stats dt, .i-chip, .i-ticker-label {
-    text-transform: none !important;
-    letter-spacing: 0 !important;
-}
+.i-final::before { display: none !important; }
 
 /* Üst menü */
 .i-nav { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
@@ -62,105 +53,11 @@ html[data-theme="light"] {
 .i-btn-primary { background: var(--i-yellow-2) !important; color: #17140a !important; }
 .i-btn-primary:hover { filter: brightness(1.06); }
 
-/* Hero */
-.i-kicker {
-    background: none !important;
-    border: 0 !important;
-    padding: 0 !important;
-    color: var(--i-muted) !important;
-    font: 500 14px var(--i-font) !important;
-}
-.i-title {
-    font-family: var(--i-display) !important;
-    font-weight: 700 !important;
-    letter-spacing: -0.5px !important;
-    line-height: 0.98 !important;
-    font-size: clamp(48px, 7vw, 92px) !important;
-}
-.i-title-accent {
-    display: block;
-    color: inherit !important;
-    background: none !important;
-    -webkit-text-fill-color: currentColor !important;
-}
-.i-lead { max-width: 52ch; }
-.i-hero-stats dt { font: 500 13px var(--i-font) !important; color: var(--i-muted) !important; }
-.i-hero-stats dd { font-family: var(--i-display) !important; font-weight: 600 !important; }
-
-/* Hero görseli: süzülen kartlar yerine düz fiyat panosu */
-.i-hero-visual {
-    height: auto !important;
-    perspective: none !important;
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 10px;
-    align-content: center;
-}
-.i-card {
-    position: static !important;
-    transform: none !important;
-    width: auto !important;
-    border-radius: 6px !important;
-    background: var(--i-panel) !important;
-    border: 1px solid var(--i-border) !important;
-    box-shadow: none !important;
-    opacity: 1 !important;
-}
-.i-card-front {
-    grid-column: 1 / -1;
-    order: -1;
-    border-top: 3px solid var(--i-yellow-2) !important;
-}
-.i-card img { filter: none !important; }
-.i-card-front img { height: 190px !important; }
-.i-card-back img { height: 90px !important; }
-.i-card-name { font: 600 16px var(--i-display) !important; letter-spacing: 0 !important; }
-.i-card-price { font-size: 32px !important; color: var(--i-text) !important; }
-.i-chip { border-radius: 3px !important; font-family: var(--i-font) !important; font-weight: 500 !important; }
-
-/* Fiyat şeridi */
-.i-ticker { background: var(--i-panel) !important; }
-.i-ticker-label { font: 600 13px var(--i-font) !important; }
-
-/* Bölüm başlıkları */
-.i-eyebrow { display: none !important; }
-.i-section-head h2, .i-pulse h2, .i-final h2 {
+.i-pulse h2, .i-final h2 {
     font-family: var(--i-display) !important;
     font-weight: 700 !important;
     letter-spacing: -0.3px !important;
 }
-.i-section-head h2 span { color: inherit !important; }
-
-/* Özellikler: kart mozaiği yerine çizgili liste */
-.i-features { gap: 0 32px !important; grid-template-columns: repeat(3, 1fr) !important; }
-.i-feature, .i-feature-wide, .i-feature-ai {
-    grid-column: auto !important;
-    background: none !important;
-    border: 0 !important;
-    border-top: 1px solid var(--i-border-2) !important;
-    border-radius: 0 !important;
-    padding: 20px 0 32px !important;
-    box-shadow: none !important;
-}
-.i-feature:hover { transform: none !important; box-shadow: none !important; }
-.i-feature-icon { display: none !important; }
-.i-feature h3 { font-size: 21px !important; font-weight: 600 !important; letter-spacing: 0 !important; }
-.i-feature-tags span {
-    border: 0 !important;
-    border-radius: 0 !important;
-    background: none !important;
-    padding: 0 !important;
-    color: var(--i-muted) !important;
-}
-.i-feature-tags span + span::before { content: "/"; margin-right: 8px; opacity: 0.5; }
-
-/* Adımlar gerçekten sıralı: numara kalır ama sade */
-.i-step-num {
-    font: 600 15px var(--i-font) !important;
-    color: var(--i-text) !important;
-    -webkit-text-stroke: 0 !important;
-}
-.i-step::before, .i-step::after { background: var(--i-border-2) !important; }
 
 /* Piyasa nabzı */
 .i-pulse { border-radius: 6px !important; background: var(--i-panel) !important; box-shadow: none !important; }
@@ -169,16 +66,3 @@ html[data-theme="light"] {
 /* Son çağrı: sola yaslı, sade */
 .i-final { text-align: left !important; padding-left: clamp(18px, 5vw, 64px) !important; padding-right: clamp(18px, 5vw, 64px) !important; }
 .i-final h2 { font-size: clamp(32px, 4vw, 48px) !important; }
-
-@media (max-width: 900px) {
-    .i-features { grid-template-columns: 1fr !important; }
-    .i-hero-visual { margin-top: 28px; }
-}
-
-/* Sık sorulan sorular (index.html #sss) */
-.i-faq { margin: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 32px; }
-.i-faq-item { border-top: 1px solid var(--i-border-2); padding: 16px 0 18px; }
-.i-faq dt { font: 600 18px var(--i-display); color: var(--i-text); margin-bottom: 6px; }
-.i-faq dd { margin: 0; color: var(--i-muted); line-height: 1.6; }
-.i-section-head p a { color: var(--i-text); }
-@media (max-width: 760px) { .i-faq { grid-template-columns: 1fr; } }

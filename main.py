@@ -5,7 +5,7 @@ SkinPulse API (CS2 Skin Market Analytics)
     python -m uvicorn main:app --reload
 
 Sonra site: http://127.0.0.1:8000 (veya Live Server ile :5500).
-Yayın (deploy) ayarları için server/deploy.py ve README'deki "Yayına alma".
+Yayın (deploy) ayarları için server/deploy.py ve docs/turkce.md'deki "Yayına alma".
 
 Kod server/ paketine bölünmüştür:
     server/config.py      sabitler ve ayarlar
@@ -13,18 +13,21 @@ Kod server/ paketine bölünmüştür:
     server/schemas.py     istek modelleri
     server/pricing.py     Steam fiyatı, önbellek, alarm kontrolü
     server/tasks.py       arka plan görevleri
+    server/http_basics.py HEAD istekleri ve hatalı istek cevapları
     server/routes/*.py    API uç noktaları
     server/assistant.py   yapay zeka asistanı (Claude + kural motoru)
 """
 
 import asyncio
+import threading
 
 from fastapi import FastAPI
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 
-from server import accounts, bots, deploy, push as web_push, seo, site, skinport_fallback
-from server.db import init_db, ensure_history_table, init_feature_tables
+from server import accounts, bots, deploy, history_store, http_basics, push as web_push, seo, site, skinport_fallback, speed
+from server.db import drop_orphan_journal, init_db, ensure_history_table, init_feature_tables
 from server.routes import items, analytics, forecast, alerts, wear, inventory, fx, assistant, market, public, cases, pros, catalog, account, bots as bot_routes, push, tradeup as tradeup_routes, loadout as loadout_routes
 from server.market_all import init_market_tables, automatic_market_refresher
 from server.cases import init_case_tables
@@ -33,6 +36,7 @@ from server.tasks import (
     automatic_price_updater,
     automatic_history_importer,
     automatic_alert_watcher,
+    first_market_data,
 )
 
 # --------------------------------------------------
@@ -46,13 +50,15 @@ app = FastAPI(title="SkinPulse API")
 deploy.install(app)
 
 # İzinli adresler: Live Server (:5500), yerel uvicorn (:8000) ve
-# CS2_CORS_ORIGINS ortam değişkeniyle eklenenler.
+# CS2_CORS_ORIGINS ortam değişkeniyle eklenenler. iPhone uygulaması API'ye
+# "capacitor://localhost" adresinden gelir; sunucuda bu değişkene yazılır.
 app.add_middleware(
     CORSMiddleware,
     allow_origins=deploy.cors_origins(),
     allow_credentials=False,
     allow_methods=[
         "GET",
+        "HEAD",
         "POST",
         "PUT",
         "DELETE"
@@ -61,7 +67,9 @@ app.add_middleware(
         "Content-Type",
         "X-Admin-Token",
         "Authorization"
-    ]
+    ],
+    expose_headers=["Retry-After"],
+    max_age=86400      # izin sorgusu (preflight) her istekte yinelenmesin
 )
 
 # Hız: metin cevapları (sayfa, .js, .css, JSON) sıkıştırılarak gönderilir.
@@ -70,6 +78,7 @@ app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=6)
 
 # Uygulama başladığında veritabanını hazırla.
 # Sunucuda veritabanı yoksa önce tohum kopyadan (seed/seed.db.gz) kurulur.
+drop_orphan_journal()
 deploy.restore_seed_db()
 init_db()
 ensure_history_table()
@@ -88,6 +97,9 @@ try:
 except Exception as exc:  # noqa: BLE001
     print("Hesap veritabanı hazırlanamadı:", type(exc).__name__)
 
+# Render diski sildiyse biriken fiyat geçmişini Postgres'ten geri al (server/history_store.py).
+history_store.restore_core()
+
 # Uç noktaları ekle
 for module in (items, analytics, forecast, alerts, wear, inventory, fx, assistant, market, public, cases, pros, catalog, account, bot_routes, push, tradeup_routes, loadout_routes):
     app.include_router(module.router)
@@ -99,76 +111,60 @@ site.install(app)          # sitemap.xml, robots.txt, alan adı yönlendirmesi
 deploy.install_static(app)
 
 
+# HEAD: arama motorları, bağlantı önizlemeleri ve çalışırlık denetçileri sayfayı
+# indirmeden yoklar. En dışta durur ki bütün kurallar GET ile aynı işlesin.
+app.add_middleware(http_basics.HeadSupport)
+app.add_exception_handler(RequestValidationError, http_basics.validation_error)
+
+
 # --------------------------------------------------
 # ARKA PLAN GÖREVLERİ
 # --------------------------------------------------
 
 @app.on_event("startup")
-async def start_price_updater():
+async def start_background_tasks():
 
-    app.state.price_updater_task = asyncio.create_task(
-        automatic_price_updater()
-    )
-    app.state.history_importer_task = asyncio.create_task(
-        automatic_history_importer()
-    )
-    app.state.alert_watcher_task = asyncio.create_task(
-        automatic_alert_watcher()
-    )
-    # Tüm skinler (Skinport özeti) 30 dakikada bir tazelenir.
-    app.state.market_refresher_task = asyncio.create_task(
-        automatic_market_refresher()
-    )
-
-    # Telefon bildirimleri: tarayıcı alarmlarını birkaç dakikada bir kontrol et.
-    app.state.push_watcher_task = asyncio.create_task(web_push.automatic_push_watcher())
-
-    # İlk ziyaretçi beklemesin: piyasa dizinini ve asistan özetini önceden hazırla.
-    app.state.warmup_task = asyncio.create_task(asyncio.to_thread(deploy.warm_caches))
+    jobs = {
+        # Son kaydedilen + güncel piyasa verisi; ilk ziyaretçi beklemesin diye
+        # piyasa dizini ve asistan özeti de burada hazırlanır.
+        "warmup_task": first_market_data(deploy.warm_caches),
+        "price_updater_task": automatic_price_updater(),
+        "history_importer_task": automatic_history_importer(),
+        "alert_watcher_task": automatic_alert_watcher(),
+        # Tüm skinler (Skinport özeti) 15 dakikada bir tazelenir.
+        "market_refresher_task": automatic_market_refresher(),
+        # Fiyat geçmişini saatte bir kalıcı veritabanına yaz (DATABASE_URL varsa).
+        "history_saver_task": history_store.automatic_history_saver(),
+        # Telefon bildirimleri: tarayıcı alarmlarını birkaç dakikada bir kontrol et.
+        "push_watcher_task": web_push.automatic_push_watcher(),
+        # Telegram / Discord botu (ortam değişkeni yoksa hiçbir şey yapmaz).
+        "bot_task": bots.bot_loop(),
+    }
+    app.state.background_tasks = []
+    for name, job in jobs.items():
+        task = asyncio.create_task(job, name=name)
+        setattr(app.state, name, task)
+        app.state.background_tasks.append(task)
 
     # CS2_INDEXNOW_KEY ayarlıysa sayfa listesini Bing/Yandex'e bildir (bir kez, 90 sn sonra).
-    app.state.indexnow_task = asyncio.create_task(asyncio.to_thread(seo.submit_indexnow))
+    # Kendi iş parçacığında bekler: kapanış onu beklemez.
+    threading.Thread(target=seo.submit_indexnow, name="indexnow", daemon=True).start()
 
-    # Telegram / Discord botu (ortam değişkeni yoksa hiçbir şey yapmaz).
-    app.state.bot_task = asyncio.create_task(bots.bot_loop())
-
-    print("Otomatik fiyat takip görevi başlatıldı.")
+    print("Arka plan görevleri başlatıldı.")
 
 
 @app.on_event("shutdown")
-async def stop_price_updater():
+async def stop_background_tasks():
 
-    history_task = getattr(app.state, "history_importer_task", None)
-    if history_task:
-        history_task.cancel()
-
-    alert_task = getattr(app.state, "alert_watcher_task", None)
-    if alert_task:
-        alert_task.cancel()
-
-    bot_task = getattr(app.state, "bot_task", None)
-    if bot_task:
-        bot_task.cancel()
-    push_task = getattr(app.state, "push_watcher_task", None)
-    if push_task:
-        push_task.cancel()
-
-    market_task = getattr(app.state, "market_refresher_task", None)
-    if market_task:
-        market_task.cancel()
-
-    task = getattr(
-        app.state,
-        "price_updater_task",
-        None
-    )
-
-    if task:
-
+    # Önce yeni iş başlatanları durdur, sonra son fiyatları kaydet.
+    tasks = getattr(app.state, "background_tasks", [])
+    for task in tasks:
         task.cancel()
+    if tasks:
+        await asyncio.wait(tasks, timeout=3)
 
-        try:
-            await task
+    await history_store.save_on_shutdown()
 
-        except asyncio.CancelledError:
-            print("Otomatik fiyat takip görevi başarıyla durduruldu.")
+    forecast.stop_worker()
+    speed.close()
+    print("Arka plan görevleri durduruldu.")

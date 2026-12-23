@@ -30,6 +30,58 @@ ENSEMBLE_MEMBERS = ("naive", "holt", "moving_average", "mean_reversion")
 MIN_TEST_ORIGINS = 20
 # Bu kadar günden uzun kayıt boşluğunda eski fiyat "değişim" hesabına taşınmaz.
 GAP_DAYS = 60
+# "N günlük değişim": kıyas günündeki fiyat en fazla bu kadar gün eski bir kayıttan gelebilir.
+CHANGE_TOLERANCE_DAYS = {1: 0, 7: 2, 30: 5, 90: 10, 365: 30}
+
+# Satış adedi eşikleri (günlük). Aynı skin Steam'de Skinport'takinin yaklaşık 5 katı
+# satılır; eşikler de 5 katıdır ki iki kaynak aynı skine aynı etiketi versin.
+LIQUIDITY_STEPS = {"steam": (50, 5, 1), "skinport": (10, 1, 0)}
+
+# Ucuz/pahalı puanında ortalamaya uzaklık sınırları (%): piyasa tablosu da bunu kullanır.
+AVG_GAP_STRONG = 12
+AVG_GAP_MILD = 5
+
+# %90 aralığın üst/alt sınır oranı bunları aşarsa güven "yüksek" / "orta" olamaz.
+BAND_RATIO_HIGH = 1.4
+BAND_RATIO_MEDIUM = 2.0
+
+LEVELS = ("low", "medium", "high")
+
+
+def lowest_level(*levels):
+    """'low' / 'medium' / 'high' etiketlerinden en temkinlisi."""
+    return min(levels, key=LEVELS.index)
+
+
+def band_level(low, high):
+    """Tahmin aralığının genişliğinden çıkan en yüksek güven düzeyi."""
+    if not low or not high or low <= 0:
+        return "low"
+    ratio = high / low
+    if ratio <= BAND_RATIO_HIGH:
+        return "high"
+    return "medium" if ratio <= BAND_RATIO_MEDIUM else "low"
+
+
+def band_score(low, high):
+    """Aralık genişliğinin izin verdiği en yüksek güven puanı. Sınırlar band_level ile aynı
+    (1,4 -> 65, 2,0 -> 40) ama arası kesintisiz: 1,39 ile 1,41 arasında puan sıçramaz."""
+    if not low or not high or low <= 0:
+        return 5
+    ratio = high / low
+    steps = ((1.2, 100), (BAND_RATIO_HIGH, 65), (BAND_RATIO_MEDIUM, 40), (3.0, 20), (6.0, 5))
+    if ratio <= steps[0][0]:
+        return 100
+    for (r0, s0), (r1, s1) in zip(steps, steps[1:]):
+        if ratio <= r1:
+            return s0 + (s1 - s0) * (ratio - r0) / (r1 - r0)
+    return 5
+
+
+def cap_score(score, level):
+    """Puanı güven düzeyinin üst sınırında tutar (65+ yüksek, 40+ orta)."""
+    return min(score, {"high": 100, "medium": 64, "low": 39}[level])
+
 
 MODEL_NAMES_EN = {
     "naive": "Constant price (naive)",
@@ -179,6 +231,11 @@ def _quantile(values, q):
     return ordered[low] + (ordered[high] - ordered[low]) * (position - low)
 
 
+def _round_price(value):
+    """Kuruşluk skinlerde 0.00 yazmamak için 1 doların altında 4 basamak."""
+    return _round(value, 4 if value is not None and abs(value) < 1 else 2)
+
+
 def _round(value, digits=2):
     if value is None or not math.isfinite(value):
         return None
@@ -232,23 +289,30 @@ def _max_drawdown(prices):
     return worst * 100
 
 
-def _liquidity_label(avg_volume):
+def _liquidity_key(avg_volume, market="steam"):
     if avg_volume is None:
-        return "Bilinmiyor"
-    if avg_volume >= 50:
-        return "Yüksek"
-    if avg_volume >= 10:
-        return "Orta"
-    if avg_volume >= 1:
-        return "Düşük"
-    return "Çok düşük"
+        return "unknown"
+    high, medium, low = LIQUIDITY_STEPS[market]
+    if avg_volume >= high:
+        return "high"
+    if avg_volume >= medium:
+        return "medium"
+    if avg_volume > 0 and avg_volume >= low:
+        return "low"
+    return "very_low"
+
+
+def _market_of(data_source):
+    """Satış adetlerinin hangi pazardan geldiği (sitenin günlük kayıtları Skinport'tandır)."""
+    return "skinport" if data_source in ("snapshots", "skinport_avg", "skinport") else "steam"
 
 
 # --------------------------------------------------
 # ANALİZ
 # --------------------------------------------------
 
-def compute_metrics(series: list[dict], days: int, today: date | None = None) -> dict:
+def compute_metrics(series: list[dict], days: int, today: date | None = None,
+                    data_source: str | None = None) -> dict:
     today = today or datetime.now(timezone.utc).date()
     cutoff = today - timedelta(days=days - 1)
 
@@ -331,10 +395,10 @@ def compute_metrics(series: list[dict], days: int, today: date | None = None) ->
         target = regular[-1][0] - timedelta(days=days_back)
         if target < regular[0][0]:
             return None
-        # Hedef günün fiyatı aylar önceki son satıştan taşınıyorsa (veri
-        # boşluğu) değişim anlamsızdır: sahte "+%77" yerine None.
+        # Hedef güne yeterince yakın kayıt yoksa değişim bilinmiyordur: eski bir
+        # satışla kıyaslayıp "1 günlük" diye sunmak yerine None.
         k = bisect_right(obs_dates, target)
-        if k and (target - obs_dates[k - 1]).days > GAP_DAYS:
+        if (target - obs_dates[k - 1]).days > CHANGE_TOLERANCE_DAYS[days_back]:
             return None
         past = reg_prices[(target - regular[0][0]).days]
         return (reg_prices[-1] / past - 1) * 100 if past else None
@@ -378,6 +442,9 @@ def compute_metrics(series: list[dict], days: int, today: date | None = None) ->
     ath_index = max(range(len(series)), key=lambda i: all_prices[i])
     atl_index = min(range(len(series)), key=lambda i: all_prices[i])
 
+    market = _market_of(data_source)
+    liquidity_key = _liquidity_key(avg_volume_30, market)
+
     rsi_value = _rsi(reg_prices[-200:]) if len(reg_prices) > 14 else None
 
     indicators = {
@@ -408,7 +475,9 @@ def compute_metrics(series: list[dict], days: int, today: date | None = None) ->
         "avg_daily_volume_7d": _round(avg_volume_7, 1),
         "avg_daily_volume_30d": _round(avg_volume_30, 1),
         "volume_trend_percent": _round(volume_trend, 1),
-        "liquidity": _liquidity_label(avg_volume_30),
+        "liquidity": _LIQUIDITY[liquidity_key][0],
+        "liquidity_key": liquidity_key,
+        "liquidity_source": market,
     }
 
     daily_prices = []
@@ -605,6 +674,7 @@ def backtest(series: list[dict], horizon: int,
             details[model].append((pred_price, actual_price, origin_price, t))
 
     results = {}
+    raw_mae = {}      # seçim yuvarlanmamış hatayla: kuruşluk skinlerde 2 basamak hepsini eşitler
     for model, rows in details.items():
         abs_errors = [abs(p - a) for p, a, _, _ in rows]
         pct_errors = [abs(p - a) / a * 100 for p, a, _, _ in rows if a > 0]
@@ -622,11 +692,12 @@ def backtest(series: list[dict], horizon: int,
                 hits += (actual_move > 0) == (pred_move > 0)
             directional = hits / total * 100 if total else None
 
+        raw_mae[model] = _mean(abs_errors)
         results[model] = {
             "name": MODEL_NAMES[model],
-            "mae": _round(_mean(abs_errors)),
+            "mae": _round_price(raw_mae[model]),
             "mape_percent": _round(_mean(pct_errors)),
-            "rmse": _round(math.sqrt(_mean(sq_errors))),
+            "rmse": _round_price(math.sqrt(_mean(sq_errors))),
             "directional_accuracy_percent": _round(directional),
         }
 
@@ -643,10 +714,12 @@ def backtest(series: list[dict], horizon: int,
         results[model]["win_rate_vs_naive_percent"] = _round(wins / total * 100) if total else None
 
     order = list(MODEL_NAMES)
-    best = min(order, key=lambda m: (results[m]["mae"], order.index(m)))
+    # Kayan nokta gürültüsü kadar fark eşitlik sayılır; eşitlikte sade model (önce gelen) kazanır.
+    limit = min(raw_mae.values()) + 1e-9 * math.exp(y[-1])
+    best = next(m for m in order if raw_mae[m] <= limit)
     # Seçim gürültüsüne karşı: sabit fiyatı ancak belirgin farkla geçen model seçilir.
-    naive_mae = results["naive"]["mae"]
-    if best != "naive" and naive_mae and results[best]["mae"] > naive_mae * (1 - SELECT_MARGIN):
+    naive_mae = raw_mae["naive"]
+    if best != "naive" and raw_mae[best] > naive_mae * (1 - SELECT_MARGIN):
         best = "naive"
 
     return {
@@ -659,7 +732,8 @@ def backtest(series: list[dict], horizon: int,
         "test_end": dates[origins[-1]].isoformat(),
         "models": results,
         "best_model": best,
-        "beats_naive": results[best]["mae"] < results["naive"]["mae"],
+        "beats_naive": raw_mae[best] < naive_mae,
+        "gain_vs_naive_percent": _round((1 - raw_mae[best] / naive_mae) * 100) if naive_mae else 0.0,
         "_errors": errors,
         "_details": details,
         "_origins": origins,
@@ -679,13 +753,26 @@ def forecast(series: list[dict], horizon: int, item_name: str | None = None,
     """
 
     result = _base_forecast(series, horizon)
+    if result.get("success"):
+        result["data_depth"] = _data_depth(series, result)
+        result["expected_change_percent"] = _round((result["_final"] / result["_current"] - 1) * 100)
     if result.get("success") and use_events:
         try:
             _apply_events_and_explain(result, series, horizon, item_name, lang, data_source)
         except Exception as error:  # açıklama hatası tahmini bozmasın
             result["explanation_error"] = str(error)
-    result.pop("_bt", None)
+    result.pop("_final", None)
+    result.pop("_current", None)
     return result
+
+
+def _data_depth(series, result):
+    """Yalnızca veri miktarı: modelin kullandığı dönemde satış kaydı olan gün sayısı.
+    Tahminin ne kadar kesin olduğunu söylemez (o, güven puanı ve aralıktır)."""
+    days = result.get("historical_points") or len(series)
+    start = series[-1]["date"] - timedelta(days=max(days - 1, 0))
+    real = sum(1 for p in series if p["date"] >= start)
+    return "high" if real >= 300 else "medium" if real >= 90 else "low"
 
 
 def _base_forecast(series: list[dict], horizon: int) -> dict:
@@ -726,6 +813,8 @@ def _base_forecast(series: list[dict], horizon: int) -> dict:
             "model_key": "naive",
             "reliability": "low",
             "current_price": _round(current_price),
+            "_current": current_price,
+            "_final": current_price,
             "last_date": last_date.isoformat(),
             "historical_points": distinct_days,
             "history_start": series[0]["date"].isoformat(),
@@ -786,10 +875,6 @@ def _base_forecast(series: list[dict], horizon: int) -> dict:
 
     extras = _forecast_extras(bt, model, horizon)
 
-    metrics = bt["models"]
-    best_mae = metrics[model]["mae"]
-    naive_mae = metrics["naive"]["mae"]
-
     if model == "naive":
         warning = (
             f"Geri testte hiçbir model {horizon} günlük tahminde 'fiyat aynı "
@@ -798,7 +883,7 @@ def _base_forecast(series: list[dict], horizon: int) -> dict:
         )
         reliability = "low"
     else:
-        gain = (1 - best_mae / naive_mae) * 100 if naive_mae else 0.0
+        gain = bt["gain_vs_naive_percent"]
         warning = (
             f"{MODEL_NAMES[model]}, son {bt['test_points']} günlük geri testte "
             f"sabit fiyat varsayımından %{gain:.1f} daha az hata yaptı. "
@@ -819,6 +904,8 @@ def _base_forecast(series: list[dict], horizon: int) -> dict:
         "model_key": model,
         "reliability": reliability,
         "current_price": _round(current_price),
+        "_current": current_price,
+        "_final": math.exp(preds[-1]) if preds else current_price,
         "last_date": last_date.isoformat(),
         "historical_points": len(y),
         "history_start": series[0]["date"].isoformat(),
@@ -943,13 +1030,14 @@ def _apply_events_and_explain(result, series, horizon, item_name, lang, data_sou
 
     regular = regularize(series)
     last_date = series[-1]["date"]
-    current = result["current_price"] or series[-1]["price"]
+    # Yüzdeler yuvarlanmamış fiyatla: 3 sentlik skinde yuvarlama tek başına %15 oynatıyordu.
+    current = result["_current"]
     category = me.item_category(item_name)
     history = me.measure_history(regular)
     upcoming = me.upcoming_effects(last_date, horizon, category, history, lang)
 
     preds = result["predictions"]
-    base_final = preds[-1]["predicted_price"] if preds else current
+    base_final = result["_final"]
     # 1) olay etkisini uygula + aralığı genişlet
     sigma_mult = upcoming["sigma_mult"]
     for h, point in enumerate(preds, start=1):
@@ -964,7 +1052,8 @@ def _apply_events_and_explain(result, series, horizon, item_name, lang, data_sou
         point["lower_bound"] = _round(p1 * math.exp(lo_log))
         point["upper_bound"] = _round(p1 * math.exp(hi_log))
         point["event_effect_percent"] = _round((mult - 1) * 100)
-    final = preds[-1]["predicted_price"] if preds else current
+    final = base_final * (math.exp(upcoming["log_factors"][-1]) if upcoming["log_factors"] else 1.0)
+    result["expected_change_percent"] = _round((final / current - 1) * 100)
     if horizon:
         result["trend_per_day"] = _round((final - current) / horizon, 4)
     result["base_predicted_price"] = _round(base_final)
@@ -1028,11 +1117,8 @@ def _apply_events_and_explain(result, series, horizon, item_name, lang, data_sou
 
     gain = None
     if bt.get("success"):
-        models = bt.get("models") or {}
-        naive_mae = (models.get("naive") or {}).get("mae")
-        best_mae = (models.get(model_key) or {}).get("mae")
-        if model_key != "naive" and naive_mae:
-            gain = (1 - best_mae / naive_mae) * 100
+        if model_key != "naive":
+            gain = bt.get("gain_vs_naive_percent") or 0.0
             bt_pts = 10 + min(max(gain, 0), 30) / 30 * 15
             bt_note = L(f"En iyi model sabit fiyata göre %{gain:.1f} daha az hata yaptı",
                         f"Best model made {gain:.1f}% less error than constant price")
@@ -1087,6 +1173,10 @@ def _apply_events_and_explain(result, series, horizon, item_name, lang, data_sou
                                        f"{risky + mild} event(s) within the horizon" if risky + mild else "No known events within the horizon")})
 
     score = int(round(max(5, min(95, sum(p["points"] for p in parts)))))
+    # Aralık çok genişse parça puanları yüksek olsa da güven sınırlanır.
+    capped = int(min(score, band_score(preds[-1]["lower_bound"], preds[-1]["upper_bound"]) if preds else 5))
+    band_limited = capped < score
+    score = capped
     conf_key, conf_label = _confidence_label(score, lang)
 
     # 4) "neye dayanıyor" maddeleri
@@ -1148,6 +1238,9 @@ def _apply_events_and_explain(result, series, horizon, item_name, lang, data_sou
     if sigma_mult > 1.001:
         band_txt += L(f" Olaylar yüzünden aralık %{(sigma_mult - 1) * 100:.0f} genişletildi.",
                       f" It was widened by {(sigma_mult - 1) * 100:.0f}% because of the events.")
+    if band_limited:
+        band_txt += L(" Aralık geniş olduğu için güven puanı sınırlandı.",
+                      " The confidence score was capped because the range is wide.")
     basis.append(band_txt)
     basis.append(L(f"Skin türü: {me.category_label(category, lang)}. Olay etkileri bu türe göre seçildi.",
                    f"Item type: {me.category_label(category, 'en')}. Event effects were chosen for this type."))
@@ -1177,7 +1270,11 @@ def _apply_events_and_explain(result, series, horizon, item_name, lang, data_sou
         "expected_change_percent": _round(change_pct),
         "base_change_percent": _round((base_final / current - 1) * 100 if current else 0.0),
         "event_change_percent": _round((final / base_final - 1) * 100 if base_final else 0.0),
-        "confidence": {"score": score, "key": conf_key, "label": conf_label, "parts": parts},
+        "confidence": {"score": score, "key": conf_key, "label": conf_label, "parts": parts,
+                       "limited_by_range": band_limited,
+                       "source": "backtest" if bt.get("success") else "price_history",
+                       "source_label": L("günlük fiyat geçmişi", "daily price history")},
+        "data_depth": result.get("data_depth"),
         "drivers": drivers,
         "basis": basis,
         "category": {"key": category, "label": me.category_label(category, lang)},
@@ -1207,18 +1304,6 @@ _LIQUIDITY = {
 }
 
 
-def _liquidity_key(avg_volume):
-    if avg_volume is None:
-        return "unknown"
-    if avg_volume >= 50:
-        return "high"
-    if avg_volume >= 10:
-        return "medium"
-    if avg_volume >= 1:
-        return "low"
-    return "very_low"
-
-
 def _detail_sections(result, series, regular, horizon, lang, data_source=None):
     """Açıklamaya veri, senaryo, doğruluk karnesi, model tablosu ve risk bölümlerini ekler."""
 
@@ -1244,7 +1329,7 @@ def _detail_sections(result, series, regular, horizon, lang, data_source=None):
     cutoff = last_date - timedelta(days=30)
     vols = [p["volume"] for p in series if p.get("volume") is not None and p["date"] > cutoff]
     avg_vol = _mean(vols) if vols else None
-    liq = _liquidity_key(avg_vol)
+    liq = _liquidity_key(avg_vol, _market_of(data_source))
     age = (today - last_date).days
     data_info = {
         "sources": sources,
@@ -1257,7 +1342,7 @@ def _detail_sections(result, series, regular, horizon, lang, data_source=None):
         "filled_days_last_year": filled,
         "filled_percent_last_year": _round(filled / len(recent) * 100, 0) if recent else None,
         "avg_daily_sales_30d": _round(avg_vol, 1),
-        "liquidity": {"key": liq, "label": L(*_LIQUIDITY[liq])},
+        "liquidity": {"key": liq, "label": L(*_LIQUIDITY[liq]), "source": _market_of(data_source)},
     }
 
     # ---- senaryolar ----
@@ -1453,7 +1538,7 @@ def recent_segment(series: list[dict], gap_days: int = GAP_DAYS) -> list[dict]:
     return series
 
 
-def signal(series: list[dict], horizon: int = 30) -> dict:
+def signal(series: list[dict], horizon: int = 30, data_source: str | None = None) -> dict:
     """RSI, ortalamalara uzaklık, 1 yıllık aralık, trend ve tahmini
     birleştirip 'ucuz / nötr / pahalı görünüyor' etiketi üretir.
 
@@ -1469,13 +1554,14 @@ def signal(series: list[dict], horizon: int = 30) -> dict:
             "success": False,
             "label": "Yetersiz veri",
             "label_key": "unknown",
+            "source": _market_of(data_source),
             "score": None,
             "factors": [],
             "message": "Sinyal için en az 30 günlük fiyat geçmişi gerekli.",
             "disclaimer": SIGNAL_DISCLAIMER,
         }
 
-    metrics = compute_metrics(series, 365)
+    metrics = compute_metrics(series, 365, data_source=data_source)
     ind = metrics.get("indicators") or {}
     price = series[-1]["price"]
     factors = []
@@ -1507,13 +1593,13 @@ def signal(series: list[dict], horizon: int = 30) -> dict:
     sma90 = ind.get("sma_90")
     if sma90:
         gap = (price / sma90 - 1) * 100
-        if gap < -10:
+        if gap <= -AVG_GAP_STRONG:
             pts, note = 1.0, "90 günlük ortalamanın belirgin altında"
-        elif gap < -4:
+        elif gap <= -AVG_GAP_MILD:
             pts, note = 0.5, "90 günlük ortalamanın altında"
-        elif gap > 10:
+        elif gap >= AVG_GAP_STRONG:
             pts, note = -1.0, "90 günlük ortalamanın belirgin üstünde"
-        elif gap > 4:
+        elif gap >= AVG_GAP_MILD:
             pts, note = -0.5, "90 günlük ortalamanın üstünde"
         else:
             pts, note = 0.0, "Ortalamaya yakın"
@@ -1546,18 +1632,17 @@ def signal(series: list[dict], horizon: int = 30) -> dict:
     # 5) Tahmin: geri testi geçen modelin beklentisi; güvenilirliğe göre ağırlık.
     fc = forecast(series, horizon)
     if fc.get("success") and fc.get("predictions"):
-        expected = fc["predictions"][-1]["predicted_price"]
-        change = (expected / price - 1) * 100 if price else 0.0
+        change = fc.get("expected_change_percent") or 0.0
         weight = 0.0 if fc.get("model_key") == "naive" else (
             1.0 if fc.get("reliability") == "medium" else 0.5
         )
-        if change > 5:
+        if change >= 5:
             raw = 1.0
-        elif change > 2:
+        elif change >= 2:
             raw = 0.5
-        elif change < -5:
+        elif change <= -5:
             raw = -1.0
-        elif change < -2:
+        elif change <= -2:
             raw = -0.5
         else:
             raw = 0.0
@@ -1567,6 +1652,12 @@ def signal(series: list[dict], horizon: int = 30) -> dict:
         elif weight < 1:
             note += " · güvenilirlik düşük, yarım ağırlık"
         add(f"{horizon} günlük tahmin", f"{change:+.1f}%", raw * weight, note)
+
+    # Az satılan skinde tek satış fiyatı oynatır: puan yarıya iner (piyasa tablosuyla aynı kural).
+    if ind.get("liquidity_key") in ("low", "very_low"):
+        subtotal = sum(f["points"] for f in factors)
+        if subtotal:
+            add("Düşük likidite", ind.get("liquidity"), -subtotal / 2, "Az satış var: puan yarıya indirildi")
 
     score = round(sum(f["points"] for f in factors), 2)
 
@@ -1590,6 +1681,8 @@ def signal(series: list[dict], horizon: int = 30) -> dict:
         "label_key": key,
         "score": score,
         "max_score": 4.0,
+        "source": _market_of(data_source),
+        "liquidity_key": ind.get("liquidity_key"),
         "current_price": _round(price),
         "factors": factors,
         "caution": caution,

@@ -13,7 +13,7 @@
 from __future__ import annotations
 
 import json
-import statistics
+import threading
 from datetime import datetime, timezone, date
 
 import requests
@@ -46,6 +46,12 @@ TIER_ODDS = {
 }
 TIER_ORDER = ["Mil-Spec Grade", "Restricted", "Classified", "Covert", "rare"]
 STATTRAK_SHARE = 0.10
+
+# Kasadan çıkan skinin aşınması düzgün dağılmaz: oyun önce 0-1 arasında bu paylarla bir
+# sayı üretir, sonra skinin kendi min-maks aralığına yayar (aralık içinde düzgün).
+# Kaynak: CSFloat, "Analysis of Float Value and Paint Seed Distribution in CS:GO".
+ROLL_SHARES = [0.03, 0.24, 0.33, 0.24, 0.16]      # WEAR_RANGES ile aynı sırada
+MIN_TIER_COVERAGE = 0.8   # bir nadirlikte skinlerin en az bu kadarının fiyatı yoksa toplam verilmez
 
 WEAR_RANGES = [
     ("Factory New", 0.00, 0.07),
@@ -86,9 +92,11 @@ def init_case_tables():
                 d7_avg REAL, d7_med REAL, d7_vol INTEGER,
                 d30_avg REAL, d30_med REAL, d30_min REAL, d30_max REAL, d30_vol INTEGER,
                 d90_avg REAL, d90_med REAL, d90_vol INTEGER,
-                updated_at TEXT NOT NULL
+                updated_at TEXT NOT NULL,
+                listings_at TEXT
             )
         """)
+        ma.add_listings_at(conn, "case_items")
 
 
 def _slim(entries):
@@ -135,7 +143,6 @@ def refresh_case_catalog(force: bool = False) -> int:
         conn.execute("DELETE FROM case_catalog")
         conn.executemany("INSERT INTO case_catalog VALUES (?, ?, ?, ?, ?, ?, ?)", list(rows.values()))
         ma._meta_set(conn, "case_catalog_fetched_at", datetime.now(timezone.utc).isoformat())
-    _state["stamp"] = None
     _state["names"] = None
     return len(rows)
 
@@ -156,7 +163,10 @@ def is_container(market_hash_name: str, names: set) -> bool:
     return market_hash_name.endswith(" Case") or market_hash_name.endswith(" Capsule")
 
 
-def store_market(entries, listing_by_name, now_text: str, today: str):
+CASE_ITEM_COLUMNS = ", ".join(c for c in ma.MARKET_ITEM_COLUMNS.split(", ") if c not in ("base_name", "wear", "variant"))
+
+
+def store_market(entries, listing_by_name, now_text: str, today: str, listings_at: str | None = None):
     """refresh_market'in ayırdığı kasa satırlarını kaydeder."""
 
     rows, snaps = [], []
@@ -166,17 +176,16 @@ def store_market(entries, listing_by_name, now_text: str, today: str):
         d7 = entry.get("last_7_days") or {}
         d30 = entry.get("last_30_days") or {}
         d90 = entry.get("last_90_days") or {}
-        listing = listing_by_name.get(mhn) or {}
+        *asks, seen_at = ma.listing_values(listing_by_name.get(mhn), now_text, listings_at)
         rows.append((
             mhn,
-            ma._num(listing.get("min_price")), ma._num(listing.get("suggested_price")),
-            ma._int(listing.get("quantity")),
+            *asks,
             ma._num(h24.get("avg")), ma._num(h24.get("median")), ma._int(h24.get("volume")),
             ma._num(d7.get("avg")), ma._num(d7.get("median")), ma._int(d7.get("volume")),
             ma._num(d30.get("avg")), ma._num(d30.get("median")), ma._num(d30.get("min")),
             ma._num(d30.get("max")), ma._int(d30.get("volume")),
             ma._num(d90.get("avg")), ma._num(d90.get("median")), ma._int(d90.get("volume")),
-            now_text,
+            now_text, seen_at,
         ))
         price = ma._num(h24.get("median")) or ma._num(d7.get("median"))
         if price:
@@ -185,13 +194,13 @@ def store_market(entries, listing_by_name, now_text: str, today: str):
         return 0
     with get_connection() as conn:
         conn.execute("DELETE FROM case_items")
-        conn.executemany(f"INSERT OR REPLACE INTO case_items VALUES ({', '.join(['?'] * 19)})", rows)
+        conn.executemany(f"INSERT OR REPLACE INTO case_items ({CASE_ITEM_COLUMNS}) "
+                         f"VALUES ({', '.join(['?'] * 20)})", rows)
         conn.executemany("""
             INSERT OR REPLACE INTO market_snap_daily (market_hash_name, date, price, volume)
             VALUES (?, ?, ?, ?)
         """, snaps)
         ma._meta_set(conn, "case_fetched_at", now_text)
-    _state["stamp"] = None
     return len(rows)
 
 
@@ -201,33 +210,36 @@ def store_market(entries, listing_by_name, now_text: str, today: str):
 
 
 def _wear_weights(min_float, max_float):
+    """Kasadan çıkan skinin her aşınmada gelme payı.
+    Örnek: 0-1 aralıklı skin -> FN %3, MW %24, FT %33, WW %24, BS %16.
+    0-0,08 aralıklı bıçakta FN sınırı ham 0,875'e denk gelir:
+    FN = 1 - 0,16 × (1 - 0,875) / 0,55 = %96,4."""
     lo = float(min_float) if min_float is not None else 0.0
     hi = float(max_float) if max_float is not None else 1.0
     if hi <= lo:
         hi = lo + 1e-6
     weights = {}
     for wear, a, b in WEAR_RANGES:
-        overlap = max(0.0, min(hi, b) - max(lo, a))
-        if overlap > 0:
-            weights[wear] = overlap / (hi - lo)
+        raw_a, raw_b = (a - lo) / (hi - lo), (b - lo) / (hi - lo)
+        share = sum(p * max(0.0, min(raw_b, rb) - max(raw_a, ra)) / (rb - ra)
+                    for p, (_, ra, rb) in zip(ROLL_SHARES, WEAR_RANGES))
+        if share > 0:
+            weights[wear] = share
     return weights
 
 
-def _variant_value(base, info, variant):
+def _variant_prices(base, info, variant):
+    """[(pay, fiyat)]: bir sürümün fiyatı bilinen aşınmaları; paylar toplamı 1."""
     prices = {v["wear"]: v["price"] for v in base["variants"] if v["variant"] == variant and v.get("price")}
     if not prices:
-        return None
+        return []
     if None in prices:          # aşınmasız (ör. vanilla bıçak)
-        return prices[None]
+        return [(1.0, prices[None])]
     weights = _wear_weights(info.get("min_float"), info.get("max_float"))
-    total = weight = 0.0
-    for wear, w in weights.items():
-        if wear in prices:
-            total += w * prices[wear]
-            weight += w
-    if weight > 0:
-        return total / weight
-    return statistics.median(prices.values())
+    pairs = [(w, prices[wear]) for wear, w in weights.items() if wear in prices] or \
+            [(1.0, p) for p in prices.values()]
+    total = sum(w for w, _ in pairs)
+    return [(w / total, p) for w, p in pairs]
 
 
 def _best_name(base):
@@ -246,18 +258,26 @@ def skin_value(base_name: str):
     if not base or not base.get("variants"):
         return None
     info = catalog.get(base_name, {})
-    normal = _variant_value(base, info, "normal")
-    stattrak = _variant_value(base, info, "stattrak")
-    if normal is None and stattrak is None:
+    normal_prices = _variant_prices(base, info, "normal")
+    stattrak_prices = _variant_prices(base, info, "stattrak")
+    if not normal_prices and not stattrak_prices:
         return None
-    if normal is None:
-        value = stattrak
-    elif stattrak is None:
-        value = normal
-    else:
-        value = (1 - STATTRAK_SHARE) * normal + STATTRAK_SHARE * stattrak
-    return {"value": round(value, 2), "normal": round(normal, 2) if normal else None,
+    normal = sum(w * p for w, p in normal_prices) if normal_prices else None
+    stattrak = sum(w * p for w, p in stattrak_prices) if stattrak_prices else None
+    share = STATTRAK_SHARE if normal_prices and stattrak_prices else 1.0 if stattrak_prices else 0.0
+    prices = [((1 - share) * w, p) for w, p in normal_prices] + [(share * w, p) for w, p in stattrak_prices]
+    value = sum(w * p for w, p in prices)
+    return {"_prices": prices, "value": round(value, 2), "normal": round(normal, 2) if normal else None,
             "stattrak": round(stattrak, 2) if stattrak else None, "open_name": _best_name(base)}
+
+
+def _public(val):
+    return {k: v for k, v in (val or {"value": None}).items() if not k.startswith("_")}
+
+
+def _chance_above(prices, cost):
+    """Aşınma × StatTrak seçeneklerinden değeri maliyeti geçenlerin toplam payı."""
+    return sum(w for w, p in prices if p > cost)
 
 
 def opening_analysis(contains, rare, case_price):
@@ -265,48 +285,58 @@ def opening_analysis(contains, rare, case_price):
 
     ma._load_index()
     tiers = {t: [] for t in TIER_ORDER}
+    totals = dict.fromkeys(TIER_ORDER, 0)
     items = []
     for entry in contains:
         tier = entry.get("rarity") if entry.get("rarity") in TIER_ODDS else None
         if tier is None:
             continue
+        totals[tier] += 1
         val = skin_value(entry["name"])
-        items.append({**entry, "tier": tier, **(val or {"value": None})})
+        items.append({**entry, "tier": tier, **_public(val)})
         if val:
-            tiers[tier].append(val["value"])
+            tiers[tier].append(val)
     seen = set()
     rare_items = []
     for entry in rare:
         if entry["name"] in seen:
             continue
         seen.add(entry["name"])
+        totals["rare"] += 1
         val = skin_value(entry["name"])
-        rare_items.append({**entry, "tier": "rare", **(val or {"value": None})})
+        rare_items.append({**entry, "tier": "rare", **_public(val)})
         if val:
-            tiers["rare"].append(val["value"])
+            tiers["rare"].append(val)
 
     cost = (case_price or 0) + KEY_PRICE_USD
     breakdown = []
     ev = 0.0
     coverage = 0.0
     win = 0.0
+    complete = True
     for tier in TIER_ORDER:
-        values = tiers[tier]
+        values = [v["value"] for v in tiers[tier]]
+        # Nadirlik içindeki fiyatsız skinler, fiyatı bilinenlerin ortalaması sayılır;
+        # çoğu fiyatsızsa bu varsayım tutmaz ve toplam değer verilmez.
+        priced_share = len(values) / totals[tier] if totals[tier] else 0.0
+        if priced_share < MIN_TIER_COVERAGE:
+            complete = False
         odds = TIER_ODDS[tier]
         avg = sum(values) / len(values) if values else None
         if values:
             ev += odds * avg
-            coverage += odds
-            win += odds * sum(1 for v in values if v > cost) / len(values)
+            coverage += odds * priced_share
+            win += odds * sum(_chance_above(v["_prices"], cost) for v in tiers[tier]) / len(values)
         breakdown.append({
             "tier": tier, "odds": round(odds * 100, 2), "count": len(values),
+            "total": totals[tier],
             "avg": round(avg, 2) if avg is not None else None,
             "min": round(min(values), 2) if values else None,
             "max": round(max(values), 2) if values else None,
             "contribution": round(odds * avg, 2) if avg is not None else None,
         })
 
-    complete = coverage > 0.999
+    complete = complete and bool(case_price)
     result = {
         "key_price": KEY_PRICE_USD,
         "case_price": case_price,
@@ -314,6 +344,7 @@ def opening_analysis(contains, rare, case_price):
         "expected_value": round(ev, 2) if complete else None,
         "partial_value": round(ev, 2),
         "coverage": round(coverage * 100, 2),
+        "complete": complete,
         "ratio": round(ev / cost, 3) if complete and cost > 0 else None,
         "profit_chance": round(win * 100, 1) if complete else None,
         "breakdown": breakdown,
@@ -332,21 +363,43 @@ def _age_years(first_sale):
     if not first_sale:
         return None
     try:
-        d = date.fromisoformat(str(first_sale)[:10])
-    except ValueError:
+        # Katalog "2015/1/8" biçimini de kullanır.
+        d = date(*(int(part) for part in str(first_sale)[:10].replace("/", "-").split("-")))
+    except (TypeError, ValueError):
         return None
     return round((datetime.now(timezone.utc).date() - d).days / 365.25, 1)
 
 
+_load_lock = threading.Lock()
+
+
 def _load(force: bool = False):
-    with get_connection() as conn:
-        stamp = "|".join(str(ma._meta_get(conn, k)) for k in
-                         ("case_fetched_at", "case_catalog_fetched_at", "market_fetched_at"))
+    """Kasa listesi yenilenince tek istek kurar; diğerleri önceki listeyle devam eder."""
+    ma._load_index()      # açma değeri skin fiyatlarına dayanır
+    stamp = _stamp()
     if not force and _state["rows"] is not None and _state["stamp"] == stamp:
         return
+    if not _load_lock.acquire(blocking=force or _state["rows"] is None):
+        return
+    try:
+        stamp = _stamp()
+        if force or _state["rows"] is None or _state["stamp"] != stamp:
+            _build(stamp)
+    finally:
+        _load_lock.release()
+
+
+def _stamp() -> str:
+    with get_connection() as conn:
+        stamp = "|".join(str(ma._meta_get(conn, k)) for k in ("case_fetched_at", "case_catalog_fetched_at"))
+    # Bellekteki skin dizininin damgası: dizin yenilenmeden eski fiyatlar yeni sayılmasın.
+    return f"{stamp}|{ma._state.get('loaded_at')}"
+
+
+def _build(stamp: str):
     with get_connection() as conn:
         catalog = {r["name"]: dict(r) for r in conn.execute("SELECT * FROM case_catalog")}
-        items = [dict(r) for r in conn.execute("SELECT * FROM case_items")]
+        items = [ma.with_listing_age(dict(r)) for r in conn.execute("SELECT * FROM case_items")]
 
     rows, by_name = [], {}
     for item in items:
@@ -375,10 +428,7 @@ def _load(force: bool = False):
         rows.append(row)
         by_name[row["market_hash_name"]] = row
 
-    _state["rows"] = rows
-    _state["by_name"] = by_name
-    _state["catalog"] = catalog
-    _state["stamp"] = stamp
+    _state.update(rows=rows, by_name=by_name, catalog=catalog, stamp=stamp)
 
 
 def ensure_data():
@@ -444,7 +494,9 @@ def summary(rows):
         "down": sum(1 for r in rows if r.get("trend") == "down"),
         "flat": sum(1 for r in rows if r.get("trend") == "flat"),
         "volume_30d": sum(r.get("volume_30d") or 0 for r in rows),
-        "market_value_listed": round(sum((r.get("price") or 0) * (r.get("listings") or 0) for r in rows), 2),
+        # İlan sayısı bilinmiyorsa toplam da bilinmiyor (0 $ değil).
+        "market_value_listed": (round(sum((r.get("price") or 0) * (r.get("listings") or 0) for r in rows), 2)
+                                if any(r.get("listings") is not None for r in rows) else None),
         "gainer": slim(gainer, gainer and gainer.get("change_7d")),
         "loser": slim(loser, loser and loser.get("change_7d")),
         "traded": slim(traded, traded and traded.get("volume_30d")),
@@ -483,7 +535,7 @@ def status():
             "catalog_count": conn.execute("SELECT COUNT(*) FROM case_catalog").fetchone()[0],
             "fetched_at": ma._meta_get(conn, "case_fetched_at"),
             "market_fetched_at": ma._meta_get(conn, "market_fetched_at"),
-            "last_error": ma._state.get("last_error"),
+            **ma._public_error(ma._state.get("last_error")),
             "loading": ma._lock.locked(),
             "key_price": KEY_PRICE_USD,
         }
@@ -513,7 +565,7 @@ def case_detail(name: str, with_history: bool = False, refresh: bool = False):
         ma._load_index()
         items = []
         for entry in contains:
-            val = skin_value(entry["name"]) or {}
+            val = _public(skin_value(entry["name"]))
             items.append({**entry, **val})
         opening = {"items": items, "rare_items": [], "expected_value": None}
 

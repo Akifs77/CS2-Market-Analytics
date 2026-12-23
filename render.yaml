@@ -8,7 +8,7 @@ services:
     region: frankfurt
     branch: main
     healthCheckPath: /healthz
-    autoDeploy: true
+    autoDeployTrigger: checksPass   # testler geçmezse yayınlanmaz
     envVars:
       - key: CS2_PUBLIC_MODE
         value: "1"
@@ -20,9 +20,9 @@ services:
         value: "20"
       - key: ANTHROPIC_API_KEY     # isteğe bağlı: boş kalırsa asistan kural motoruyla çalışır
         sync: false
-      - key: DATABASE_URL          # kullanıcı hesapları için Neon Postgres bağlantı adresi (gizli)
+      - key: DATABASE_URL          # hesaplar + fiyat geçmişi için Neon Postgres bağlantı adresi (gizli)
         sync: false
-      # İsteğe bağlı: Telegram / Discord botu (README > "Telegram ve Discord botu")
+      # İsteğe bağlı: Telegram / Discord botu (docs/turkce.md > "Telegram ve Discord botu")
       - key: TELEGRAM_BOT_TOKEN
         sync: false
       - key: TELEGRAM_ADMIN_CHAT_ID

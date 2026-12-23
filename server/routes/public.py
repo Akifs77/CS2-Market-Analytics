@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 
 from ..db import get_connection
 from ..pricing import current_item_price
+from ..schemas import MAX_ID, Price
 from .inventory import evaluate_inventory
 
 router = APIRouter()
@@ -22,13 +23,13 @@ MAX_ROWS = 200
 
 class BrowserAlert(BaseModel):
     id: int | str
-    item_id: int = Field(gt=0)
+    item_id: int = Field(gt=0, le=MAX_ID)
     condition: str = Field(pattern="^(above|below)$")
-    target_price: float = Field(gt=0)
+    target_price: Price
     is_active: int = 1
     created_at: str | None = None
     triggered_at: str | None = None
-    triggered_price: float | None = None
+    triggered_price: float | None = Field(default=None, allow_inf_nan=False)
 
 
 class AlertBatch(BaseModel):
@@ -37,9 +38,9 @@ class AlertBatch(BaseModel):
 
 class BrowserInventoryRow(BaseModel):
     id: int | str
-    item_id: int = Field(gt=0)
+    item_id: int = Field(gt=0, le=MAX_ID)
     quantity: int = Field(default=1, ge=1, le=100000)
-    buy_price: float = Field(gt=0)
+    buy_price: Price
     buy_date: str | None = Field(default=None, max_length=20)
     note: str | None = Field(default=None, max_length=200)
     created_at: str | None = None

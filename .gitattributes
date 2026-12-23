@@ -1,2 +1,8 @@
-* text=auto
+# Metin dosyaları her bilgisayarda LF satır sonuyla açılır; böylece testler
+# Windows'ta da Linux'taki (sunucudaki) ile aynı sonucu verir.
+* text=auto eol=lf
+
 *.png binary
+*.webp binary
+*.woff2 binary
+*.gz binary

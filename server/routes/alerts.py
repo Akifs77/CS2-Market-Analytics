@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 
 from ..db import get_connection
 from ..pricing import check_price_alerts, current_item_price
-from ..schemas import PriceAlertCreate
+from ..schemas import ItemId, PriceAlertCreate
 
 router = APIRouter()
 
@@ -206,7 +206,7 @@ def get_price_alerts():
 
 
 @router.delete("/alerts/{alert_id}")
-def delete_price_alert(alert_id: int):
+def delete_price_alert(alert_id: ItemId):
 
     with get_connection() as conn:
 

@@ -16,9 +16,10 @@ import math
 import re
 from datetime import datetime, timezone
 
+from .config import STEAM_SELLER_FEE_DIVISOR
 from .db import get_connection
 
-STEAM_FEE_DIV = 1.15        # Steam: alıcı fiyatının ~%13'ü kesilir (fiyat / 1.15 ele geçer)
+STEAM_FEE_DIV = STEAM_SELLER_FEE_DIVISOR        # Steam: alıcı fiyatının ~%13'ü kesilir (fiyat / 1.15 ele geçer)
 SKINPORT_FEE = 0.08         # Skinport satıcı kesintisi (site hesaplayıcısıyla aynı varsayılan)
 MIN_MOVER_VALUE = 0.5       # kazanan/kaybeden listesine girmek için en az toplam değer ($)
 
@@ -218,6 +219,7 @@ def enrich_item(g: dict, row: dict | None, desc_info: dict, floats: list, patter
         "volatility": row.get("volatility"),
         "volume_30d": vol30,
         "listings": row.get("listings"),
+        "listings_at": row.get("listings_at"),
         "avg_30d": row.get("avg_30d"),
         "avg_90d": row.get("avg_90d"),
         "range_30d": row.get("range_30d"),
@@ -225,6 +227,7 @@ def enrich_item(g: dict, row: dict | None, desc_info: dict, floats: list, patter
         "forecast_30d": (fc.get("d30") or {}).get("change"),
         "forecast_30d_price": (fc.get("d30") or {}).get("price"),
         "forecast_conf": fc.get("confidence"),
+        "forecast_data_depth": fc.get("data_depth"),
         # Kaç günde satılır: elindeki adet / günlük satış (kaba)
         "sell_days": round(count / (vol30 / 30), 1) if vol30 else None,
     })

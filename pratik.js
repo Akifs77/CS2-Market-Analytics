@@ -50,6 +50,15 @@
         try { (store || localStorage).setItem(key, JSON.stringify(value)); } catch (e) { /* dolu/kapalı */ }
     }
 
+    // Kullanıcının göreceği karakterlere göre kes: emoji ve aksanlı harf ortadan bölünmesin.
+    function cutText(text, max) {
+        const s = String(text || "");
+        if (s.length <= max) return s;
+        const parts = typeof Intl !== "undefined" && Intl.Segmenter
+            ? Array.from(new Intl.Segmenter().segment(s), x => x.segment) : Array.from(s);
+        return parts.length <= max ? s : parts.slice(0, max).join("");
+    }
+
     const isNum = v => typeof v === "number" && Number.isFinite(v);
 
     function money(v) {
@@ -157,7 +166,7 @@
         if (note.target || note.note) wrap.classList.add("has-note");
         wrap.innerHTML = `
             <summary>
-                <span class="pr-note-title">🎯 ${esc(T("Hedef fiyat ve notum"))}</span>
+                <span class="pr-note-title">${esc(T("Hedef fiyat ve notum"))}</span>
                 <span class="pr-note-state ${st && st.hit ? "hit" : ""}">${esc(note.target ? `${note.dir === "above" ? "≥" : "≤"} $${Number(note.target).toFixed(2)}${st ? " · " + stateText(st) : ""}` : note.note ? T("Not var") : T("Ekle"))}</span>
             </summary>
             <div class="pr-note-form">
@@ -192,7 +201,7 @@
             }
             if (event.target.closest(".pr-save")) {
                 const target = Number(wrap.querySelector(".pr-target").value);
-                const text = wrap.querySelector(".pr-text").value.trim().slice(0, 300);
+                const text = cutText(wrap.querySelector(".pr-text").value.trim(), 300);
                 const dir = wrap.querySelector(".pr-dir").value === "above" ? "above" : "below";
                 const notes = getNotes();
                 if (!(target > 0) && !text) {
@@ -210,7 +219,14 @@
                 setNotes(notes);
                 toast(T("Kaydedildi"));
                 refreshNoteBox(wrap, name, price, true);
+                if (isNum(price)) lastPrices[name] = Object.assign({}, lastPrices[name], { price });
                 renderTargets();
+                // Görsel ve güncel fiyat kenar listesine sayfa yenilenmeden gelsin
+                fetchPrices([name]).then(p => {
+                    if (!p[name]) return;
+                    lastPrices[name] = Object.assign({}, lastPrices[name], p[name]);
+                    renderTargets();
+                });
                 return;
             }
             if (event.target.closest(".pr-del")) {
@@ -249,7 +265,7 @@
         const b = document.createElement("button");
         b.type = "button";
         b.className = "ma-btn ma-btn-ghost pr-cmp-add";
-        b.textContent = "⇄ " + T("Karşılaştırmaya ekle");
+        b.textContent = T("Karşılaştırmaya ekle");
         b.addEventListener("click", () => addToTray(entry));
         return b;
     }
@@ -272,6 +288,7 @@
             });
         }
         trayEl.hidden = !tray.length;
+        requestAnimationFrame(liftFloating);
         if (!tray.length) { trayEl.innerHTML = ""; return; }
         trayEl.innerHTML = `
             <span class="pr-tray-label">⇄ ${esc(T("Karşılaştır"))}</span>
@@ -281,6 +298,13 @@
             <button type="button" class="pr-tray-clear" title="${esc(T("Temizle"))}">✕</button>`;
     }
 
+    // Sepet açıkken AI ve yukarı çık düğmeleri sepetin üstüne kayar (pratik.css).
+    function liftFloating() {
+        const h = trayEl && !trayEl.hidden ? trayEl.offsetHeight + 8 : 0;
+        document.documentElement.style.setProperty("--pr-tray-h", h + "px");
+    }
+    window.addEventListener("resize", liftFloating);
+
     function runCompare() {
         const tray = getTray();
         if (tray.length < 2) return;
@@ -289,8 +313,7 @@
             return;
         }
         // açık skin penceresini kapat
-        const closeBtn = document.querySelector(".ma-modal:not([hidden]) [data-close], .ma-modal:not([hidden]) .ma-modal-close");
-        if (closeBtn) closeBtn.click();
+        window.SPDialog?.closeAll();
         document.querySelector('.nav-tab[data-tab="compare"]')?.click();
         const pk = window.SkinPickers || {};
         if (pk.compare1 && pk.compare2) {
@@ -311,7 +334,7 @@
         el.id = id;
         el.innerHTML = `
             <div class="kl-card-head">
-                <h3><span class="kl-ic" aria-hidden="true">${icon}</span> ${esc(T(title))}</h3>
+                <h3>${esc(T(title))}</h3>
                 ${extraHead || ""}
             </div>
             <div class="pr-card-body"><div class="kl-empty">${esc(T("Yükleniyor..."))}</div></div>`;
@@ -410,11 +433,11 @@
                     <span class="kl-thumb">${info.image ? `<img src="${esc(info.image)}" alt="" loading="lazy" onerror="this.remove()">` : ""}</span>
                     <span class="kl-row-main">
                         <b data-no-i18n>${esc(shortName(n))}</b>
-                        <small>${goal ? `<span data-no-i18n>${esc(goal)}</span>` : ""}${note.note ? `${goal ? " · " : ""}📝 <span data-no-i18n>${esc(note.note.slice(0, 40))}${note.note.length > 40 ? "…" : ""}</span>` : ""}</small>
+                        <small>${goal ? `<span data-no-i18n>${esc(goal)}</span>` : ""}${note.note ? `${goal ? " · " : ""}<span data-no-i18n>${esc(cutText(note.note, 40))}${cutText(note.note, 40) !== String(note.note) ? "…" : ""}</span>` : ""}</small>
                         ${st ? `<span class="pr-bar"><i style="width:${progress.toFixed(0)}%"></i></span>` : ""}
                     </span>
                     <span class="kl-row-end"><b>${money(info.price)}</b><small class="${st && st.hit ? "kl-up" : "kl-flat"}">${esc(st ? (st.hit ? "✓ " + T("Ulaştı") : T(`%${st.gap.toFixed(1)} kaldı`)) : "")}</small></span>
-                    <button type="button" class="kl-x" data-pr-del="${esc(n)}" title="${esc(T("Sil"))}">×</button>
+                    <button type="button" class="kl-x" data-pr-del="${esc(n)}" title="${esc(T("Sil"))}" aria-label="${esc(T("Sil"))}: ${esc(n)}">×</button>
                 </li>`;
         }).join("")}</ul>`;
     }
@@ -428,7 +451,7 @@
             if (st && st.hit && !note.hitAt) {
                 note.hitAt = Date.now();
                 changed = true;
-                toast(`🎯 ${shortName(n)}: ${T("hedef fiyata ulaştı")} (${money(prices[n].price)})`, "success");
+                toast(`${shortName(n)}: ${T("hedef fiyata ulaştı")} (${money(prices[n].price)})`, "success");
             } else if (st && !st.hit && note.hitAt) {
                 note.hitAt = null;   // tekrar uzaklaştı: bir dahaki sefere yine haber ver
                 changed = true;
@@ -443,8 +466,8 @@
         if (!left) return;
         const favCard = favList ? favList.closest(".kl-card") : null;
 
-        const since = card("prSince", "⏱", "Son ziyaretinden beri", `<span class="pr-since-when kl-count"></span>`);
-        const targets = card("prTargets", "🎯", "Hedeflerim ve notlarım", `<span class="kl-count"></span>`);
+        const since = card("prSince", "", "Son ziyaretinden beri", `<span class="pr-since-when kl-count"></span>`);
+        const targets = card("prTargets", "", "Hedeflerim ve notlarım", `<span class="kl-count"></span>`);
         if (favCard) {
             favCard.insertAdjacentElement("beforebegin", since);
             favCard.insertAdjacentElement("afterend", targets);
@@ -493,13 +516,13 @@
     // =====================================================
 
     const PRESETS = [
-        { label: "💸 10$ altı yükselenler", f: { max_price: "10", trend: "up", min_volume: "20", sort: "change_7d", order: "desc" } },
-        { label: "🏷️ Ucuz görünenler", f: { signal: "cheap", min_volume: "20", sort: "volume", order: "desc" } },
-        { label: "🔪 Ucuz görünen bıçaklar", f: { category: "Knives", signal: "cheap", min_volume: "1", sort: "importance", order: "desc" } },
-        { label: "🧤 Eldivenler", f: { category: "Gloves", min_volume: "1", sort: "volume", order: "desc" } },
-        { label: "📈 Tahmini en yüksek (likit)", f: { min_volume: "100", sort: "forecast", order: "desc" } },
-        { label: "🪙 1$ altı çok satanlar", f: { max_price: "1", min_volume: "100", sort: "volume", order: "desc" } },
-        { label: "⭐ StatTrak™ tüfekler", f: { variant: "stattrak", category: "Rifles", min_volume: "20", sort: "importance", order: "desc" } }
+        { label: "10$ altı yükselenler", f: { max_price: "10", trend: "up", min_volume: "20", sort: "change_7d", order: "desc" } },
+        { label: "Ucuz görünenler", f: { signal: "cheap", min_volume: "20", sort: "volume", order: "desc" } },
+        { label: "Ucuz görünen bıçaklar", f: { category: "Knives", signal: "cheap", min_volume: "1", sort: "importance", order: "desc" } },
+        { label: "Eldivenler", f: { category: "Gloves", min_volume: "1", sort: "volume", order: "desc" } },
+        { label: "Tahmini en yüksek (likit)", f: { min_volume: "100", sort: "forecast", order: "desc" } },
+        { label: "1$ altı çok satanlar", f: { max_price: "1", min_volume: "100", sort: "volume", order: "desc" } },
+        { label: "StatTrak™ tüfekler", f: { variant: "stattrak", category: "Rifles", min_volume: "20", sort: "importance", order: "desc" } }
     ];
 
     function getSaved() { const s = load(SAVED_FILTERS_KEY, []); return Array.isArray(s) ? s.filter(x => x && x.name && x.f) : []; }
@@ -517,7 +540,7 @@
             bar.innerHTML = `
                 <span class="pr-presets-label">${esc(T("Hızlı filtre"))}</span>
                 ${PRESETS.map((p, i) => `<button type="button" class="pr-chip" data-pr-preset="${i}">${esc(T(p.label))}</button>`).join("")}
-                ${saved.map((s, i) => `<span class="pr-chip pr-chip-saved"><button type="button" data-pr-saved="${i}" data-no-i18n>★ ${esc(s.name)}</button><button type="button" class="pr-chip-x" data-pr-unsave="${i}" title="${esc(T("Sil"))}">×</button></span>`).join("")}
+                ${saved.map((s, i) => `<span class="pr-chip pr-chip-saved"><button type="button" data-pr-saved="${i}" data-no-i18n>★ ${esc(s.name)}</button><button type="button" class="pr-chip-x" data-pr-unsave="${i}" title="${esc(T("Sil"))}" aria-label="${esc(T("Sil"))}: ${esc(s.name)}">×</button></span>`).join("")}
                 ${naming
                     ? `<form class="pr-save-form"><input type="text" maxlength="30" placeholder="${esc(T("Filtreye bir ad ver"))}" aria-label="${esc(T("Filtreye bir ad ver"))}" required><button type="submit" class="pr-chip">${esc(T("Kaydet"))}</button><button type="button" class="pr-chip" data-pr-cancel>${esc(T("Vazgeç"))}</button></form>`
                     : `<button type="button" class="pr-chip pr-chip-add" data-pr-save>＋ ${esc(T("Bu filtreyi kaydet"))}</button>`}`;
@@ -554,7 +577,7 @@
         bar.addEventListener("submit", event => {
             event.preventDefault();
             const input = bar.querySelector(".pr-save-form input");
-            const name = (input.value || "").trim().slice(0, 30);
+            const name = cutText((input.value || "").trim(), 30);
             if (!name) return;
             const list = getSaved().filter(x => x.name !== name);
             list.push({ name, f: window.MarketAll.getFilters() });

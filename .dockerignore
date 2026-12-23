@@ -1,19 +1,34 @@
 # Konteynere girmeyecekler (gizli bilgi, yerel veri, yedekler)
 .env
 .env.*
+*.pem
+*.p8
+*.p12
 *.db
 *.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
 *.bak
 backend/
 _eski_backend/
 yedek*/
 tasarim/
 tests/
-__pycache__/
-*.py[cod]
+**/__pycache__/
+**/*.py[cod]
 .venv/
 venv/
 .git/
+.github/
+.claude/
 .vscode/
+.idea/
 .pytest_cache/
+
+# Sunucunun kullanmadıkları: belgeler ve iPhone uygulaması projesi
 docs/
+*.md
+mobil/
+**/node_modules/

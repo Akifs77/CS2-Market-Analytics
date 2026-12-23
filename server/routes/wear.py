@@ -10,7 +10,8 @@ import steam_history
 from ..config import WEAR_CACHE_HOURS, WEAR_ORDER, WEAR_SHORT
 from .. import deploy
 from ..db import get_connection
-from ..pricing import _hours_since, get_steam_price, parse_price
+from ..pricing import _hours_since, get_steam_price, one_fetch, parse_price
+from ..schemas import ItemId
 
 router = APIRouter()
 
@@ -18,6 +19,7 @@ router = APIRouter()
 # yeniden denemek sayfayı ~10 sn bekletiyor ve sunucuyu yoruyordu: hata
 # sonucu da bir süre önbellekte tutulur.
 WEAR_ERROR_RETRY_MINUTES = 30
+MAX_COMPARE_DAYS = 7300
 
 
 # ---------- 2) Wear karşılaştırması ----------
@@ -110,24 +112,9 @@ def _refresh_wear(base_name: str, wear: str, cookie: str | None):
         """, (base_name, wear, now_text, status, price, volume))
 
 
-@router.get("/items/{item_id}/wear-compare")
-def wear_compare(request: Request, item_id: int, days: int = 365, refresh: bool = False):
-    """Aynı skinin tüm wear seviyelerinin fiyatlarını karşılaştırır."""
+def _refresh_missing_wears(base_name: str, refresh: bool) -> list[str]:
+    """Eskiyen aşınma fiyatlarını Steam'den yeniler; hata metinlerini döndürür."""
 
-    # Herkese açık sitede zorla yenileme sadece yöneticiye açık
-    # (yoksa ?refresh=1 ile her istekte Steam'e 5 sorgu attırılabiliyordu).
-    if deploy.PUBLIC_MODE and not deploy.is_admin(request):
-        refresh = False
-
-    with get_connection() as conn:
-        item = conn.execute(
-            "SELECT id, name, wear FROM items WHERE id = ?", (item_id,)
-        ).fetchone()
-
-    if item is None:
-        raise HTTPException(status_code=404, detail="Skin bulunamadı.")
-
-    base_name = _wear_base_name(item)
     cookie = steam_history.load_cookie()
     requested = 0
     errors = []
@@ -157,10 +144,11 @@ def wear_compare(request: Request, item_id: int, days: int = 365, refresh: bool 
             _mark_error(base_name, wear)
             continue
 
-        if requested > 0:
-            # Steam'i yormamak için istekler arasında bekle.
+        if requested > 0 and cookie:
+            # Çerezli geçmiş istekleri arasında bekle; çerezsiz fiyat isteklerini
+            # pricing.get_steam_price zaten aralıklandırıyor (iki kez beklemeyelim).
             import time as _time
-            _time.sleep(steam_history.REQUEST_DELAY_SECONDS if cookie else 2)
+            _time.sleep(steam_history.REQUEST_DELAY_SECONDS)
         requested += 1
 
         try:
@@ -177,7 +165,36 @@ def wear_compare(request: Request, item_id: int, days: int = 365, refresh: bool 
         if row is not None and row["status"] == "error":
             steam_down = True
 
-    cutoff = (datetime.now(timezone.utc).date() - timedelta(days=max(days, 1))).isoformat()
+    return errors
+
+
+@router.get("/items/{item_id}/wear-compare")
+def wear_compare(request: Request, item_id: ItemId, days: int = 365, refresh: bool = False):
+    """Aynı skinin tüm wear seviyelerinin fiyatlarını karşılaştırır."""
+
+    # Sınırsız gün sayısı tarih hesabını taşırıp 500 veriyordu. Steam pazarı
+    # 2012'de açıldı: 20 yıl bütün geçmişi kapsar.
+    days = min(max(days, 1), MAX_COMPARE_DAYS)
+
+    # Herkese açık sitede zorla yenileme sadece yöneticiye açık
+    # (yoksa ?refresh=1 ile her istekte Steam'e 5 sorgu attırılabiliyordu).
+    if deploy.PUBLIC_MODE and not deploy.is_admin(request):
+        refresh = False
+
+    with get_connection() as conn:
+        item = conn.execute(
+            "SELECT id, name, wear FROM items WHERE id = ?", (item_id,)
+        ).fetchone()
+
+    if item is None:
+        raise HTTPException(status_code=404, detail="Skin bulunamadı.")
+
+    base_name = _wear_base_name(item)
+    # Aynı skini aynı anda açan ziyaretçiler Steam'e tek tur istek attırır.
+    with one_fetch(f"wear:{base_name}", wait=30):
+        errors = _refresh_missing_wears(base_name, refresh)
+
+    cutoff = (datetime.now(timezone.utc).date() - timedelta(days=days)).isoformat()
 
     wears = []
     with get_connection() as conn:

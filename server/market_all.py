@@ -24,6 +24,7 @@ import copy
 import functools
 import math
 import re
+import sqlite3
 import threading
 import time
 import unicodedata
@@ -35,7 +36,7 @@ import analysis
 import market_events
 import steam_history
 
-from .db import get_connection
+from .db import get_connection, load_item_series
 
 # --------------------------------------------------
 # AYARLAR
@@ -49,10 +50,13 @@ CATALOG_URL = (
 
 MARKET_REFRESH_MINUTES = 15        # Skinport verisi bu kadar dakika taze sayılır
 SKINPORT_MIN_GAP_SECONDS = 2       # iki Skinport isteği arası (limit 8 istek / 5 dk)
+# Skinport ilan listesi (/v1/items) reddedilirse son bilinen ilanlar en çok bu kadar kullanılır.
+LISTINGS_MAX_AGE_HOURS = 24
 FORCE_MIN_SECONDS = 90             # elle YENİLE en sık bu kadar saniyede bir Skinport'a gider
 CATALOG_REFRESH_DAYS = 7
 SNAPSHOT_KEEP_DAYS = 800           # kendi günlük kayıtlarımızı bu kadar gün tut
 DEEP_HISTORY_CACHE_HOURS = 12      # tek skin Steam geçmişi önbelleği
+STEAM_QUEUE_SECONDS = 6            # Steam sırası bundan uzun sürerse beklenmez
 STEAM_MIN_GAP_SECONDS = 4          # talep üzerine Steam geçmişi istekleri arası
 
 WEARS = ["Factory New", "Minimal Wear", "Field-Tested", "Well-Worn", "Battle-Scarred"]
@@ -76,6 +80,8 @@ _state = {
     "rows": None,          # bellekteki analizli satırlar (liste)
     "by_name": None,       # market_hash_name -> satır
     "bases": None,         # temel skin adı -> arama kaydı
+    "listings_expire": None,   # dizindeki en eski ilanın geçerliliğinin bittiği an (time.time)
+    "listings_epoch": 0,       # ilanlar eskiyince artar; dizin yeniden kurulur
     "loaded_at": None,     # DB'den belleğe yüklenme zamanı (fetched_at)
 }
 
@@ -128,9 +134,11 @@ def init_market_tables():
                 d7_avg REAL, d7_med REAL, d7_vol INTEGER,
                 d30_avg REAL, d30_med REAL, d30_min REAL, d30_max REAL, d30_vol INTEGER,
                 d90_avg REAL, d90_med REAL, d90_vol INTEGER,
-                updated_at TEXT NOT NULL
+                updated_at TEXT NOT NULL,
+                listings_at TEXT
             )
         """)
+        add_listings_at(conn, "market_items")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_market_items_base ON market_items(base_name)")
         conn.execute("""
             CREATE TABLE IF NOT EXISTS market_snap_daily (
@@ -168,6 +176,63 @@ def _age_minutes(text):
     if moment.tzinfo is None:
         moment = moment.replace(tzinfo=timezone.utc)
     return (datetime.now(timezone.utc) - moment).total_seconds() / 60
+
+
+# --------------------------------------------------
+# İLANLAR (fiyat, adet ve ne zaman alındıkları)
+# --------------------------------------------------
+# quantity: 0 = o an ilan yoktu, NULL = bilinmiyor. listings_at: ilanın Skinport'tan alındığı an;
+# satış özeti (updated_at) yeni olsa bile ilanlar daha eski olabilir.
+
+
+def add_listings_at(conn, table: str) -> None:
+    if "listings_at" not in {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}:
+        conn.execute(f"ALTER TABLE {table} ADD COLUMN listings_at TEXT")
+
+
+def listing_values(listing: dict | None, now_text: str, listings_at: str | None) -> tuple:
+    """(min_price, suggested_price, quantity, listings_at). listings_at: başarılı ilan
+    cevabının zamanı; None ise cevap alınamadı ve ilanı olmayan eşya "bilinmiyor" sayılır."""
+    if not listing:
+        return None, None, 0 if listings_at else None, listings_at
+    return (_num(listing.get("min_price")), _num(listing.get("suggested_price")),
+            _int(listing.get("quantity")), listing.get("_at") or listings_at or now_text)
+
+
+def _listing_time(r: dict) -> str | None:
+    """Sütun eklenmeden önce yazılmış satırda ilan varsa satırın kendi zamanı geçerlidir."""
+    return r.get("listings_at") or (r.get("updated_at") if r.get("quantity") or r.get("min_price") else None)
+
+
+def with_listing_age(r: dict) -> dict:
+    """Satırın kopyası; ilanı bilinmeyen ya da çok eski olanın ilan alanları None olur."""
+    at = _listing_time(r)
+    age = _age_minutes(at)
+    if age is None or age > LISTINGS_MAX_AGE_HOURS * 60:
+        return {**r, "min_price": None, "suggested_price": None, "quantity": None, "listings_at": None}
+    return {**r, "listings_at": at}
+
+
+def _known_listings() -> tuple[dict, dict]:
+    """Veritabanındaki son bilinen ilanlar: (ad -> ilan, (ad, faz) -> ilan)."""
+    plain, versions = {}, {}
+    with get_connection() as conn:
+        for table in ("market_items", "case_items", "skin_versions"):
+            try:
+                rows = [dict(r) for r in conn.execute(f"SELECT * FROM {table}")]
+            except sqlite3.OperationalError:      # tablo henüz kurulmadı
+                continue
+            for r in rows:
+                at = _listing_time(r)
+                if not at:
+                    continue
+                entry = {"min_price": r.get("min_price"), "suggested_price": r.get("suggested_price"),
+                         "quantity": r.get("quantity"), "_at": at}
+                if table == "skin_versions":
+                    versions[(r["market_hash_name"], r["version"])] = entry
+                else:
+                    plain[r["market_hash_name"]] = entry
+    return plain, versions
 
 
 # --------------------------------------------------
@@ -260,8 +325,7 @@ def refresh_catalog(force: bool = False) -> int:
         """, list(rows.values()))
         _meta_set(conn, "catalog_fetched_at", datetime.now(timezone.utc).isoformat())
 
-    _state["loaded_at"] = None  # bellek dizinini yeniden kur
-    return len(rows)
+    return len(rows)   # catalog_fetched_at değişti: _load_index dizini yeniden kurar
 
 
 def _skinport_get(url: str):
@@ -288,16 +352,41 @@ def _skinport_get(url: str):
         raise
 
 
-def _friendly_error(error: Exception) -> str:
-    """Ham istisna metnini (proxy/URL ayrıntıları) kullanıcıya göstermeden kısa bir mesaja çevirir."""
+# Ziyaretçiye gösterilebilir durum: kod -> (TR, EN). Teknik ayrıntı yalnızca günlüğe yazılır.
+ERROR_TEXT = {
+    "unreachable": ("Skinport'a bağlanılamadı, birkaç dakika sonra tekrar denenecek.",
+                    "Could not reach Skinport, will retry in a few minutes."),
+    "rate_limited": ("Skinport istek limiti doldu, birkaç dakika sonra tekrar denenecek.",
+                     "Skinport rate limit reached, will retry in a few minutes."),
+    "unavailable": ("Skinport verisi alınamadı, birkaç dakika sonra tekrar denenecek.",
+                    "Skinport data could not be loaded, will retry in a few minutes."),
+}
+
+
+def _error_code(error: Exception) -> str:
     if isinstance(error, (requests.ConnectionError, requests.Timeout)):
-        return "Skinport'a bağlanılamadı, birkaç dakika sonra tekrar denenecek."
-    if isinstance(error, requests.HTTPError):
-        code = getattr(error.response, "status_code", "?")
-        return f"Skinport hata verdi (HTTP {code}), birkaç dakika sonra tekrar denenecek."
-    if isinstance(error, RuntimeError):
-        return str(error)[:160]
-    return "Skinport verisi alınamadı, birkaç dakika sonra tekrar denenecek."
+        return "unreachable"
+    if "istek limiti" in str(error):
+        return "rate_limited"
+    return "unavailable"
+
+
+def _record_error(error: Exception) -> None:
+    """Teknik metni günlüğe, ziyaretçi metnini veritabanına yazar."""
+    print(f"Skinport hatası: {type(error).__name__}: {error}")
+    message = ERROR_TEXT[_error_code(error)][0]
+    _state["last_error"] = message
+    with get_connection() as conn:
+        _meta_set(conn, "market_last_error", message)
+
+
+def _public_error(stored: str | None) -> dict:
+    """Kayıtlı hatanın dışarı verilecek hâli. Eski sürümün kaydettiği teknik metin de elenir."""
+    if not stored:
+        return {"last_error": None, "last_error_code": None, "last_error_text": None}
+    code = next((k for k, (tr, _) in ERROR_TEXT.items() if tr == stored), "unavailable")
+    tr, en = ERROR_TEXT[code]
+    return {"last_error": tr, "last_error_code": code, "last_error_text": {"tr": tr, "en": en}}
 
 
 def _num(value):
@@ -313,6 +402,11 @@ def _int(value):
         return int(value or 0)
     except (TypeError, ValueError):
         return 0
+
+
+MARKET_ITEM_COLUMNS = ("market_hash_name, base_name, wear, variant, min_price, suggested_price, quantity, "
+                       "h24_avg, h24_med, h24_vol, d7_avg, d7_med, d7_vol, d30_avg, d30_med, d30_min, d30_max, "
+                       "d30_vol, d90_avg, d90_med, d90_vol, updated_at, listings_at")
 
 
 def refresh_market(force: bool = False) -> dict:
@@ -361,23 +455,24 @@ def _refresh_market_locked(force: bool) -> dict:
             history = _skinport_get(SKINPORT_HISTORY_URL)
             try:
                 listings = _skinport_get(SKINPORT_ITEMS_URL)
+                if not isinstance(listings, list) or not listings:
+                    raise RuntimeError("ilan listesi boş geldi")
             except Exception as error:
-                print(f"Skinport items alınamadı (özet yine de kaydedilecek): {error}")
-                listings = []
+                print(f"Skinport items alınamadı, son bilinen ilanlar korunuyor: {error}")
+                listings = None
         except Exception as error:
-            message = _friendly_error(error)
-            _state["last_error"] = message
-            with get_connection() as conn:
-                _meta_set(conn, "market_last_error", message)
+            _record_error(error)
             raise
 
         now_text = datetime.now(timezone.utc).isoformat()
         today = datetime.now(timezone.utc).date().isoformat()
 
-        listing_by_name = {}
+        listings_at = now_text if listings else None
+        listing_by_name, version_listings = ({}, {}) if listings else _known_listings()
         for entry in listings or []:
             if entry.get("version"):
-                continue  # Doppler fazları gibi sürümleri ayrı tutmuyoruz
+                version_listings[(entry.get("market_hash_name"), str(entry["version"]).strip())] = entry
+                continue
             listing_by_name[entry.get("market_hash_name")] = entry
 
         rows = []
@@ -399,30 +494,48 @@ def _refresh_market_locked(force: bool) -> dict:
             d7 = entry.get("last_7_days") or {}
             d30 = entry.get("last_30_days") or {}
             d90 = entry.get("last_90_days") or {}
-            listing = listing_by_name.get(mhn) or {}
+            ask, suggested, quantity, seen_at = listing_values(listing_by_name.get(mhn), now_text, listings_at)
             row = (
-                mhn, base, wear, variant,
-                _num(listing.get("min_price")), _num(listing.get("suggested_price")),
-                _int(listing.get("quantity")),
+                mhn, base, wear, variant, ask, suggested, quantity,
                 _num(h24.get("avg")), _num(h24.get("median")), _int(h24.get("volume")),
                 _num(d7.get("avg")), _num(d7.get("median")), _int(d7.get("volume")),
                 _num(d30.get("avg")), _num(d30.get("median")), _num(d30.get("min")),
                 _num(d30.get("max")), _int(d30.get("volume")),
                 _num(d90.get("avg")), _num(d90.get("median")), _int(d90.get("volume")),
-                now_text,
+                now_text, seen_at,
             )
             rows.append(row)
-            snap_price = _num(h24.get("median")) or _num(d7.get("median"))
+            checked, _ = drop_inflated_sales({
+                **with_listing_age({"min_price": ask, "suggested_price": suggested, "quantity": quantity,
+                                    "listings_at": seen_at}),
+                "h24_med": _num(h24.get("median")), "d7_med": _num(d7.get("median"))})
+            snap_price = checked["h24_med"] or checked["d7_med"]
             if snap_price:
                 snaps.append((mhn, today, snap_price, _int(h24.get("volume"))))
 
         if not rows:
-            raise RuntimeError("Skinport boş veri döndürdü.")
+            error = RuntimeError("Skinport boş veri döndürdü.")
+            _record_error(error)
+            raise error
+
+        # Fazlar önce yazılır: dizin market_fetched_at değişince kurulur, fazlar o an hazır olmalı.
+        try:
+            from . import pros  # döngüsel içe aktarmayı önlemek için burada
+            pros.store_versions(version_entries, now_text, version_listings, listings_at)
+        except Exception as error:
+            print(f"Doppler faz fiyatları kaydedilemedi: {error}")
+        with get_connection() as conn:
+            phased, _ = _with_phase_rows(conn, [{"market_hash_name": row[0]} for row in rows])
+        for row in phased[len(rows):]:
+            price = row["h24_med"] or row["d7_med"]
+            if price and (not catalog or row["base_name"] in catalog):
+                snaps.append((row["market_hash_name"], today, round(price, 2), row["h24_vol"]))
 
         with get_connection() as conn:
             conn.execute("DELETE FROM market_items")
             conn.executemany(f"""
-                INSERT OR REPLACE INTO market_items VALUES ({", ".join(["?"] * 22)})
+                INSERT OR REPLACE INTO market_items ({MARKET_ITEM_COLUMNS})
+                VALUES ({", ".join(["?"] * 23)})
             """, rows)
             conn.executemany("""
                 INSERT OR REPLACE INTO market_snap_daily (market_hash_name, date, price, volume)
@@ -434,18 +547,11 @@ def _refresh_market_locked(force: bool) -> dict:
             _meta_set(conn, "market_last_error", "")
 
         try:
-            cases.store_market(case_entries, listing_by_name, now_text, today)
+            cases.store_market(case_entries, listing_by_name, now_text, today, listings_at)
         except Exception as error:
             print(f"Kasa fiyatları kaydedilemedi: {error}")
 
-        try:
-            from . import pros  # döngüsel içe aktarmayı önlemek için burada
-            pros.store_versions(version_entries, now_text)
-        except Exception as error:
-            print(f"Doppler faz fiyatları kaydedilemedi: {error}")
-
         _state["last_error"] = None
-        _state["loaded_at"] = None
         return {"refreshed": True, "fetched_at": now_text, "count": len(rows)}
 
 
@@ -468,6 +574,12 @@ def _bucket(avg_long, vol_long, avg_short, vol_short):
     if value <= 0:
         return None, 0
     return value, rest
+
+
+def _gap_points(dev):
+    """Ortalamaya uzaklık (%) -> -1..1 puan (+ = ucuz). Sınırlar skin sayfasıyla ortak."""
+    size = 1.0 if abs(dev) >= analysis.AVG_GAP_STRONG else 0.5 if abs(dev) >= analysis.AVG_GAP_MILD else 0.0
+    return -size if dev > 0 else size
 
 
 def _pct(new, old):
@@ -494,14 +606,153 @@ def _quick_event_factor(category: str, horizon: int):
     return hit
 
 
+MAX_ASK_OVER_SALES = 1.6   # ilan, son satış medyanının bu katını aşarsa fiyat sayılmaz
+def _quick_confidence(vol30, periods, sigma, category, data_depth, low, high):
+    """Hızlı tahminin (puan, düzey, sınırlayan neden) üçlüsü. Tablo ve açıklama kutusu
+    aynı hesabı kullanır. Düzey; puanın, veri miktarının ve aralık genişliğinin en düşüğüdür."""
+    today = datetime.now(timezone.utc).date()
+    key = ("risk", today, category)
+    risk = _EVENT_CACHE.get(key)
+    if risk is None:
+        events = market_events.upcoming_effects(today, 30, category, {})["events"]
+        risk = (sum(1 for e in events if e["type"] in ("major", "case", "update")),
+                sum(1 for e in events if e["type"] == "sale"))
+        _EVENT_CACHE[key] = risk
+    sig = sigma or 0.03
+    points = (min(vol30 / 60, 1) * 35 + periods / 4 * 20 + 25 * (1 - min(sig / 0.06, 1))
+              + max(0, 10 - 3 * risk[0] - risk[1]))
+    score = int(round(max(5, min(70, points))))       # geri test yok: en fazla 70
+    own = "high" if score >= 65 else "medium" if score >= 40 else "low"
+    band = analysis.band_level(low, high)
+    level = analysis.lowest_level(own, data_depth, band)
+    limited_by = None if level == own else "range" if band == level else "data"
+    return int(min(analysis.cap_score(score, level), analysis.band_score(low, high))), level, limited_by
+
+
+PERIOD_KEYS = ("h24", "d7", "d30", "d90")
+PHASE_PERIODS = ("d90", "d30", "d7", "h24")   # uzun dönemden kısaya
+
+
+def phase_rows(version_rows) -> list[dict]:
+    """Yalnızca fazlarıyla satılan skinler (Doppler, Gamma Doppler) için tek satır üretir.
+
+    Skinport bu bıçakları faz faz verir, fazsız fiyat vermez. Her fazın ağırlığı son 90
+    gündeki satış payıdır ve bütün dönemlerde aynı kalır; böylece bir gün pahalı bir Ruby
+    satıldı diye skinin fiyatı yükselmiş görünmez. Bir fazın kısa dönemde satışı yoksa
+    o fazın bir uzun dönemdeki medyanı kullanılır.
+    Örnek: P1 100$ (90 satış) + Ruby 1000$ (10 satış) -> 0,9×100 + 0,1×1000 = 190$."""
+    groups: dict[str, list[dict]] = {}
+    for v in version_rows:
+        if (v.get("d90_vol") or 0) > 0 and v.get("d90_med"):
+            groups.setdefault(v["market_hash_name"], []).append(v)
+    out = []
+    for name, phases in groups.items():
+        total = sum(v["d90_vol"] for v in phases)
+        base, wear, variant = parse_market_name(name)
+        row = {"market_hash_name": name, "base_name": base, "wear": wear, "variant": variant,
+               "min_price": None, "suggested_price": None, "quantity": None,
+               "updated_at": max(str(v.get("updated_at") or "") for v in phases)}
+        carried = [None] * len(phases)
+        for period in PHASE_PERIODS:
+            volume = sum(v.get(f"{period}_vol") or 0 for v in phases)
+            low = high = 0.0
+            for i, v in enumerate(phases):
+                price = v.get(f"{period}_med") if v.get(f"{period}_vol") else None
+                carried[i] = price or carried[i]
+                share = v["d90_vol"] / total
+                low += share * ((price and v.get("d30_min")) or carried[i])
+                high += share * ((price and v.get("d30_max")) or carried[i])
+            value = sum(p * v["d90_vol"] for p, v in zip(carried, phases)) / total
+            row[f"{period}_vol"] = volume
+            row[f"{period}_avg"] = row[f"{period}_med"] = value if volume else None
+            if period == "d30":
+                row["d30_min"], row["d30_max"] = (low, high) if volume else (None, None)
+        out.append(row)
+    return out
+
+
+def _with_phase_rows(conn, items: list[dict]) -> tuple[list[dict], dict]:
+    """market_items satırlarına fazlı skinleri ekler; (satırlar, ad -> faz listesi) döner."""
+    try:
+        versions = [with_listing_age(dict(r)) for r in conn.execute("SELECT * FROM skin_versions")]
+    except sqlite3.OperationalError:      # tablo henüz kurulmadı
+        return items, {}
+    known = {item["market_hash_name"] for item in items}
+    rows = phase_rows(v for v in versions if v["market_hash_name"] not in known)
+    names = {r["market_hash_name"] for r in rows}
+    phases: dict[str, list] = {}
+    for v in versions:
+        price = v.get("d7_med") or v.get("d30_med") or v.get("d90_med")
+        if v["market_hash_name"] in names and price:
+            phases.setdefault(v["market_hash_name"], []).append(
+                {"version": v["version"], "price": round(price, 2), "volume_90d": v.get("d90_vol") or 0})
+    for entries in phases.values():
+        entries.sort(key=lambda e: e["price"])
+    # İlanlar satırın hesabına girmez (en ucuz ilan en ucuz fazındır), yalnızca gösterilir.
+    for row in rows:
+        own = [v for v in versions if v["market_hash_name"] == row["market_hash_name"]]
+        asks = [v["min_price"] for v in own if v.get("min_price")]
+        row["_min_price"] = min(asks) if asks else None
+        counts = [v["quantity"] for v in own if v.get("quantity") is not None]
+        row["_quantity"] = sum(counts) if counts else None
+        row["listings_at"] = min((v["listings_at"] for v in own if v.get("listings_at")), default=None)
+    return items + rows, phases
+
+
+MIN_LISTINGS = 3          # bu kadar ilan varsa en ucuz ilan güvenilir bir referanstır
+
+
+def drop_inflated_sales(r: dict) -> tuple[dict, bool]:
+    """Şişirilmiş satışları (çıkartmalı ürün, para aktarma) dönem özetlerinden ayıklar.
+
+    Yüzlerce ilan 0.30 dolardan başlarken tek bir 149 dolarlık satış o skinin fiyatı
+    değildir. Bir dönemin medyanı hem en ucuz ilanın hem de Skinport'un önerdiği
+    fiyatın çok üstündeyse o dönem yok sayılır; kalan dönemlerde ortalama yerine
+    medyan kullanılır, çünkü aynı satış uzun dönemlerin ortalamasını da bozar."""
+    listing = r.get("min_price")
+    suggested = r.get("suggested_price")
+    if not listing or (r.get("quantity") or 0) < MIN_LISTINGS:
+        return r, False
+    ceiling = max(1.8 * listing, 1.6 * (suggested or listing), listing + 0.05)
+    bad = [k for k in PERIOD_KEYS if (r.get(f"{k}_med") or 0) > ceiling]
+    if not bad:
+        return r, False
+    clean = dict(r)
+    for k in PERIOD_KEYS:
+        if k in bad:
+            clean[f"{k}_avg"] = clean[f"{k}_med"] = None
+            clean[f"{k}_vol"] = 0
+        elif clean.get(f"{k}_med"):
+            clean[f"{k}_avg"] = clean[f"{k}_med"]
+    return clean, True
+
+
 def analyze_row(r: dict) -> dict:
+    """Satış özetini temizleyip analiz eder; satış adetleri kaynaktaki gibi kalır."""
+    clean, outlier = drop_inflated_sales(r)
+    out = _analyze_clean_row(clean)
+    out["price_outlier"] = outlier
+    if outlier:
+        for key, field in (("h24", "volume_24h"), ("d7", "volume_7d"), ("d30", "volume_30d"), ("d90", "volume_90d")):
+            out[field] = r.get(f"{key}_vol") or 0
+    return out
+
+
+def _analyze_clean_row(r: dict) -> dict:
     """Bir skinin satış özetinden fiyat, trend, oynaklık, tahmin ve sinyal üretir."""
 
     h24_vol = r.get("h24_vol") or 0
-    price = (
-        (r.get("h24_med") if h24_vol >= 1 else None)
-        or r.get("d7_med") or r.get("min_price") or r.get("d30_med") or r.get("d90_med")
-    )
+    # Son 7 günde satış yoksa ilan fiyatı kullanılır; ama ilan son satışların çok üstündeyse
+    # (tek satıcının istediği hayali fiyat) son satışların medyanı daha doğrudur.
+    ask, ask_basis = r.get("min_price"), "listing"
+    sold, sold_basis = (r["d30_med"], "sales_30d") if r.get("d30_med") else (r.get("d90_med"), "sales_90d")
+    if ask and sold and ask > MAX_ASK_OVER_SALES * sold:
+        ask = None
+    price, price_basis = next(
+        ((value, key) for value, key in (
+            (r.get("h24_med") if h24_vol >= 1 else None, "sales_24h"),
+            (r.get("d7_med"), "sales_7d"), (ask, ask_basis), (sold, sold_basis),
+        ) if value), (None, None))
 
     # Çakışmayan dönemler: [son 24s] [1-7 gün] [7-30 gün] [30-90 gün]
     b0, v0 = (r.get("h24_avg"), h24_vol) if h24_vol else (None, 0)
@@ -532,15 +783,8 @@ def analyze_row(r: dict) -> dict:
             change_30d = med
 
     vol30 = r.get("d30_vol") or 0
-    per_day = vol30 / 30
-    if per_day >= 10:
-        liquidity = "high"
-    elif per_day >= 1:
-        liquidity = "medium"
-    elif vol30 > 0:
-        liquidity = "low"
-    else:
-        liquidity = "none"
+    # Eşikler skin sayfasıyla ortak yerden: analysis.LIQUIDITY_STEPS
+    liquidity = analysis._liquidity_key(vol30 / 30, "skinport") if vol30 else "none"
 
     # Oynaklık: 30 günlük min-max aralığından kaba günlük sapma.
     # Tek tük aşırı satışlar (nadir desen, çıkartma) aralığı bozmasın: medyanın
@@ -592,29 +836,35 @@ def analyze_row(r: dict) -> dict:
                 "trend_change": round(trend * 100, 2),
                 "event_change": round((math.exp(ev_log) - 1) * 100, 2),
             }
-        if vol30 >= 60 and len(points) >= 3:
-            confidence = "high"
-        elif vol30 >= 15 and len(points) >= 3:
-            confidence = "medium"
-        else:
-            confidence = "low"
-        forecast = {"d7": project(7), "d30": project(30), "confidence": confidence,
+        d30 = project(30)
+        # data_depth = ne kadar satış verisi var; confidence = tahmin ne kadar kesin.
+        data_depth = ("high" if vol30 >= 60 and len(points) >= 3 else
+                      "medium" if vol30 >= 15 and len(points) >= 3 else "low")
+        _, confidence, _ = _quick_confidence(vol30, len(points), sigma, category, data_depth,
+                                             d30["low"], d30["high"])
+        forecast = {"d7": project(7), "d30": d30, "confidence": confidence, "data_depth": data_depth,
                     "slope_per_day": round(slope, 6), "periods": len(points),
                     "sigma": round(sigma, 5) if sigma else None}
 
     # Sinyal: pozitif = ucuz görünüyor (mevcut site sinyaliyle aynı yön).
     score = 0.0
     factors = []
+
+    def gap_points(dev):
+        # Yakın zamanda satış yoksa fiyat bir satıcının istediği tutardır; son satışların
+        # üstünde olması skinin "pahalılaştığını" göstermez.
+        return 0.0 if price_basis == "listing" and dev > 0 else _gap_points(dev)
+
     ref30 = r.get("d30_med") or r.get("d30_avg")
     ref90 = r.get("d90_med") or r.get("d90_avg")
     if price and ref30:
         dev = (price / ref30 - 1) * 100
-        pts = 1.5 if dev <= -12 else 0.75 if dev <= -5 else -1.5 if dev >= 12 else -0.75 if dev >= 5 else 0
+        pts = 1.5 * gap_points(dev)
         score += pts
         factors.append({"key": "vs30", "value": round(dev, 1), "points": pts})
     if price and ref90:
         dev = (price / ref90 - 1) * 100
-        pts = 1.0 if dev <= -15 else 0.5 if dev <= -6 else -1.0 if dev >= 15 else -0.5 if dev >= 6 else 0
+        pts = gap_points(dev)
         score += pts
         factors.append({"key": "vs90", "value": round(dev, 1), "points": pts})
     if forecast:
@@ -645,6 +895,7 @@ def analyze_row(r: dict) -> dict:
 
     return {
         "price": round(price, 2) if price else None,
+        "price_basis": price_basis if price else None,
         "importance": importance,
         "change_24h": change_24h,
         "change_7d": change_7d,
@@ -656,9 +907,12 @@ def analyze_row(r: dict) -> dict:
         "liquidity": liquidity,
         "volatility": round(sigma * math.sqrt(30) * 100, 1) if sigma else None,
         "forecast": forecast,
-        "signal": {"key": signal_key, "score": score, "factors": factors},
+        "signal": {"key": signal_key, "score": score, "factors": factors, "source": "skinport"},
+        "source": "skinport",          # fiyat, satış adedi, likidite ve sinyal bu pazardan
+        "liquidity_source": "skinport",
         "trend": trend_key,
-        "listings": r.get("quantity") or 0,
+        "listings": r.get("quantity"),          # None = bilinmiyor, 0 = ilan yok
+        "listings_at": r.get("listings_at"),
         "min_price": r.get("min_price"),
         "suggested_price": r.get("suggested_price"),
         "range_30d": [round(lo30, 2) if lo30 else None, round(hi30, 2) if hi30 else None],
@@ -816,21 +1070,43 @@ def _memo(name, fn, *args):
     return value
 
 
-def _load_index(force: bool = False):
-    """market_items + skin_catalog'u okuyup analizli satırları belleğe alır."""
+_index_lock = threading.Lock()    # dizini aynı anda tek istek kursun
 
+
+def _load_index(force: bool = False):
+    """market_items + skin_catalog'u okuyup analizli satırları belleğe alır.
+    Veri yenilenince dizini tek istek kurar; diğerleri beklemeden önceki diziyle devam eder.
+    Henüz hiç dizin yoksa (ilk açılış) herkes ilk kurulumu bekler."""
+
+    expire = _state.get("listings_expire")
+    if expire and time.time() > expire:      # veri yenilenmese de eskiyen ilanlar düşsün
+        _state.update(listings_expire=None, listings_epoch=_state["listings_epoch"] + 1)
+    stamp = _index_stamp()
+    if not force and _state["rows"] is not None and _state["loaded_at"] == stamp:
+        return
+    if not _index_lock.acquire(blocking=force or _state["rows"] is None):
+        return
+    try:
+        stamp = _index_stamp()      # beklerken başkası kurmuş olabilir
+        if force or _state["rows"] is None or _state["loaded_at"] != stamp:
+            _build_index(stamp)
+    finally:
+        _index_lock.release()
+
+
+def _index_stamp() -> str:
     with get_connection() as conn:
         fetched_at = _meta_get(conn, "market_fetched_at")
         catalog_at = _meta_get(conn, "catalog_fetched_at")
         tracked_stamp = tuple(conn.execute("SELECT COUNT(*), MAX(id) FROM items").fetchone())
-    stamp = f"{fetched_at}|{catalog_at}|{tracked_stamp}"
+    return f"{fetched_at}|{catalog_at}|{tracked_stamp}|{_state['listings_epoch']}"
 
-    if not force and _state["rows"] is not None and _state["loaded_at"] == stamp:
-        return
 
+def _build_index(stamp: str):
     with get_connection() as conn:
         catalog = {row["base_name"]: dict(row) for row in conn.execute("SELECT * FROM skin_catalog")}
-        items = [dict(row) for row in conn.execute("SELECT * FROM market_items")]
+        items, phases = _with_phase_rows(
+            conn, [with_listing_age(dict(row)) for row in conn.execute("SELECT * FROM market_items")])
         tracked = {
             row["market_hash_name"]: row["id"]
             for row in conn.execute("SELECT id, market_hash_name FROM items WHERE market_hash_name IS NOT NULL")
@@ -858,6 +1134,11 @@ def _load_index(force: bool = False):
             "tracked_id": tracked.get(item["market_hash_name"]),
             **analysed,
         }
+        if item["market_hash_name"] in phases:
+            # Doppler: fiyat, fazların satış payıyla ağırlıklı ortalaması; en ucuz ilan en ucuz fazdandır.
+            row["min_price"], row["listings"] = item["_min_price"], item["_quantity"]
+            row["price_basis"] = "phases"
+            row["phases"] = phases[item["market_hash_name"]]
         rows.append(row)
         by_name[row["market_hash_name"]] = row
         base = bases.get(item["base_name"])
@@ -888,11 +1169,10 @@ def _load_index(force: bool = False):
         base["volume"] = sum(v["volume_30d"] for v in base["variants"])
         base["importance"] = max((v.get("importance") or 0 for v in base["variants"]), default=0)
 
-    _state["rows"] = rows
-    _state["by_name"] = by_name
-    _state["bases"] = bases
-    _state["catalog"] = catalog
-    _state["loaded_at"] = stamp
+    # Tek adımda değiştirilir: okuyan istek yarı eski yarı yeni dizin görmesin.
+    oldest = min((r["listings_at"] for r in rows if r["listings_at"]), default=None)
+    expire = (time.time() + (LISTINGS_MAX_AGE_HOURS * 60 - _age_minutes(oldest)) * 60) if oldest else None
+    _state.update(rows=rows, by_name=by_name, bases=bases, catalog=catalog, listings_expire=expire, loaded_at=stamp)
 
 
 FAIL_BACKOFF_SECONDS = 5 * 60
@@ -1113,10 +1393,57 @@ def _list_rows_build(q, wear, variant, category, rarity, min_price, max_price,
     }
 
 
+MIN_WEEKLY_SALES = 5
+
+
+def in_breadth(r: dict) -> bool:
+    """7 günlük yükselen/düşen sayımına giren skin. Ana sayfa, haftanın skinleri,
+    ısı haritası ve ruh hali bu tek tanımı kullanır; sayılar her yerde aynı çıkar."""
+    ch = r.get("change_7d")
+    return (r.get("variant") == "normal" and (r.get("price") or 0) >= 0.1
+            and (r.get("volume_7d") or 0) >= MIN_WEEKLY_SALES and ch is not None and abs(ch) <= 300)
+
+
+def breadth_7d(rows=None) -> dict:
+    changes = sorted(r["change_7d"] for r in (rows if rows is not None else _state["rows"] or []) if in_breadth(r))
+    up = sum(1 for c in changes if c >= 1)
+    down = sum(1 for c in changes if c <= -1)
+    n = len(changes)
+    median = None
+    if n:
+        median = changes[n // 2] if n % 2 else (changes[n // 2 - 1] + changes[n // 2]) / 2
+        median = round(median, 2)
+    return {"up": up, "down": down, "flat": n - up - down, "total": n, "median": median}
+
+
+MOVER_MIN_SALES = 10          # yükselen/düşen listesi: haftada en az bu kadar satış
+MOVER_MIN_PRICE = 3.0         # fiyat aralığı seçilmediyse listelerin alt sınırı ($)
+MOVER_BIG_CHANGE = 100        # bundan büyük değişim (%) ancak çok satışla inandırıcıdır
+MOVER_BIG_CHANGE_SALES = 30
+
+
+def _credible_mover(r) -> bool:
+    """Öne çıkarılacak kadar sağlam bir haftalık hareket mi?"""
+    change, sales = r["change_7d"], r["volume_7d"]
+    if sales < MOVER_MIN_SALES or abs(change) > 300:
+        return False
+    if abs(change) > MOVER_BIG_CHANGE and sales < MOVER_BIG_CHANGE_SALES:
+        return False
+    # Güncel fiyat hareketi doğrulamalı: 30 günlük medyanın altındaki skin "yükselen" değildir.
+    median = r.get("avg_30d")
+    return not median or (r["price"] / median - 1) * change > 0
+
+
+def _finite(value):
+    """inf / nan sınırı yok sayılır (JSON'a da yazılamaz)."""
+    return value if value is None or math.isfinite(value) else None
+
+
 def movers(limit: int = 6, min_volume: int = 20, min_price: float = 0.5,
            list_min: float | None = None, list_max: float | None = None):
     _load_index()
-    return copy.deepcopy(_memo("movers", _movers_build, limit, min_volume, min_price, list_min, list_max))
+    return copy.deepcopy(_memo("movers", _movers_build, limit, min_volume, min_price,
+                               _finite(list_min), _finite(list_max)))
 
 
 def _movers_build(limit, min_volume, min_price, list_min, list_max):
@@ -1127,8 +1454,10 @@ def _movers_build(limit, min_volume, min_price, list_min, list_max):
     rows = _state["rows"] or []
     liquid = [r for r in rows if r["volume_30d"] >= min_volume and (r["price"] or 0) >= min_price
               and r["change_7d"] is not None]
-    # Yükselen/düşen listeleri için haftalık satışı az olanlar elenir (2-3 satışla %+500 gibi saçma değerler).
-    movable = [r for r in liquid if r["volume_7d"] >= 5 and abs(r["change_7d"]) <= 300]
+    # Az satışlı ya da güncel fiyatın doğrulamadığı sıçramalar yükselen/düşen listesine girmez.
+    movable = [r for r in liquid if _credible_mover(r)]
+    if list_min is None and list_max is None:
+        movable = [r for r in movable if r["price"] >= MOVER_MIN_PRICE]
 
     def in_range(r):
         price = r["price"] or 0
@@ -1140,16 +1469,13 @@ def _movers_build(limit, min_volume, min_price, list_min, list_max):
 
     listed = [r for r in movable if in_range(r)]
     traded = [r for r in rows if in_range(r)]
-    up = sum(1 for r in liquid if r["change_7d"] >= 1)
-    down = sum(1 for r in liquid if r["change_7d"] <= -1)
+    breadth = breadth_7d(rows)
 
     def slim(r):
         return {k: r[k] for k in ("market_hash_name", "base_name", "wear", "wear_short", "variant",
                                    "image", "price", "change_7d", "change_30d", "volume_30d",
                                    "rarity_color", "tracked_id")}
 
-    changes = sorted(r["change_7d"] for r in liquid)
-    median_change = changes[len(changes) // 2] if changes else None
     signals = {"cheap": 0, "neutral": 0, "expensive": 0, "unknown": 0}
     for r in rows:
         signals[r["signal"]["key"]] = signals.get(r["signal"]["key"], 0) + 1
@@ -1161,10 +1487,10 @@ def _movers_build(limit, min_volume, min_price, list_min, list_max):
         "total": len(rows),
         "skins": len({r["base_name"] for r in rows}),
         "liquid": len(liquid),
-        "up": up,
-        "down": down,
-        "flat": len(liquid) - up - down,
-        "median_change_7d": median_change,
+        "up": breadth["up"],
+        "down": breadth["down"],
+        "flat": breadth["flat"],
+        "median_change_7d": breadth["median"],
         "signals": signals,
         "gainers": [slim(r) for r in sorted(listed, key=lambda r: r["change_7d"], reverse=True)[:limit]],
         "losers": [slim(r) for r in sorted(listed, key=lambda r: r["change_7d"])[:limit]],
@@ -1210,6 +1536,7 @@ def _weekly_build(_day):
         fc = r.get("forecast") or {}
         out["forecast_30d"] = (fc.get("d30") or {}).get("change")
         out["forecast_conf"] = fc.get("confidence")
+        out["forecast_data_depth"] = fc.get("data_depth")
         out["key"] = key
         out["value"] = value
         if extra:
@@ -1230,10 +1557,10 @@ def _weekly_build(_day):
               and abs(r["change_7d"]) <= 300 and r["price"] >= 3]
     cards = []
 
-    r = best(active, lambda r: r["change_7d"])
+    r = best([x for x in active if _credible_mover(x)], lambda r: r["change_7d"])
     if r and r["change_7d"] > 0:
         cards.append(card("star", r, r["change_7d"]))
-    r = best(active, lambda r: r["change_7d"], reverse=False)
+    r = best([x for x in active if _credible_mover(x)], lambda r: r["change_7d"], reverse=False)
     if r and r["change_7d"] < 0:
         cards.append(card("drop", r, r["change_7d"]))
     r = best([x for x in normal if x["price"] >= 1], lambda r: r["volume_7d"])
@@ -1290,9 +1617,8 @@ def _weekly_build(_day):
             have.add(key)
 
     # Haftanın piyasa nabzı (başlık altındaki özet şerit)
-    weekly_pool = [x for x in normal if x["volume_7d"] >= 5 and x["change_7d"] is not None
-                   and abs(x["change_7d"]) <= 300]
-    changes = sorted(x["change_7d"] for x in weekly_pool)
+    weekly_pool = [x for x in rows if in_breadth(x)]
+    breadth = breadth_7d(rows)
     by_cat = {}
     for x in weekly_pool:
         if x.get("category"):
@@ -1300,9 +1626,9 @@ def _weekly_build(_day):
     cat_meds = sorted(((sorted(v)[len(v) // 2], k, len(v)) for k, v in by_cat.items() if len(v) >= 15),
                       reverse=True)
     pulse = {
-        "up": sum(1 for c in changes if c >= 1),
-        "down": sum(1 for c in changes if c <= -1),
-        "median_change_7d": changes[len(changes) // 2] if changes else None,
+        "up": breadth["up"],
+        "down": breadth["down"],
+        "median_change_7d": breadth["median"],
         "sales_7d": int(sum(x["volume_7d"] for x in normal)),
         "traded_7d": sum(1 for x in normal if x["volume_7d"] >= 1),
         "best_category": {"name": cat_meds[0][1], "change_7d": cat_meds[0][0]} if cat_meds else None,
@@ -1335,22 +1661,41 @@ def status():
     return value
 
 
+def listings_status() -> dict:
+    """İlan verisinin durumu: "fresh" (son yenilemeden), "kept" (Skinport ilanları vermedi,
+    son bilinenler) ya da "missing" (hiç yok veya çok eski)."""
+    _load_index()
+    rows = _state["rows"] or []
+    seen_at = max((r["listings_at"] for r in rows if r.get("listings_at")), default=None)
+    age = _age_minutes(seen_at)
+    with get_connection() as conn:
+        fetched_at = _meta_get(conn, "market_fetched_at")
+    return {
+        "listings_fetched_at": seen_at,
+        "listings_age_minutes": round(age, 1) if age is not None else None,
+        "listings_state": "missing" if not seen_at else "kept" if fetched_at and seen_at < fetched_at else "fresh",
+        "listings_max_age_hours": LISTINGS_MAX_AGE_HOURS,
+    }
+
+
 def _status_build():
+    listings = listings_status()
     with get_connection() as conn:
         fetched_at = _meta_get(conn, "market_fetched_at")
         error = _meta_get(conn, "market_last_error")
         catalog_at = _meta_get(conn, "catalog_fetched_at")
-        count = conn.execute("SELECT COUNT(*) FROM market_items").fetchone()[0]
         catalog_count = conn.execute("SELECT COUNT(*) FROM skin_catalog").fetchone()[0]
         snap_days = conn.execute("SELECT COUNT(DISTINCT date) FROM market_snap_daily").fetchone()[0]
+    age = _age_minutes(fetched_at)      # kayıt bozuksa None
     return {
-        "count": count,
+        "count": len(_state["rows"] or []),      # Doppler'ler dahil: ana sayfa ve tablo ile aynı sayı
         "catalog_count": catalog_count,
+        **listings,
         "fetched_at": fetched_at,
-        "age_minutes": round(_age_minutes(fetched_at), 1) if fetched_at else None,
+        "age_minutes": round(age, 1) if age is not None else None,
         "catalog_fetched_at": catalog_at,
         "snapshot_days": snap_days,
-        "last_error": error or None,
+        **_public_error(error),
         "brotli": brotli_available(),
         "steam_cookie": steam_history.has_cookie(),
         "refresh_minutes": MARKET_REFRESH_MINUTES,
@@ -1387,7 +1732,12 @@ def _steam_history_series(market_hash_name: str, refresh: bool = False):
     status_text = "cached" if fresh else None
     cookie = steam_history.load_cookie()
     if (not fresh or refresh) and cookie:
-        with _steam_lock:
+        # Sıra doluysa ziyaretçinin isteğini (ve sunucunun iş parçacığını) tutma: eldekini göster.
+        if not _steam_lock.acquire(timeout=STEAM_QUEUE_SECONDS):
+            status_text = status_text or "busy"
+            cookie = None
+    if (not fresh or refresh) and cookie:
+        try:
             wait = STEAM_MIN_GAP_SECONDS - (time.time() - _state["last_steam_call"])
             if wait > 0:
                 time.sleep(wait)
@@ -1411,11 +1761,12 @@ def _steam_history_series(market_hash_name: str, refresh: bool = False):
                     """, (base_key, wear_key, now_text, "ok" if daily else "no_market",
                           last["price"] if last else None, last["volume"] if last else None))
                 status_text = "steam_live"
-            except steam_history.SteamHistoryError as error:
-                status_text = f"error: {error}"
-            except requests.RequestException as error:
-                status_text = f"error: {error}"
-    elif not cookie and not fresh:
+            except (steam_history.SteamHistoryError, requests.RequestException) as error:
+                print(f"Steam geçmişi alınamadı ({market_hash_name}): {type(error).__name__}: {error}")
+                status_text = "error: Steam şu an yanıt vermiyor."
+        finally:
+            _steam_lock.release()
+    elif not cookie and not fresh and status_text is None:
         status_text = "no_cookie"
 
     with get_connection() as conn:
@@ -1430,12 +1781,17 @@ def deep_history(market_hash_name: str, snaps, refresh: bool = False, lang: str 
     """Steam geçmişi (yoksa sitenin günlük kayıtları) + metrik/tahmin/sinyal.
     Skin penceresi ve kasa penceresi ortak kullanır."""
 
-    daily_rows, history_status = _steam_history_series(market_hash_name, refresh=refresh)
-    source = "steam"
-    if len(daily_rows) < 5 and len(snaps) >= 5:
-        daily_rows = [(s["date"], s["price"], s["volume"]) for s in snaps]
-        source = "snapshots"
-    series = analysis.build_series(daily_rows, [])
+    # Takip edilen skinde skin sayfasının serisi kullanılır; yoksa aynı skin iki yerde
+    # farklı tarihte biten geçmişle hesaplanıp farklı tahmin ve güven gösterir.
+    tracked_id = ((_state["by_name"] or {}).get(market_hash_name) or {}).get("tracked_id")
+    series = load_item_series(tracked_id)[1] if tracked_id else []
+    history_status, source = "cached", "steam"
+    if sum(1 for p in series if p["source"] == "steam_history") < 5:
+        daily_rows, history_status = _steam_history_series(market_hash_name, refresh=refresh)
+        if len(daily_rows) < 5 and len(snaps) >= 5:
+            daily_rows = [(s["date"], s["price"], s["volume"]) for s in snaps]
+            source = "snapshots"
+        series = analysis.build_series(daily_rows, [])
     history = {"status": history_status, "source": source, "points": len(series)}
     if series:
         step = max(1, len(series) // 400)
@@ -1447,7 +1803,7 @@ def deep_history(market_hash_name: str, snaps, refresh: bool = False, lang: str 
             for p in sampled
         ]
         try:
-            metrics = analysis.compute_metrics(series, 365)
+            metrics = analysis.compute_metrics(series, 365, data_source=source)
             metrics.pop("daily_prices", None)
             history["metrics"] = metrics
         except Exception as error:
@@ -1460,7 +1816,7 @@ def deep_history(market_hash_name: str, snaps, refresh: bool = False, lang: str 
         except Exception as error:
             history["forecast_error"] = str(error)
         try:
-            history["signal"] = analysis.signal(series, 30)
+            history["signal"] = analysis.signal(series, 30, data_source=source)
         except Exception as error:
             history["signal_error"] = str(error)
     return _jsonable(history)
@@ -1573,8 +1929,8 @@ def quick_explanation(row: dict, market_hash_name: str, lang: str = "tr") -> dic
                   "note": L(f"Ufukta {risky + mild} olay var" if risky + mild else "Ufukta bilinen olay yok",
                             f"{risky + mild} event(s) within the horizon" if risky + mild else "No known events within the horizon")})
     # Steam geçmişi olmadan geri test yapılamaz: puan en fazla 70.
-    score = int(round(max(5, min(70, sum(p["points"] for p in parts)))))
-    key = "high" if score >= 65 else "medium" if score >= 40 else "low"
+    score, key, limited_by = _quick_confidence(vol30, periods, fc.get("sigma"), category,
+                                               fc.get("data_depth") or "low", d30["low"], d30["high"])
     label = {"high": L("Yüksek", "High"), "medium": L("Orta", "Medium"), "low": L("Düşük", "Low")}[key]
 
     def money(v):
@@ -1598,12 +1954,18 @@ def quick_explanation(row: dict, market_hash_name: str, lang: str = "tr") -> dic
                    + (f"; olaylar yüzünden %{(up['sigma_mult'] - 1) * 100:.0f} genişletildi." if up["sigma_mult"] > 1.001 else "."),
                    "Range: 90% band from volatility estimated from the 30-day min-max range"
                    + (f"; widened by {(up['sigma_mult'] - 1) * 100:.0f}% because of the events." if up["sigma_mult"] > 1.001 else ".")))
+    if limited_by == "range":
+        basis.append(L("Güven puanı, aralık geniş olduğu için sınırlandı.",
+                       "The confidence score was capped because the range is wide."))
+    elif limited_by == "data":
+        basis.append(L("Güven puanı, satış verisi az olduğu için sınırlandı.",
+                       "The confidence score was capped because there is little sales data."))
     basis.append(L(f"Skin türü: {market_events.category_label(category, lang)}. Olay etkileri bu türe göre seçildi.",
                    f"Item type: {market_events.category_label(category, lang)}. Event effects were chosen for this type."))
 
     top = max(drivers, key=lambda d: d["share_percent"])
-    summary = L(f"30 gün sonrası için beklenen değişim {pf(d30['change'])}. En büyük etken: {top['name']} (ağırlık %{top['share_percent']}). Güven: {label} ({score}/100).",
-                f"Expected change over 30 days: {pf(d30['change'])}. Biggest factor: {top['name']} (weight {top['share_percent']}%). Confidence: {label} ({score}/100).")
+    summary = L(f"30 gün sonrası için beklenen değişim {pf(d30['change'])}. En büyük etken: {top['name']} (ağırlık %{top['share_percent']}). Güven: {label} ({score}/100; Skinport satış özetinden, geri test yok).",
+                f"Expected change over 30 days: {pf(d30['change'])}. Biggest factor: {top['name']} (weight {top['share_percent']}%). Confidence: {label} ({score}/100; from the Skinport sales summary, no backtest).")
     caveats = [L("Bu hızlı tahmin; skin için Steam geçmişi yüklenirse geri testli model ve skinin geçmiş olay tepkileri kullanılır.",
                  "This is a quick forecast; when Steam history is available, the backtested model and the skin's own event reactions are used."),
                L("Bu bir yatırım tavsiyesi değildir.", "This is not investment advice.")]
@@ -1611,7 +1973,10 @@ def quick_explanation(row: dict, market_hash_name: str, lang: str = "tr") -> dic
         "lang": "en" if en else "tr", "quick": True, "summary": summary,
         "expected_price": d30["price"], "expected_change_percent": d30["change"],
         "base_change_percent": d30.get("trend_change"), "event_change_percent": d30.get("event_change"),
-        "confidence": {"score": score, "key": key, "label": label, "parts": parts},
+        "confidence": {"score": score, "key": key, "label": label, "parts": parts, "limited_by": limited_by,
+                       "source": "skinport_summary",
+                       "source_label": L("Skinport satış özeti, geri test yok", "Skinport sales summary, no backtest")},
+        "data_depth": fc.get("data_depth"),
         "drivers": drivers, "basis": basis,
         "category": {"key": category, "label": market_events.category_label(category, lang)},
         "events_upcoming": up["events"], "events_next": market_events.next_events(today, lang),
@@ -1630,9 +1995,12 @@ def _skinport_bucket_rows(market_hash_name: str, today: date | None = None):
         raw = conn.execute(
             "SELECT * FROM market_items WHERE market_hash_name = ?", (market_hash_name,)
         ).fetchone()
-    if raw is None:
+        rows = [dict(raw)] if raw is not None else phase_rows(
+            dict(v) for v in conn.execute("SELECT * FROM skin_versions WHERE market_hash_name = ?",
+                                          (market_hash_name,)))
+    if not rows:
         return []
-    r = dict(raw)
+    r = rows[0]
     h24_vol = r.get("h24_vol") or 0
     b0 = r.get("h24_avg") if h24_vol else None
     b1, _ = _bucket(r.get("d7_avg"), r.get("d7_vol"), r.get("h24_avg"), h24_vol)
@@ -1692,7 +2060,7 @@ def skin_period_history(market_hash_name: str, days: int = 30):
     if not series:
         result = analysis.compute_metrics([], days)
     else:
-        result = analysis.compute_metrics(series, days)
+        result = analysis.compute_metrics(series, days, data_source=source)
 
     notes = {
         "steam": "Steam piyasa geçmişi (günlük).",
@@ -1733,7 +2101,7 @@ def _jsonable(value):
 
 
 async def automatic_market_refresher():
-    """Tüm skin verisini 30 dakikada bir tazeler (Skinport'a 2 istek)."""
+    """Tüm skin verisini yaklaşık 15 dakikada bir tazeler (Skinport'a 2 istek)."""
     import asyncio
 
     await asyncio.sleep(20)
@@ -1745,4 +2113,4 @@ async def automatic_market_refresher():
             raise
         except Exception as error:
             print(f"Tüm skin verisi yenilenemedi: {error}")
-        await asyncio.sleep(30 * 60)
+        await asyncio.sleep(MARKET_REFRESH_MINUTES * 60 + 30)

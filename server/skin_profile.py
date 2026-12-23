@@ -133,11 +133,12 @@ def profile(market_hash_name: str, steam_price: float | None = None) -> dict | N
             by_variant[v["variant"]] = _slim(v)
 
     market = None
-    if row:
+    # Doppler satırı fazların ortalamasıdır; asistan tek fiyat yerine faz tablosunu versin.
+    if row and not row.get("phases"):
         market = {k: row.get(k) for k in (
             "price", "change_24h", "change_7d", "change_30d", "volume_24h", "volume_7d",
             "volume_30d", "volume_90d", "liquidity", "volatility", "forecast", "signal",
-            "trend", "listings", "min_price", "suggested_price", "range_30d", "avg_30d", "avg_90d")}
+            "trend", "listings", "listings_at", "min_price", "suggested_price", "range_30d", "avg_30d", "avg_90d")}
         vol30 = row.get("volume_30d") or 0
         if vol30 and row.get("listings"):
             market["supply_days"] = round(row["listings"] / (vol30 / 30), 1)
@@ -210,6 +211,7 @@ def profile(market_hash_name: str, steam_price: float | None = None) -> dict | N
         "has_souvenir": bool(info.get("souvenir")),
         "float": _float_info(info),
         "skinport": market,
+        "phases": (row or {}).get("phases"),
         "wears": wear_rows,
         "variants_same_wear": by_variant,
         "ranks": ranks,

@@ -8,39 +8,63 @@ import analysis
 import steam_history
 
 from .. import config
-from ..config import CACHE_MINUTES, NO_MARKET_RECHECK_HOURS
+from ..config import DISPLAY_STALE_MINUTES, KEEP_STEAM_HOURS, NO_MARKET_RECHECK_HOURS
 from .. import speed
 from ..db import get_connection, load_item_series
 from .. import skinport_fallback
-from ..pricing import check_price_alerts, get_cached_steam_price, get_steam_price, parse_price, save_daily_price
-from ..schemas import CatalogItemCreate, ItemCreate, PriceHistoryCreate
+from ..pricing import _hours_since, check_price_alerts, get_cached_steam_price, get_steam_price, one_fetch, parse_price, save_daily_price
+from ..schemas import CatalogItemCreate, ItemCreate, ItemId, PriceHistoryCreate
 
 router = APIRouter()
 
 
-def _daily_change_text(conn, item_id, current_price, stored_change):
-    """Kayıtlı değişim yalnızca son yenilemeye göredir (çoğu zaman %0.00).
-    Önceki günün fiyatı varsa günlük değişimi döndürür; yoksa kayıtlı değeri bırakır."""
+def _daily_change_text(conn, item_id, current_price, is_estimate=False):
+    """Dünkü gerçek fiyata göre değişim; karşılaştıracak dünkü fiyat yoksa None.
+
+    Tahmini fiyat gerçek fiyatla karşılaştırılmaz: fark piyasadan değil tahminden gelir."""
     try:
         price = float(current_price or 0)
     except (TypeError, ValueError):
-        return stored_change
-    if price <= 0:
-        return stored_change
-    today = datetime.now(timezone.utc).date().isoformat()
+        return None
+    if price <= 0 or is_estimate:
+        return None
+    yesterday = (datetime.now(timezone.utc).date() - timedelta(days=1)).isoformat()
+    # Önce aynı ölçü (en ucuz ilan), yoksa Steam'in günlük satış fiyatı.
     row = conn.execute(
-        "SELECT price, date FROM price_daily WHERE item_id = ? AND date < ? ORDER BY date DESC LIMIT 1",
-        (item_id, today),
+        "SELECT price FROM price_history WHERE item_id = ? AND source IS NULL "
+        "AND substr(recorded_at, 1, 10) = ? ORDER BY recorded_at DESC LIMIT 1",
+        (item_id, yesterday),
+    ).fetchone() or conn.execute(
+        "SELECT price FROM price_daily WHERE item_id = ? AND date = ?",
+        (item_id, yesterday),
     ).fetchone()
     if not row or not row["price"]:
-        return stored_change
-    # Bir haftadan eski bir kayda göre "günlük değişim" anlamsız olur.
-    try:
-        if (datetime.now(timezone.utc).date() - datetime.fromisoformat(row["date"]).date()).days > 7:
-            return stored_change
-    except ValueError:
-        return stored_change
+        return None
     return f"{(price - float(row['price'])) / float(row['price']) * 100:+.2f}%"
+
+
+def _estimate_response(item_id, market_hash_name, est, reason):
+    """Skinport tahminini kaydeder ve uç nokta cevabını hazırlar."""
+    fetched = skinport_fallback.save(item_id, est)
+    save_daily_price(item_id, est["price"], fetched, source="skinport")
+    check_price_alerts(item_id, est["price"])
+    text = f"${est['price']:,.2f}"
+    return {
+        "success": True,
+        "item_id": item_id,
+        "market_hash_name": market_hash_name,
+        "lowest_price": text,
+        "median_price": text,
+        "volume": est.get("volume"),
+        "cached": False,
+        "stale": False,
+        "source": "skinport_estimate",
+        "reason": reason,
+        "skinport_price": est["skinport_price"],
+        "steam_ratio": est["ratio"],
+        "fetched_at": fetched,
+        "message": "Steam fiyatı alınamadı; bu fiyat Skinport'tan tahmin edildi."
+    }
 
 
 # --------------------------------------------------
@@ -58,136 +82,130 @@ def home():
 # --------------------------------------------------
 
 
-@router.get("/items")
-def get_items():
+def _moment(text):
+    """ISO metni -> UTC zaman; okunamıyorsa None."""
+    try:
+        moment = datetime.fromisoformat(text)
+    except (ValueError, TypeError):
+        return None
+    if moment.tzinfo is None:
+        return moment.replace(tzinfo=timezone.utc)
+    return moment.astimezone(timezone.utc)
 
+
+def _listed_price(text):
+    """Kayıtlı Steam fiyat metni -> sayı. Tek bozuk kayıt bütün listeyi düşürmesin."""
+    try:
+        return parse_price(str(text)) if text else None
+    except HTTPException:
+        return None
+
+
+def _add_price_status(item_data: dict, now: datetime) -> dict:
+    """fetched_at / steam_price / cache_source alanlarından tazelik bilgisi üretir."""
+
+    fetched_at_text = item_data.get("fetched_at")
+    steam_price = item_data.get("steam_price")
+
+    has_market_price = (
+        steam_price is not None
+        and str(steam_price).strip() != ""
+    )
+
+    item_data["has_market_price"] = has_market_price
+    item_data["price_age_minutes"] = None
+
+    # Gösterilen fiyatın kayıt zamanı: önbellek boşsa (ör. sunucu yeni açıldı)
+    # son günlük kayıt. Böylece eski fiyatın yaşı hiçbir durumda gizli kalmaz.
+    updated_at = _moment(fetched_at_text if has_market_price else item_data.get("last_recorded_at"))
+    item_data["price_updated_at"] = updated_at.isoformat() if updated_at else None
+    item_data["data_age_minutes"] = (
+        round(max((now - updated_at).total_seconds(), 0) / 60, 1) if updated_at else None
+    )
+    item_data.pop("last_recorded_at", None)
+
+    if not fetched_at_text:
+        item_data["price_source"] = "database"
+        item_data["price_is_stale"] = True
+        item_data["price_status"] = "database"
+        return item_data
+
+    item_data["price_source"] = "steam_cache"
+    fetched_at = _moment(fetched_at_text)
+
+    if fetched_at is None:
+        item_data["price_is_stale"] = True
+        item_data["price_status"] = "stale" if has_market_price else "no_market_data"
+        return item_data
+
+    age = now - fetched_at
+    cache_duration = (
+        timedelta(minutes=DISPLAY_STALE_MINUTES)
+        if has_market_price
+        else timedelta(hours=NO_MARKET_RECHECK_HOURS)
+    )
+    is_stale = age.total_seconds() < 0 or age >= cache_duration
+    item_data["price_is_stale"] = is_stale
+
+    if age.total_seconds() >= 0:
+        item_data["price_age_minutes"] = round(age.total_seconds() / 60, 1)
+
+    if not has_market_price:
+        item_data["price_status"] = "no_market_data"
+    elif item_data.get("cache_source") == "skinport":
+        item_data["price_status"] = "skinport"
+        item_data["price_source"] = "skinport_estimate"
+    elif is_stale:
+        item_data["price_status"] = "stale"
+    else:
+        item_data["price_status"] = "fresh"
+
+    return item_data
+
+
+def _load_items(where: str = "", params: tuple = ()) -> list[dict]:
     with get_connection() as conn:
-        items = conn.execute("""
+        items = [dict(row) for row in conn.execute(f"""
             SELECT
                 items.*,
                 steam_cache.fetched_at AS fetched_at,
                 steam_cache.lowest_price AS steam_price,
-                steam_cache.source AS cache_source
+                steam_cache.source AS cache_source,
+                (SELECT MAX(recorded_at) FROM price_history
+                 WHERE price_history.item_id = items.id) AS last_recorded_at
             FROM items
             LEFT JOIN steam_cache
                 ON items.id = steam_cache.item_id
+            {where}
             ORDER BY items.id
-        """).fetchall()
-        items = [dict(item) for item in items]
+        """, params)]
         for item in items:
-            current = parse_price(item.get("steam_price")) if item.get("steam_price") else item.get("price")
-            item["change"] = _daily_change_text(conn, item["id"], current, item.get("change"))
+            current = _listed_price(item["steam_price"]) or item.get("price")
+            item["change"] = _daily_change_text(conn, item["id"], current, item["cache_source"] == "skinport")
 
-    result = []
     now = datetime.now(timezone.utc)
+    return [_add_price_status(item, now) for item in items]
 
-    for item in items:
 
-        item_data = dict(item)
-        fetched_at_text = item_data.get("fetched_at")
-        steam_price = item_data.get("steam_price")
-
-        has_market_price = (
-            steam_price is not None
-            and str(steam_price).strip() != ""
-        )
-
-        item_data["has_market_price"] = has_market_price
-        item_data["price_age_minutes"] = None
-
-        if not fetched_at_text:
-
-            item_data["price_source"] = "database"
-            item_data["price_is_stale"] = True
-            item_data["price_status"] = "database"
-
-        else:
-
-            item_data["price_source"] = "steam_cache"
-
-            try:
-
-                fetched_at = datetime.fromisoformat(fetched_at_text)
-
-                if fetched_at.tzinfo is None:
-                    fetched_at = fetched_at.replace(
-                        tzinfo=timezone.utc
-                    )
-                else:
-                    fetched_at = fetched_at.astimezone(
-                        timezone.utc
-                    )
-
-                age = now - fetched_at
-
-                cache_duration = (
-                    timedelta(minutes=CACHE_MINUTES)
-                    if has_market_price
-                    else timedelta(hours=NO_MARKET_RECHECK_HOURS)
-                )
-
-                is_stale = (
-                    age.total_seconds() < 0
-                    or age >= cache_duration
-                )
-
-                item_data["price_is_stale"] = is_stale
-
-                if age.total_seconds() >= 0:
-                    item_data["price_age_minutes"] = round(
-                        age.total_seconds() / 60,
-                        1
-                    )
-
-                if not has_market_price:
-                    item_data["price_status"] = "no_market_data"
-
-                elif is_stale:
-                    item_data["price_status"] = "stale"
-
-                elif item_data.get("cache_source") == "skinport":
-                    item_data["price_status"] = "skinport"
-                    item_data["price_source"] = "skinport_estimate"
-
-                else:
-                    item_data["price_status"] = "fresh"
-
-            except (ValueError, TypeError):
-
-                item_data["price_is_stale"] = True
-
-                item_data["price_status"] = (
-                    "stale" if has_market_price
-                    else "no_market_data"
-                )
-
-        result.append(item_data)
-
-    return result
+@router.get("/items")
+def get_items():
+    return _load_items()
 
 
 @router.get("/items/{item_id}")
-def get_item(item_id: int):
-    with get_connection() as conn:
-        item = conn.execute(
-            "SELECT * FROM items WHERE id = ?",
-            (item_id,)
-        ).fetchone()
+def get_item(item_id: ItemId):
+    items = _load_items("WHERE items.id = ?", (item_id,))
 
-        if item is not None:
-            item = dict(item)
-            cached = conn.execute(
-                "SELECT lowest_price FROM steam_cache WHERE item_id = ?", (item_id,)
-            ).fetchone()
-            current = parse_price(cached["lowest_price"]) if cached and cached["lowest_price"] else item.get("price")
-            item["change"] = _daily_change_text(conn, item_id, current, item.get("change"))
-
-    if item is None:
+    if not items:
         raise HTTPException(
             status_code=404,
             detail="Item bulunamadı"
         )
 
+    item = items[0]
+    # Sayfa, price_source "steam_cache" görünce yaşına bakmadan "canlı" yazar;
+    # burada tazelik yalnızca price_status / price_is_stale ile bildirilir.
+    item.pop("price_source", None)
     return item
 
 
@@ -277,7 +295,7 @@ def add_catalog_item(item: CatalogItemCreate, background_tasks: BackgroundTasks)
 
 
 @router.put("/items/{item_id}")
-def update_item(item_id: int, item: ItemCreate):
+def update_item(item_id: ItemId, item: ItemCreate):
 
     with get_connection() as conn:
         existing_item = conn.execute(
@@ -311,7 +329,7 @@ def update_item(item_id: int, item: ItemCreate):
 
 
 @router.delete("/items/{item_id}")
-def delete_item(item_id: int):
+def delete_item(item_id: ItemId):
 
     with get_connection() as conn:
         existing_item = conn.execute(
@@ -352,6 +370,11 @@ def delete_item(item_id: int):
         )
 
         conn.execute(
+            "DELETE FROM skinport_ratio WHERE item_id = ?",
+            (item_id,)
+        )
+
+        conn.execute(
             "DELETE FROM items WHERE id = ?",
             (item_id,)
         )
@@ -366,7 +389,7 @@ def delete_item(item_id: int):
 
 @router.get("/items/{item_id}/history")
 @speed.cached()
-def get_price_history(item_id: int):
+def get_price_history(item_id: ItemId):
     """Grafik için birleşik günlük seri (Steam geçmişi + canlı kayıtlar)."""
 
     _, series = load_item_series(item_id)
@@ -383,7 +406,7 @@ def get_price_history(item_id: int):
 
 
 @router.get("/items/{item_id}/analytics")
-def get_item_analytics(item_id: int, days: int = 30):
+def get_item_analytics(item_id: ItemId, days: int = 30):
 
     if days < 1 or days > 10000:
         raise HTTPException(
@@ -403,7 +426,7 @@ def get_item_analytics(item_id: int, days: int = 30):
 
 @router.post("/items/{item_id}/history")
 def add_price_history(
-    item_id: int,
+    item_id: ItemId,
     history: PriceHistoryCreate
 ):
 
@@ -450,7 +473,17 @@ def add_price_history(
 
 
 @router.get("/items/{item_id}/steam-price")
-def steam_price(item_id: int):
+def steam_price(item_id: ItemId):
+
+    # Hazır fiyat varsa sıraya girmeden döner. Yoksa aynı skini aynı anda isteyen
+    # ziyaretçilerden biri Steam'e gider, diğerleri onun yazdığı fiyatı okur.
+    if get_cached_steam_price(item_id) is not None:
+        return _steam_price(item_id)
+    with one_fetch(f"item:{item_id}"):
+        return _steam_price(item_id)
+
+
+def _steam_price(item_id: int):
 
     # 1. Item kontrolü
     with get_connection() as conn:
@@ -493,7 +526,8 @@ def steam_price(item_id: int):
             save_daily_price(
                 item_id,
                 cached_numeric_price,
-                cached_data.get("fetched_at")
+                cached_data.get("fetched_at"),
+                source="skinport" if cached_data["source"] == "skinport_estimate" else None
             )
 
             # PRICE ALERT KONTROLÜ
@@ -516,29 +550,6 @@ def steam_price(item_id: int):
 
     except (HTTPException, requests.exceptions.RequestException):
 
-        # Steam'e ulaşılamıyor (canlı sunucuda hep böyle): Skinport'tan hesapla.
-        est = skinport_fallback.estimate(item_id, market_hash_name)
-        if est:
-            fetched = skinport_fallback.save(item_id, est)
-            save_daily_price(item_id, est["price"], fetched)
-            check_price_alerts(item_id, est["price"])
-            text = f"${est['price']:,.2f}"
-            return {
-                "success": True,
-                "item_id": item_id,
-                "market_hash_name": market_hash_name,
-                "lowest_price": text,
-                "median_price": text,
-                "volume": est.get("volume"),
-                "cached": False,
-                "stale": False,
-                "source": "skinport_estimate",
-                "skinport_price": est["skinport_price"],
-                "steam_ratio": est["ratio"],
-                "fetched_at": fetched,
-                "message": "Steam'e ulaşılamadığı için fiyat Skinport'tan hesaplandı."
-            }
-
         with get_connection() as conn:
             old_cache = conn.execute("""
                 SELECT *
@@ -546,7 +557,22 @@ def steam_price(item_id: int):
                 WHERE item_id = ?
             """, (item_id,)).fetchone()
 
-        if old_cache is not None and old_cache["lowest_price"]:
+        # Birkaç saatlik gerçek Steam fiyatı, Skinport tahmininden daha doğrudur.
+        has_old = old_cache is not None and old_cache["lowest_price"]
+        old_age = _hours_since(old_cache["fetched_at"]) if has_old else None
+        keep_old = (
+            has_old
+            and old_cache["source"] != "skinport"
+            and old_age is not None
+            and 0 <= old_age < KEEP_STEAM_HOURS
+        )
+
+        if not keep_old:
+            est = skinport_fallback.estimate(item_id, market_hash_name)
+            if est:
+                return _estimate_response(item_id, market_hash_name, est, "steam_error")
+
+        if has_old:
 
             return {
                 "success": True,
@@ -578,6 +604,11 @@ def steam_price(item_id: int):
 
     # 5. Steam yanıtı başarılı ama fiyat yoksa
     if not data.get("lowest_price"):
+
+        # Steam'de ilan yok (ör. Howl): Skinport'ta satılıyorsa oradaki fiyatı göster.
+        est = skinport_fallback.estimate(item_id, market_hash_name)
+        if est:
+            return _estimate_response(item_id, market_hash_name, est, "no_listing")
 
         now_text = datetime.now(timezone.utc).isoformat()
 
@@ -614,21 +645,7 @@ def steam_price(item_id: int):
     now = datetime.now(timezone.utc)
     now_text = now.isoformat()
 
-    # 7. Önceki fiyatla değişimi hesapla
-    old_price = float(item["price"])
-
-    if old_price > 0:
-
-        percentage_change = (
-            (numeric_price - old_price) / old_price
-        ) * 100
-
-        change_text = f"{percentage_change:+.2f}%"
-
-    else:
-        change_text = "0.00%"
-
-    # 8. Veritabanını güncelle
+    # 7. Veritabanını güncelle
     with get_connection() as conn:
 
         conn.execute("""
@@ -645,13 +662,18 @@ def steam_price(item_id: int):
 
         conn.execute("""
             UPDATE items
-            SET price = ?, change = ?
+            SET price = ?
             WHERE id = ?
         """, (
             numeric_price,
-            change_text,
             item_id
         ))
+
+    # Steam/Skinport oranını taze tut (Steam yanıt vermezse tahmin buna dayanır).
+    try:
+        skinport_fallback.learn_ratio(item_id, market_hash_name, numeric_price)
+    except Exception as error:
+        print(f"[{item_id}] Skinport oranı yenilenemedi: {error}")
 
     # Her UTC gününde tek kayıt
     save_daily_price(

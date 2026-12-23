@@ -12,6 +12,7 @@ import json
 import re
 import threading
 import time
+from contextlib import contextmanager
 from datetime import datetime, timezone
 
 import requests
@@ -41,7 +42,12 @@ HEADERS = {
     "Accept-Language": "en-US,en;q=0.8",
 }
 
+MAX_STEAM_JOBS = 4             # aynı anda en fazla bu kadar istek Steam'i bekler (fazlası 429)
+LOCK_WAIT_SECONDS = 45         # sıradaki bir istek en fazla bu kadar bekler
+
 _steam_lock = threading.Lock()
+_steam_slots = threading.BoundedSemaphore(MAX_STEAM_JOBS)
+_steam_job = threading.local()
 _state = {"last_call": 0.0, "blocked_until": 0.0}
 
 _ID64_RE = re.compile(r"^7656119\d{10}$")
@@ -89,6 +95,10 @@ def init_pro_tables():
                 PRIMARY KEY (market_hash_name, version)
             )
         """)
+        have = {r["name"] for r in conn.execute("PRAGMA table_info(skin_versions)")}
+        for column, kind in (("min_price", "REAL"), ("quantity", "INTEGER"), ("listings_at", "TEXT")):   # faz bazında ilanlar
+            if column not in have:
+                conn.execute(f"ALTER TABLE skin_versions ADD COLUMN {column} {kind}")
         conn.execute("""
             CREATE TABLE IF NOT EXISTS steam_vanity_cache (
                 vanity TEXT PRIMARY KEY,
@@ -110,8 +120,14 @@ def _now_text():
 _versions = {"stamp": None, "by_name": {}}
 
 
-def store_versions(entries, now_text: str) -> int:
-    """market_all yenilemesinden gelen sürümlü (Doppler fazı) satırları yazar."""
+VERSION_COLUMNS = ("market_hash_name, version, h24_avg, h24_med, h24_vol, d7_avg, d7_med, d7_vol, "
+                   "d30_avg, d30_med, d30_min, d30_max, d30_vol, d90_avg, d90_med, d90_vol, updated_at, "
+                   "min_price, quantity, listings_at")
+
+
+def store_versions(entries, now_text: str, listings=None, listings_at: str | None = None) -> int:
+    """market_all yenilemesinden gelen sürümlü (Doppler fazı) satırları yazar.
+    listings: (ad, faz) -> Skinport ilan özeti (varsa)."""
     rows = []
     for e in entries or []:
         name, version = e.get("market_hash_name"), str(e.get("version") or "").strip()
@@ -119,18 +135,21 @@ def store_versions(entries, now_text: str) -> int:
             continue
         h24, d7 = e.get("last_24_hours") or {}, e.get("last_7_days") or {}
         d30, d90 = e.get("last_30_days") or {}, e.get("last_90_days") or {}
+        ask, _, quantity, seen_at = ma.listing_values((listings or {}).get((name, version)), now_text, listings_at)
         n, i = ma._num, ma._int
         rows.append((name, version,
                      n(h24.get("avg")), n(h24.get("median")), i(h24.get("volume")),
                      n(d7.get("avg")), n(d7.get("median")), i(d7.get("volume")),
                      n(d30.get("avg")), n(d30.get("median")), n(d30.get("min")), n(d30.get("max")),
                      i(d30.get("volume")),
-                     n(d90.get("avg")), n(d90.get("median")), i(d90.get("volume")), now_text))
+                     n(d90.get("avg")), n(d90.get("median")), i(d90.get("volume")), now_text,
+                     ask, quantity, seen_at))
     if not rows:
         return 0
     with get_connection() as conn:
         conn.execute("DELETE FROM skin_versions")
-        conn.executemany(f"INSERT OR REPLACE INTO skin_versions VALUES ({', '.join(['?'] * 17)})", rows)
+        conn.executemany(f"INSERT OR REPLACE INTO skin_versions ({VERSION_COLUMNS}) "
+                         f"VALUES ({', '.join(['?'] * 20)})", rows)
     _versions["stamp"] = None
     return len(rows)
 
@@ -138,10 +157,10 @@ def store_versions(entries, now_text: str) -> int:
 def _load_versions():
     with get_connection() as conn:
         stamp = conn.execute("SELECT COUNT(*), MAX(updated_at) FROM skin_versions").fetchone()
-        stamp = tuple(stamp)
+        stamp = (*stamp, ma._state["listings_epoch"])
         if stamp == _versions["stamp"]:
             return _versions["by_name"]
-        rows = [dict(r) for r in conn.execute("SELECT * FROM skin_versions")]
+        rows = [ma.with_listing_age(dict(r)) for r in conn.execute("SELECT * FROM skin_versions")]
     by_name = {}
     for r in rows:
         analysed = ma.analyze_row(r)
@@ -169,6 +188,8 @@ def _version_row(name: str, phase: str | None):
 
 def _market_row(name: str):
     row = (ma._state.get("by_name") or {}).get(name)
+    if row is not None and row.get("phases"):
+        return None      # Doppler: faz ortalaması yerine _version_row'daki faz fiyatı kullanılır
     if row is None:
         row = (cases._state.get("by_name") or {}).get(name)
     return row
@@ -290,23 +311,59 @@ def pro_list():
 # STEAM ENVANTERİ
 # --------------------------------------------------
 
+def _busy_error():
+    return InventoryError("rate_limited",
+                          "Şu an çok sayıda envanter analiz ediliyor. Birkaç dakika sonra tekrar deneyin.", 429)
+
+
+@contextmanager
+def _steam_slot():
+    """Steam'i bekleyen iş sayısını sınırlar; dolu ise beklemeden 429. Bir analizin bütün
+    Steam istekleri tek yer tutar, yani başlayan analiz yarıda sıradan düşmez."""
+    if getattr(_steam_job, "active", False):
+        yield
+        return
+    if not _steam_slots.acquire(blocking=False):
+        raise _busy_error()
+    _steam_job.active = True
+    try:
+        yield
+    finally:
+        _steam_job.active = False
+        _steam_slots.release()
+
+
 def _steam_get(url: str, params=None, timeout=20):
     """Steam'e sıralı ve aralıklı istek. 429'da bir süre engeller."""
+    _check_blocked()
+    with _steam_slot():
+        if not _steam_lock.acquire(timeout=LOCK_WAIT_SECONDS):
+            raise _busy_error()
+        try:
+            _check_blocked()      # sırada beklerken Steam engellemiş olabilir
+            return _steam_request(url, params, timeout)
+        finally:
+            _steam_lock.release()
+
+
+def _check_blocked():
     if time.time() < _state["blocked_until"]:
         wait = int(_state["blocked_until"] - time.time())
         raise InventoryError("rate_limited",
                              f"Steam çok fazla istek nedeniyle geçici olarak engelledi. {wait} sn sonra tekrar deneyin.",
                              429)
-    with _steam_lock:
-        gap = STEAM_GAP_SECONDS - (time.time() - _state["last_call"])
-        if gap > 0:
-            time.sleep(gap)
-        try:
-            response = requests.get(url, params=params, headers=HEADERS, timeout=timeout)
-        except requests.RequestException as error:
-            raise InventoryError("steam_error", f"Steam'e bağlanılamadı ({type(error).__name__}).", 502)
-        finally:
-            _state["last_call"] = time.time()
+
+
+def _steam_request(url, params, timeout):
+    gap = STEAM_GAP_SECONDS - (time.time() - _state["last_call"])
+    if gap > 0:
+        time.sleep(gap)
+    try:
+        response = requests.get(url, params=params, headers=HEADERS, timeout=timeout)
+    except requests.RequestException as error:
+        raise InventoryError("steam_error", f"Steam'e bağlanılamadı ({type(error).__name__}).", 502)
+    finally:
+        _state["last_call"] = time.time()
     if response.status_code == 429:
         _state["blocked_until"] = time.time() + RATE_LIMIT_BACKOFF
         raise InventoryError("rate_limited",
@@ -536,8 +593,9 @@ def analyze_inventory(profile: str, refresh: bool = False) -> dict:
             return _finish(sid, cached)
 
     try:
-        profile_info = _profile_info(sid)
-        assets, descs, props = _fetch_inventory(sid)
+        with _steam_slot():
+            profile_info = _profile_info(sid)
+            assets, descs, props = _fetch_inventory(sid)
     except InventoryError as error:
         if error.code == "rate_limited" and cached and cached["status"] == "ok":
             result = _finish(sid, cached)

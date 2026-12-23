@@ -3,6 +3,12 @@
    ---------------------------------------------------------
    <head> içinde, i18n-dict.js'den SONRA yüklenir.
    - Seçili dil localStorage "cs2Lang" içinde tutulur ("tr" | "en").
+   - Dil sırası: 1) adres /en/ ise İngilizce  2) kayıtlı seçim
+     3) iPhone uygulaması (SP_NATIVE) ve noindex sayfalar: cihazın dili
+     4) bu sekmede /en/ sayfasından gelindiyse İngilizce  5) Türkçe.
+     Arama motorunun taradığı Türkçe sayfalar tarayıcı diline göre kendiliğinden
+     İngilizceye DÖNMEZ (Googlebot İngilizce tarayıcı gibi davranır; Türkçe adres
+     İngilizce içerikle dizine girerdi). Onun yerine üst bardaki dil düğmesinde açıkça "English" yazar.
    - Sayfadaki metinler (HTML + JS'in sonradan eklediği metinler)
      i18n-dict.js'deki [Türkçe, İngilizce] çiftlerine göre otomatik
      çevrilir. Kaynak metin hangi dilde yazılmış olursa olsun,
@@ -17,11 +23,40 @@
     "use strict";
 
     const STORE_KEY = "cs2Lang";
+    const HINT_KEY = "spLangHint";           // sadece bu sekme: /en/ sayfasından gelindi
+    const NATIVE = window.SP_NATIVE === true;
+    const PATH = location.pathname || "/";
+    const EN_PATH = !NATIVE && /^\/en(\/|$)/.test(PATH);
+    const HOME_PATH = /^\/(index\.html)?$/.test(PATH);
+    // /en/ adresini yalnızca sitenin kendi sunucusu verir (Live Server ve uygulama içi dosyalar değil).
+    const HAS_EN_PAGE = !NATIVE && /^https?:$/.test(location.protocol) && !/^550[01]$/.test(location.port);
+
+    function readStore(area, key) {
+        try { return window[area].getItem(key); } catch (e) { return null; }   // depolama kapalı olabilir
+    }
+    function writeStore(area, key, value) {
+        try { window[area].setItem(key, value); } catch (e) { /* yoksay */ }
+    }
+    function deviceLang() {
+        const first = (navigator.languages && navigator.languages[0]) || navigator.language || "tr";
+        return /^tr\b/i.test(first) ? "tr" : "en";
+    }
+
     let lang = "tr";
-    try {
-        const saved = localStorage.getItem(STORE_KEY);
-        if (saved === "en" || saved === "tr") lang = saved;
-    } catch (e) { /* localStorage kapalı olabilir */ }
+    let suggestEnglish = false;
+    const saved = readStore("localStorage", STORE_KEY);
+    if (EN_PATH) {
+        lang = "en";
+        writeStore("sessionStorage", HINT_KEY, "en");
+    } else if (saved === "en" || saved === "tr") {
+        lang = saved;
+    } else if (NATIVE || document.querySelector('meta[name="robots"][content*="noindex"]')) {
+        lang = deviceLang();
+    } else if (!HOME_PATH && readStore("sessionStorage", HINT_KEY) === "en") {
+        lang = "en";
+    } else {
+        suggestEnglish = deviceLang() === "en";
+    }
 
     document.documentElement.lang = lang;
     document.documentElement.dataset.lang = lang;
@@ -86,8 +121,7 @@
             last = m.index + m[0].length;
         }
         src += escapeRe(foldPart(template.slice(last)));
-        const literal = template.replace(/\{\w+\}/g, "").trim().length;
-        return { re: new RegExp("^" + src + "$", "d"), names, literal };
+        return { re: new RegExp("^" + src + "$", "d"), names };
     }
 
     // Aynı adlı yer tutucular ("{x} ... {x}") sırayla x, x__2, x__3 olur.
@@ -99,25 +133,29 @@
         });
     }
 
+    const byTurkish = new Map();     // Türkçe metin -> çift (eski yazımlar için)
+
     function addPair(tr, en) {
         if (!tr || !en) return;
-        tr = uniqueNames(tr);
-        en = uniqueNames(en);
-        const pair = [tr, en];
-        if (/\{\w+\}/.test(tr)) {
-            const a = compile(splitEdges(tr)[1]);
-            const b = compile(splitEdges(en)[1]);
-            patterns.push({ re: a.re, names: a.names, pair, side: 0, literal: a.literal });
-            patterns.push({ re: b.re, names: b.names, pair, side: 1, literal: b.literal });
-            return;
+        const pair = [uniqueNames(tr), uniqueNames(en)];
+        if (!byTurkish.has(tr)) byTurkish.set(tr, pair);
+        pair.forEach(t => addKey(t, pair));
+    }
+
+    function addKey(text, pair) {
+        const core = splitEdges(text)[1];
+        if (/\{\w+\}/.test(pair[0])) {
+            patterns.push({ core, pair, literal: core.replace(/\{\w+\}/g, "").trim().length });
+        } else if (!exact.has(fold(core))) {
+            exact.set(fold(core), pair);
         }
-        const ktr = fold(splitEdges(tr)[1]);
-        const ken = fold(splitEdges(en)[1]);
-        if (!exact.has(ktr)) exact.set(ktr, pair);
-        if (!exact.has(ken)) exact.set(ken, pair);
     }
 
     (window.I18N_PAIRS || []).forEach(p => addPair(p[0], p[1]));
+    // Eski yazımlar en sona: başka bir satırın asıl metnini gölgelemesinler.
+    Object.entries(window.I18N_ALIASES || {}).forEach(([old, tr]) => {
+        if (byTurkish.has(tr)) addKey(uniqueNames(old), byTurkish.get(tr));
+    });
 
     // Daha uzun sabit metni olan kalıp önce denensin
     // ("Steam geçmişi: {x} → {x2} ({n} gün)" > "Steam geçmişi: {x} → {x2}").
@@ -137,11 +175,13 @@
         if (hit) {
             let out = splitEdges(hit[IDX])[1];
             if (isUpper(core)) out = upper(out);
+            else if (/[a-zçğıöşü]/.test(core) && isUpper(out)) out = soften(out);   // "Dönem dibi" -> "Period low"
             return out;
         }
         // fold() uzunluğu korur, böylece eşleşen parçaları orijinal metinden kesebiliriz.
         const norm = core.replace(/\s+/g, " ").trim();
         for (const p of patterns) {
+            if (!p.re) Object.assign(p, compile(p.core));   // ilk gerektiğinde derlenir
             const m = p.re.exec(key);
             if (!m) continue;
             const values = {};
@@ -161,19 +201,41 @@
     // " | " ayırıcı değil: skin adları ("AK-47 | Redline") bölünüp yanlışlıkla çevrilmesin.
     const SEP_RE = /( · | — | – |: )/;
 
+    // İngilizcede yüzde işareti sona gelir ve ondalık ayırıcı noktadır: "%12,5" -> "12.5%"
+    const PCT_RE = /(^|[^\w%.,])%(\d+(?:[.,]\d+)*)(?![\d%])/g;
+    function enPercent(s) {
+        if (lang !== "en" || s.indexOf("%") < 0) return s;
+        return s.replace(PCT_RE, (_, before, num) => before + num.replace(/,(\d{1,2})$/, ".$1") + "%");
+    }
+
+    // Aynı metinler (tablo satırları, etiketler) sık sık yeniden çizilir: sonucu hatırla.
+    const memo = new Map();
     function translate(text) {
         if (text === null || text === undefined) return text;
         const s = String(text);
-        // İngilizcede yüzde işareti sona gelir: "%6.25" -> "6.25%"
-        if (lang === "en") {
-            const pm = /^(\s*[+\-−]?)%([\d.,]+)(\s*)$/.exec(s);
-            if (pm) return pm[1] + pm[2] + "%" + pm[3];
+        let out = memo.get(s);
+        if (out === undefined) {
+            out = enPercent(translateRaw(s));
+            if (memo.size > 4000) memo.clear();
+            memo.set(s, out);
         }
+        return out;
+    }
+
+    // Sondaki ")" kenar işareti sayılıp ayrılır; çeviride açık parantez kaldıysa kapat, kalmadıysa sil.
+    function closeParen(out, core, post) {
+        const open = t => t.split("(").length > t.split(")").length;
+        if (open(out) && !post.includes(")")) return out + ")" + post;
+        if (!open(out) && open(core)) return out + post.replace(")", "");
+        return out + post;
+    }
+
+    function translateRaw(s) {
         if (!/[A-Za-zÇĞİÖŞÜçğıöşü]/.test(s)) return s;
 
         const [pre, core, post] = splitEdges(s);
         const direct = lookupCore(core);
-        if (direct !== null) return pre + direct + post;
+        if (direct !== null) return pre + closeParen(direct, core, post);
 
         // Parçalı çeviri: "Seçilen model: X · 7 gün"
         if (SEP_RE.test(core)) {
@@ -193,6 +255,7 @@
     // ---------- DOM ----------
 
     const SKIP_TAGS = new Set(["SCRIPT", "STYLE", "TEXTAREA", "CODE", "PRE", "NOSCRIPT", "CANVAS", "SVG"]);
+    const OWN_ATTRS = new Set(["TEXTAREA", "SVG", "CANVAS"]);
     const ATTRS = ["placeholder", "title", "aria-label", "alt", "data-tooltip"];
 
     function skipped(el) {
@@ -252,7 +315,9 @@
     }
 
     function translateAttrs(el) {
-        if (skipped(el)) return;
+        // textarea / svg / canvas içeriği çevrilmez ama kendi placeholder ve aria-label'ı çevrilir.
+        const own = OWN_ATTRS.has(el.tagName.toUpperCase()) && !el.hasAttribute("data-no-i18n");
+        if (own ? el.parentElement && skipped(el.parentElement) : skipped(el)) return;
         for (const a of ATTRS) {
             const v = el.getAttribute(a);
             if (v) {
@@ -271,12 +336,13 @@
         if (root.nodeType === 3) { translateTextNode(root); return; }
         if (root.nodeType !== 1 && root.nodeType !== 9 && root.nodeType !== 11) return;
         if (root.nodeType === 1) {
-            if (skipped(root)) return;
             translateAttrs(root);
+            if (skipped(root)) return;
         }
         const tw = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
             acceptNode(n) {
                 if (n.nodeType === 1) {
+                    if (OWN_ATTRS.has(n.tagName.toUpperCase())) translateAttrs(n);
                     if (SKIP_TAGS.has(n.tagName.toUpperCase()) || n.hasAttribute("data-no-i18n")) return NodeFilter.FILTER_REJECT;
                     return NodeFilter.FILTER_ACCEPT;
                 }
@@ -360,10 +426,32 @@
     // ---------- dil düğmesi ----------
     function setLang(next) {
         if (next !== "tr" && next !== "en") return;
-        try { localStorage.setItem(STORE_KEY, next); } catch (e) { /* yoksay */ }
-        // Grafikler ve sayılar yeniden çizilsin diye sayfayı yenile.
-        location.reload();
+        writeStore("localStorage", STORE_KEY, next);
+        writeStore("sessionStorage", HINT_KEY, "");
+        // İngilizce sayfası olan yerde dil adreste de görünsün.
+        if (next === "tr" && EN_PATH) {
+            location.assign((PATH.replace(/^\/en/, "") || "/") + location.hash);
+        } else if (next === "en" && HOME_PATH && HAS_EN_PAGE) {
+            location.assign("/en/" + location.hash);
+        } else {
+            location.reload();   // grafikler ve sayılar yeniden çizilsin
+        }
     }
+
+    // İngilizce gezinirken ana sayfa bağlantıları /en/ adresine gitsin; hreflang'lı
+    // dil bağlantıları da seçim sayılsın. Bağlantılar HTML'de değişmez (tarayıcı botları aynısını görür).
+    document.addEventListener("click", event => {
+        const a = event.target && event.target.closest && event.target.closest("a[href]");
+        if (!a || !HAS_EN_PAGE || a.origin !== location.origin) return;
+        if (a.hreflang === "tr" || a.hreflang === "en") {
+            writeStore("localStorage", STORE_KEY, a.hreflang);
+            writeStore("sessionStorage", HINT_KEY, "");
+        } else if (lang === "en" && /^\/(index\.html)?$/.test(a.pathname) && !(HOME_PATH && a.hash)) {
+            a.href = "/en/" + a.hash;
+        } else if (lang === "en" && !a.search && /^\/(gizlilik|destek)(\.html)?$/.test(a.pathname)) {
+            a.search = "?lang=en";    // bu sayfalar dili adresten de okur
+        }
+    }, true);
 
     function buildToggle() {
         if (document.getElementById("langToggle")) return;
@@ -372,9 +460,12 @@
         btn.id = "langToggle";
         btn.className = "lang-toggle";
         btn.setAttribute("data-no-i18n", "");
-        btn.title = lang === "tr" ? "Switch to English" : "Türkçe'ye geç";
+        btn.title = lang === "tr" ? "Switch to English" : "Türkçeye geç";
         btn.setAttribute("aria-label", btn.title);
-        btn.innerHTML = '<span class="' + (lang === "tr" ? "on" : "") + '">TR</span><span class="' + (lang === "en" ? "on" : "") + '">EN</span>';
+        btn.lang = lang === "tr" ? "en" : "tr";
+// İlk kez gelen, tarayıcısı Türkçe olmayan ziyaretçi "TR EN" yerine açık bir "English" görür.
+        btn.innerHTML = suggestEnglish ? '<span class="on">English</span>'
+            : '<span class="' + (lang === "tr" ? "on" : "") + '">TR</span><span class="' + (lang === "en" ? "on" : "") + '">EN</span>';
         btn.addEventListener("click", () => setLang(lang === "tr" ? "en" : "tr"));
 
         const tools = document.getElementById("headerTools");      // market + detay
@@ -430,12 +521,16 @@
         f(template, values) { return translate(fill(template, values || {})); },
         registerChartPlugin,
         // Metin sözlükte var mı? (geliştirme/test için)
+        // Parçalı metinlerde ("1.945 farklı skin · güncellendi 1 dk önce") sayılar yok sayılır.
         known(text) {
-            const [, core] = splitEdges(String(text));
-            if ((window.I18N_KEEP || []).some(re => re.test(core))) return true;
-            if (lookupCore(core) !== null) return true;
-            if (SEP_RE.test(core)) return core.split(SEP_RE).every((p, i) => i % 2 === 1 || !/[A-Za-zÇĞİÖŞÜçğıöşü]{2,}/.test(p) || lookupCore(splitEdges(p)[1]) !== null);
-            return false;
+            const bare = p => p.replace(/^[\d\s.,%$₺+\-−~/●＋"]+|[\s\d.,%$₺+\-−"]+$/g, "");
+            const ok = p => {
+                const core = splitEdges(p)[1];
+                return !/[A-Za-zÇĞİÖŞÜçğıöşü]{2,}/.test(core) || (window.I18N_KEEP || []).some(re => re.test(core))
+                    || lookupCore(core) !== null || (bare(core) !== core && ok(bare(core)));
+            };
+            const s = String(text).trim();
+            return ok(s) || s.split(SEP_RE).every((p, i) => i % 2 === 1 || ok(p));
         }
     };
     window.t = translate;

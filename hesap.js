@@ -10,10 +10,13 @@
    Birleştirme kuralı:
    - Bir cihazın ilk senkronunda iki taraf birleştirilir: listeler
      (favoriler, notlar, alarmlar...) birleşir, hiçbir kayıt kaybolmaz.
-   - Sonra her kayıt için en son değiştirilen kazanır.
+   - Sonra: yalnızca bir tarafta değişen kayıtta o taraf geçerlidir. İki
+     tarafta da değişen listeler üç yönlü birleşir (son ortak hale göre):
+     iki tarafın ekledikleri kalır, silinenler geri gelmez, aynı öğe iki
+     tarafta değiştiyse yeni olan kazanır. Liste değilse yeni olan kazanır.
 
    localStorage: cs2Account {token, username}, cs2SyncState
-   {version, linked, lastSync, snap}, cs2SyncMeta {anahtar: zaman}.
+   {version, linked, lastSync, snap, base}, cs2SyncMeta {anahtar: zaman}.
    Geri almak için: HTML'deki hesap.js ve hesap.css satırlarını silin.
 ========================================================= */
 
@@ -30,6 +33,8 @@
         "cs2AdminToken", "cs2StoreMode", "cs2i18n", "cs2VisitBase", "cs2PubAlertCheck",
         "cs2LastNotificationId", "cs2ToastBox", "cs2Account", "cs2SyncMeta", "cs2SyncState",
         "cs2LastVisit",
+        // Bildirim aboneliği bu tarayıcıya aittir.
+        "cs2PushEndpoint", "cs2PushKey", "cs2PushOff", "cs2PwaDismissUntil",
     ]);
     const KEY_RE = /^cs2[A-Za-z0-9_]{1,60}$/;
     const PUSH_DELAY_MS = 3000;
@@ -108,7 +113,7 @@
     }
     function state() {
         const s = readJSON(KEY_STATE, null) || {};
-        return { version: s.version || 0, linked: !!s.linked, lastSync: s.lastSync || 0, snap: s.snap || {}, user: s.user || "" };
+        return { version: s.version || 0, linked: !!s.linked, lastSync: s.lastSync || 0, snap: s.snap || {}, base: s.base || {}, user: s.user || "" };
     }
     function setState(s) { writeJSON(KEY_STATE, s); }
 
@@ -201,6 +206,68 @@
         return null;
     }
 
+    // Listeyi/nesneyi {öğe anahtarı: öğe} haritasına çevirir. Aynı öğe birden çok
+    // kez geçiyorsa (ör. trade-up'ta iki aynı skin) null: öğe öğe birleştirilemez.
+    function toMap(value) {
+        const map = new Map();
+        if (Array.isArray(value)) {
+            for (const it of value) {
+                const k = itemKey(it);
+                if (map.has(k)) return null;
+                map.set(k, it);
+            }
+        } else {
+            for (const k of Object.keys(value)) map.set("p:" + k, value[k]);
+        }
+        return map;
+    }
+
+    // Son ortak halin özeti: hangi öğeler vardı, içerikleri neydi (veri değil, özet).
+    function baseOf(str) {
+        let value;
+        try { value = JSON.parse(str); } catch (e) { return null; }
+        if (!value || typeof value !== "object") return null;
+        const map = toMap(value);
+        if (!map) return null;
+        const out = {};
+        for (const [k, it] of map) out[hash(k)] = hash(JSON.stringify(it));
+        return out;
+    }
+
+    // İki tarafta da değişen kayıt. preferLocal: aynı öğe iki tarafta da
+    // değiştiyse hangisi kalsın. Birleşemezse null.
+    function mergeThree(localStr, serverStr, base, preferLocal) {
+        let a, b;
+        try {
+            a = localStr == null ? null : JSON.parse(localStr);
+            b = serverStr == null ? null : JSON.parse(serverStr);
+        } catch (e) { return null; }
+        if (a == null && b && typeof b === "object") a = Array.isArray(b) ? [] : {};
+        if (b == null && a && typeof a === "object") b = Array.isArray(a) ? [] : {};
+        if (!a || !b || typeof a !== "object" || typeof b !== "object" || Array.isArray(a) !== Array.isArray(b)) return null;
+        const ma = toMap(a), mb = toMap(b);
+        if (!ma || !mb) return null;
+        const old = base || {};
+        const had = (k) => Object.prototype.hasOwnProperty.call(old, hash(k));
+        const out = new Map();
+        const [first, second] = preferLocal ? [ma, mb] : [mb, ma];
+        for (const [k, it] of first) {
+            if (second.has(k)) {
+                // Bu tarafta değişmemişse diğer tarafın (değişmiş olabilir) hali alınır.
+                out.set(k, had(k) && hash(JSON.stringify(it)) === old[hash(k)] ? second.get(k) : it);
+            } else if (!had(k)) {
+                out.set(k, it);               // yeni eklenmiş
+            }                                 // ortak halde vardı: diğer tarafta silinmiş
+        }
+        for (const [k, it] of second) if (!first.has(k) && !had(k)) out.set(k, it);
+        if (Array.isArray(a)) return JSON.stringify([...out.values()]);
+        const obj = {};
+        for (const [k, v] of out) {
+            Object.defineProperty(obj, k.slice(2), { value: v, enumerable: true, configurable: true, writable: true });
+        }
+        return JSON.stringify(obj);
+    }
+
     // local: {anahtar: değer}, server: {anahtar: {v, t}} -> birleşmiş {anahtar: {v, t}}
     function merge(local, server, st) {
         const now = Date.now();
@@ -227,10 +294,14 @@
             const changedHere = hash(lv) !== (st.snap[key] || "∅");
             if (changedHere) {
                 const lt = meta[key] || now;
-                if (se && st_ > lt && sv !== lv) {
-                    // İki cihazda da değişmiş: listeleri birleştir, değilse en yeni kazanır.
-                    const m = lv != null && sv != null ? mergeValues(lv, sv) : null;
-                    out[key] = m != null ? { v: m, t: now } : se;
+                const changedThere = se && hash(sv) !== (st.snap[key] || "∅");
+                if (changedThere && sv === lv) {
+                    out[key] = se;
+                } else if (changedThere) {
+                    // İki tarafta da değişmiş: öğe öğe birleştir, olmuyorsa en yeni kazanır.
+                    const m = mergeThree(lv, sv, st.base[key], lt >= st_);
+                    if (m == null) out[key] = lt >= st_ ? { v: lv, t: lt } : se;
+                    else out[key] = m === sv ? se : { v: m, t: now };
                 } else {
                     out[key] = { v: lv, t: lt };
                 }
@@ -250,10 +321,14 @@
     }
 
     // Birleşmiş veriyi bu tarayıcıya yazar; değişen anahtarları döndürür.
-    function applyLocal(merged) {
+    // local: birleştirmede kullanılan yerel hal. O andan beri kullanıcı kaydı
+    // değiştirdiyse üstüne yazılmaz; sonraki turda birleşir.
+    function applyLocal(merged, local) {
         const changed = [];
         for (const [key, entry] of Object.entries(merged)) {
             const cur = storage.getItem(key);
+            const seen = Object.prototype.hasOwnProperty.call(local, key) ? local[key] : null;
+            if (cur !== seen) continue;
             if (entry.v == null) {
                 if (cur != null) { rawRemove.call(storage, key); changed.push(key); }
             } else if (cur !== entry.v) {
@@ -284,15 +359,16 @@
         const acc = account();
         let st = state();
         if (st.user && st.user !== acc.username.toLowerCase()) {
-            st = { version: 0, linked: false, lastSync: 0, snap: {}, user: "" };
+            st = { version: 0, linked: false, lastSync: 0, snap: {}, base: {}, user: "" };
         }
         setBadge("busy");
         const started = Date.now();
         try {
             let remote = await api("/account/data");
-            let merged = null, changedLocal = [];
+            let merged = null, local = {}, changedLocal = [];
             for (let attempt = 0; attempt < 4; attempt++) {
-                merged = merge(collectLocal(), remote.data || {}, st);
+                local = collectLocal();
+                merged = merge(local, remote.data || {}, st);
                 if (sameData(merged, remote.data || {})) {
                     st.version = remote.version;
                     break;
@@ -311,12 +387,18 @@
                 }
             }
             // Sunucuya yazılan hali bu tarayıcıya uygula.
-            changedLocal = applyLocal(merged);
+            if (account()?.token !== acc.token) return null;      // bu arada çıkış yapıldı
+            changedLocal = applyLocal(merged, local);
             st.linked = true;
             st.user = acc.username.toLowerCase();
             st.lastSync = Date.now();
             st.snap = {};
-            for (const [k, entry] of Object.entries(merged)) st.snap[k] = hash(entry.v);
+            st.base = {};
+            for (const [k, entry] of Object.entries(merged)) {
+                st.snap[k] = hash(entry.v);
+                const base = entry.v == null ? null : baseOf(entry.v);
+                if (base) st.base[k] = base;
+            }
             setState(st);
             // Senkron sürerken yapılan değişikliklerin zamanı kalsın (sonraki turda gider).
             const meta = readJSON(KEY_META, {});
@@ -325,6 +407,8 @@
             lastError = "";
             setBadge("ok");
             renderPanel();
+            // Gelen alarmlar bu cihazın telefon bildirimlerine de işlensin (pwa.js).
+            if (changedLocal.includes("cs2PubAlerts")) document.dispatchEvent(new CustomEvent("cs2:alerts-changed"));
             if (changedLocal.length && !opts.noReloadHint) {
                 if (opts.reload) {
                     location.reload();
@@ -337,7 +421,7 @@
             return { changed: changedLocal.length };
         } catch (e) {
             if (e.status === 401) {
-                forgetAccount();
+                forgetAccount(true);
                 toast(T("Oturumun kapandı, tekrar giriş yap."), "warning");
             } else {
                 lastError = e.message;
@@ -365,13 +449,29 @@
         bar.querySelector(".hs-x").onclick = () => bar.remove();
     }
 
-    function forgetAccount() {
+    // keepState: oturum düştü (çıkış değil). Aynı kullanıcı yeniden girince kaldığı
+    // yerden senkronlansın, silinen kayıtlar geri gelmesin.
+    function forgetAccount(keepState) {
         try {
             rawRemove.call(storage, KEY_ACCOUNT);
+            if (keepState) { updateButton(); return; }
             rawRemove.call(storage, KEY_STATE);
             rawRemove.call(storage, KEY_META);
         } catch (e) { /* yok say */ }
         updateButton();
+    }
+
+    // Hesap silinirken istenirse: bu tarayıcıdaki kişisel kayıtlar ve sunucudaki
+    // bildirim aboneliği (alarm listesiyle birlikte) de silinir.
+    async function wipeDevice() {
+        try {
+            // Bağlantı takılırsa silme beklemesin.
+            await Promise.race([window.SPApp?.push?.disable?.(), new Promise(r => setTimeout(r, 4000))]);
+        } catch (e) { /* abonelik yok */ }
+        const keep = new Set(["cs2AdminToken", "cs2StoreMode", "cs2PushOff", "cs2Lang", "cs2Theme"]);
+        for (const key of Object.keys(storage)) {
+            if (key.startsWith("cs2") && !keep.has(key)) rawRemove.call(storage, key);
+        }
     }
 
     // ---------- üst bar düğmesi ----------
@@ -447,7 +547,7 @@
         }
         if (account()) {
             api("/account/me").then(me => { panel.dataset.me = JSON.stringify(me); renderPanel(); })
-                .catch(e => { if (e.status === 401) { forgetAccount(); view = "login"; renderPanel(); } });
+                .catch(e => { if (e.status === 401) { forgetAccount(true); view = "login"; renderPanel(); } });
         }
         setTimeout(() => { const f = panel.querySelector("input"); if (f) f.focus(); }, 30);
     }
@@ -503,7 +603,7 @@
                     <button type="button" class="hs-btn hs-btn-primary" data-act="sync">${esc(T("Şimdi senkronla"))}</button>
                     <button type="button" class="hs-btn" data-act="logout">${esc(T("Çıkış yap"))}</button>
                 </div>
-                <details class="hs-more">
+                <details class="hs-more" open>
                     <summary>${esc(T("Hesap ayarları"))}</summary>
                     <div class="hs-row">
                         <button type="button" class="hs-btn" data-act="password">${esc(T("Şifre değiştir"))}</button>
@@ -547,9 +647,10 @@
         if (view === "delete") {
             body.innerHTML = `
                 <h2 id="hsTitle">${esc(T("Hesabı sil"))}</h2>
-                <p>${esc(T("Hesabın ve sunucudaki senkron verilerin kalıcı olarak silinir. Bu cihazdaki veriler yerinde kalır. Geri alınamaz."))}</p>
+                <p>${esc(T("Hesabın, sunucudaki senkron verilerin ve açık oturumların hemen ve kalıcı olarak silinir. Geri alınamaz. Bu cihazdaki kayıtlar aşağıdaki kutuyu işaretlemezsen yerinde kalır."))}</p>
                 <form class="hs-form" novalidate>
                     <label>${esc(T("Onaylamak için şifren"))}<input name="pw" type="password" autocomplete="current-password" required></label>
+                    <label class="hs-check" style="display:flex;flex-direction:row;min-height:44px"><input name="wipe" type="checkbox" style="flex:none;width:22px;height:22px;margin:0"> ${esc(T("Bu cihazdaki favori, alarm, envanter ve notlarımı da sil"))}</label>
                     <p class="hs-error" hidden></p>
                     <div class="hs-row"><button class="hs-btn hs-btn-danger" type="submit">${esc(T("Hesabı kalıcı olarak sil"))}</button>
                     <button type="button" class="hs-btn" data-act="back">${esc(T("Vazgeç"))}</button></div>
@@ -557,8 +658,13 @@
             body.querySelector('[data-act="back"]').onclick = () => { view = "me"; renderPanel(); };
             bindForm(body, async (f) => {
                 await api("/account/delete", { method: "POST", body: { password: f.pw.value } });
+                const wipe = f.wipe.checked;
+                clearTimeout(pushTimer);
                 forgetAccount();
+                delete panel.dataset.me;
+                if (wipe) await wipeDevice();
                 toast(T("Hesabın silindi."), "success");
+                if (wipe) { setTimeout(() => location.reload(), 1200); return; }
                 view = "login";
                 renderPanel();
             });

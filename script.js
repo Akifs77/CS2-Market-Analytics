@@ -134,7 +134,7 @@ function getStatusLabel(item) {
         stale: "OLD STEAM DATA",
         no_market_data: "NO STEAM PRICE",
         database: "DATABASE PRICE",
-        skinport: "SKINPORT-BASED",
+        skinport: "ESTIMATED (SKINPORT)",
         unknown: "WAITING FOR DATA"
     };
 
@@ -147,11 +147,30 @@ function getStatusClass(item) {
         stale: "status-stale",
         no_market_data: "status-unavailable",
         database: "status-database",
-        skinport: "status-fresh",
+        skinport: "status-stale",
         unknown: "status-unknown"
     };
 
     return classes[getPriceStatus(item)];
+}
+
+// Fiyatın yaşı: dakika yerine okunur birim. Takip görevi sık çalışır;
+// bir günü geçen fiyat gecikmiş sayılır ve öyle yazılır.
+const PRICE_LATE_MINUTES = 24 * 60;
+
+function priceAgeText(minutes) {
+    const n = Number(minutes);
+    if (minutes === null || minutes === undefined || !Number.isFinite(n) || n < 0) {
+        return "Update time unavailable";
+    }
+    if (n < 60) return `Updated ${Math.round(n)} min ago`;
+    const en = document.documentElement.lang === "en";
+    const hours = Math.round(n / 60);
+    if (hours < 24) return en ? `Updated ${hours} h ago` : `${hours} saat önce güncellendi`;
+    const days = Math.round(n / 1440);
+    return en
+        ? `Delayed price: ${days} ${days === 1 ? "day" : "days"} old`
+        : `Gecikmiş fiyat: ${days} gün önce`;
 }
 
 function setMessage(id, message, type = "info") {
@@ -540,10 +559,7 @@ async function loadItems() {
 
         if (container) {
             container.innerHTML = `
-                <p class="error-message">
-                    Items could not be loaded.
-                    ${escapeHTML(error.message)}
-                </p>
+                <p class="error-message">${escapeHTML(PUBLIC_OFFLINE_TEXT)}</p>
             `;
         }
 
@@ -615,17 +631,10 @@ function displayItems() {
                     ${formatPrice(price)}
                 </div>
 
-                <div class="item-change ${changeClass}">
-                    ${escapeHTML(item.change || "0.00%")}
-                </div>
+                ${item.change ? `<div class="item-change ${changeClass}">${escapeHTML(item.change)}</div>` : ""}
 
-                <div class="item-meta">
-                    ${
-                        item.price_age_minutes !== null &&
-                        item.price_age_minutes !== undefined
-                            ? `Updated ${escapeHTML(item.price_age_minutes)} min ago`
-                            : "Update time unavailable"
-                    }
+                <div class="item-meta${Number(item.price_age_minutes) >= PRICE_LATE_MINUTES ? " is-late" : ""}">
+                    ${escapeHTML(priceAgeText(item.price_age_minutes))}
                 </div>
 
                 <a
@@ -1279,7 +1288,7 @@ const ovxPlugin = {
         const values = st.points.map(p => p.v);
         const last = values.length - 1;
         const colorOf = v => (v >= 100 ? th.up : th.down);
-        const font = "600 11px 'Saira Semi Condensed', 'IBM Plex Sans', sans-serif";
+        const font = "600 11px 'IBM Plex Sans', 'Segoe UI', sans-serif";
 
         ctx.save();
 
@@ -1394,7 +1403,7 @@ function renderMarketIndex(data) {
 
     const labels = points.map(point => point.d);
     const narrow = (canvas.parentElement?.clientWidth || 800) < 560;
-    const numFont = { family: "'Saira Semi Condensed', 'IBM Plex Sans', sans-serif", size: 11, weight: "500" };
+    const numFont = { family: "'IBM Plex Sans', 'Segoe UI', sans-serif", size: 11, weight: "500" };
     const th = ovxTheme();
     ovxData.set(canvas, { points, summary });
 
@@ -1407,6 +1416,11 @@ function renderMarketIndex(data) {
                     label: "Index",
                     data: points.map(point => point.v),
                     borderColor: ctx => ovxSplitStroke(ctx.chart),
+                    // Kayıt olmayan günler: kesik ve soluk
+                    segment: {
+                        borderDash: ctx => points[ctx.p1DataIndex]?.carried ? [3, 5] : undefined,
+                        borderColor: ctx => points[ctx.p1DataIndex]?.carried ? th.muted : undefined
+                    },
                     fill: { target: { value: 100 } },
                     borderWidth: 2,
                     tension: 0.2,
@@ -1494,6 +1508,14 @@ function renderMarketIndex(data) {
     });
 
     setText("ovIndexNote", "Each skin starts the period at 100; the line is their geometric average. Skins with old data are left out.");
+    const missing = points.filter(point => point.carried).length;
+    const note = $("ovIndexNote");
+    if (missing && note) {
+        const extra = document.createElement("span");
+        extra.textContent = " " + (window.I18N ? I18N.f("{n} gün için kayıt yok; kesik çizgi son bilinen değeri taşır.", { n: missing })
+            : `${missing} gün için kayıt yok; kesik çizgi son bilinen değeri taşır.`);
+        note.appendChild(extra);
+    }
 }
 
 function renderMarketSentiment(rows, breadth) {
@@ -3174,10 +3196,10 @@ async function loadExplorer() {
 
         await ensureCatalogLoaded();
 
-        populateCatalogComparisonSelects();
-
-        const query =
-            $("catalogSearchInput")?.value.trim().toLowerCase() || "";
+        // "ak47 redline", "ak-47 redline" ve "redline ak" aynı sonucu versin
+        const compact = value => String(value || "").toLowerCase().replace(/[^a-z0-9]+/g, "");
+        const queryWords = ($("catalogSearchInput")?.value || "")
+            .split(/\s+/).map(compact).filter(Boolean);
 
         const categoryValue =
             $("catalogCategoryFilter")?.value || "";
@@ -3224,16 +3246,16 @@ async function loadExplorer() {
                 item.category?.name || item.category || ""
             ).toLowerCase();
 
-            const searchableText = [
+            const searchableText = compact([
                 name,
                 weapon,
                 pattern,
                 rarityName
-            ].join(" ");
+            ].join(" "));
 
             // SEARCH
             const matchesSearch =
-                searchableText.includes(query);
+                queryWords.every(word => searchableText.includes(word));
 
             // CATEGORY DETECTION
             const isKnife =
@@ -3300,15 +3322,6 @@ async function loadExplorer() {
 
         displayExplorerItems(filteredCatalogItems);
 
-        console.log("Explorer filters:", {
-            category: categoryValue || "All",
-            rarity: rarityValue || "All",
-            wear: wearValue || "All",
-            statTrak: statTrakValue || "All",
-            souvenir: souvenirValue || "All",
-            results: items.length
-        });
-
     } catch (error) {
         console.error("Explorer loading error:", error);
 
@@ -3325,12 +3338,43 @@ async function loadExplorer() {
 
 
 // DISPLAY CATALOG CARDS
+// 2.200'den fazla kart var: hepsi birden çizilince telefon donuyordu.
+// Kartlar adım adım eklenir; data-catalog-index tüm listedeki sıradır.
+const CATALOG_STEP = 48;
+let catalogShown = 0;
+
+function showMoreCatalog() {
+    const container = $("skinCatalogGrid");
+    const next = filteredCatalogItems.slice(catalogShown, catalogShown + CATALOG_STEP);
+    if (!container || !next.length) return;
+    const first = catalogShown;
+    container.insertAdjacentHTML("beforeend", catalogCardsHTML(next, first));
+    catalogShown += next.length;
+    updateCatalogMore();
+    // Klavyeyle ilerleyen kişi yeni kartların ilkinden devam etsin
+    container.children[first]?.querySelector(".catalog-details-button")?.focus({ preventScroll: true });
+}
+
+function updateCatalogMore() {
+    const button = $("catalogMore");
+    if (!button) return;
+    const left = filteredCatalogItems.length - catalogShown;
+    const en = document.documentElement.lang === "en";
+    button.hidden = left <= 0;
+    button.textContent = en
+        ? `Show ${Math.min(CATALOG_STEP, left)} more (${catalogShown} of ${filteredCatalogItems.length})`
+        : `${Math.min(CATALOG_STEP, left)} skin daha göster (${catalogShown} / ${filteredCatalogItems.length})`;
+}
+
 function displayExplorerItems(items) {
     const container = $("skinCatalogGrid");
 
     if (!container) return;
 
     setText("catalogCount", items.length);
+
+    catalogShown = Math.min(CATALOG_STEP, items.length);
+    updateCatalogMore();
 
     if (items.length === 0) {
         container.innerHTML = `
@@ -3341,7 +3385,12 @@ function displayExplorerItems(items) {
         return;
     }
 
-    container.innerHTML = items.map((item, index) => {
+    container.innerHTML = catalogCardsHTML(items.slice(0, catalogShown), 0);
+}
+
+function catalogCardsHTML(items, offset) {
+    return items.map((item, position) => {
+        const index = offset + position;
         const name = item.name || "Unknown Skin";
         const image = item.image || "";
         const weapon = item.weapon?.name || "Unknown Weapon";
@@ -3399,7 +3448,7 @@ function displayExplorerItems(items) {
 
                 <span
                     class="catalog-rarity"
-                    style="color:${escapeHTML(rarityColor)}"
+                    style="--rc:${escapeHTML(rarityColor)}"
                 >
                     ${escapeHTML(rarity)}
                 </span>
@@ -3670,6 +3719,8 @@ function initializeEventListeners() {
         "change",
         loadExplorer
     );
+
+    $("catalogMore")?.addEventListener("click", showMoreCatalog);
 
     // EXPLORER CARD ACTIONS
     $("skinCatalogGrid")?.addEventListener(

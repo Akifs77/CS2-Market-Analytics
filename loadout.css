@@ -89,3 +89,7 @@
     .lo-foot select { flex-basis: 100%; }
     .lo-form input[type=number] { width: 100px; }
 }
+
+@media (max-width: 720px) {
+    #loadoutPanel :is(button, select, input:not([type=checkbox])) { min-height: 44px; }
+}

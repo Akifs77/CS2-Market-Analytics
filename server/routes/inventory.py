@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from ..config import STEAM_SELLER_FEE_DIVISOR
 from ..db import get_connection
 from ..pricing import current_item_price
-from ..schemas import InventoryCreate
+from ..schemas import InventoryCreate, ItemId
 
 router = APIRouter()
 
@@ -113,7 +113,7 @@ def add_inventory(entry: InventoryCreate):
 
 
 @router.put("/inventory/{entry_id}")
-def update_inventory(entry_id: int, entry: InventoryCreate):
+def update_inventory(entry_id: ItemId, entry: InventoryCreate):
     with get_connection() as conn:
         if conn.execute("SELECT id FROM inventory WHERE id = ?", (entry_id,)).fetchone() is None:
             raise HTTPException(status_code=404, detail="Envanter kaydı bulunamadı.")
@@ -129,7 +129,7 @@ def update_inventory(entry_id: int, entry: InventoryCreate):
 
 
 @router.delete("/inventory/{entry_id}")
-def delete_inventory(entry_id: int):
+def delete_inventory(entry_id: ItemId):
     with get_connection() as conn:
         cursor = conn.execute("DELETE FROM inventory WHERE id = ?", (entry_id,))
         if cursor.rowcount == 0:

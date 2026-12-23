@@ -5,24 +5,95 @@ bütün skinlerin geçmişini baştan hesaplıyordu (sunucuda 1-2 sn). Veri
 değişmediği sürece (fiyat tabloları aynıysa) ve TTL dolmadıysa önceki cevap
 aynen döner. Veri değişince (yeni fiyat kaydı, skin ekleme/silme) önbellek
 kendiliğinden geçersiz olur.
+
+Aynı anda gelen aynı istekler tek hesap yapar (remember): ilk gelen hesaplar,
+diğerleri onun sonucunu bekler. Her uç noktanın kendi üst sınırı vardır; dolunca
+en uzun süredir kullanılmayan cevap atılır (bellek şişmez).
 """
 
 from __future__ import annotations
 
 import functools
+import sqlite3
 import threading
 import time
+from collections import OrderedDict
+from concurrent.futures import Future
 
+from . import config
 from .db import get_connection
 
 DEFAULT_TTL = 120
+DEFAULT_MAX_ENTRIES = 64
 
 _lock = threading.Lock()
-_store: dict = {}
+_store: dict[str, OrderedDict] = {}     # uç nokta -> {anahtar: (damga, bitiş zamanı, değer)}
+_running: dict[tuple, Future] = {}      # şu an hesaplananlar
+
+_MISSING = object()
+
+
+# --------------------------------------------------
+# VERİ DAMGASI
+# --------------------------------------------------
+
+class _Watcher:
+    """Veritabanına yazıldı mı? PRAGMA data_version, başka bir bağlantı kayıt
+    yapınca değişir. Tek açık bağlantıdan sormak tabloları saymaktan çok ucuzdur."""
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._path = None
+        self._conn = None
+
+    def version(self):
+        path = str(config.DB_PATH)
+        with self._lock:
+            try:
+                if self._conn is None or self._path != path:
+                    self._close()
+                    self._conn = sqlite3.connect(path, timeout=5, check_same_thread=False)
+                    self._path = path
+                return path, id(self._conn), self._conn.execute("PRAGMA data_version").fetchone()[0]
+            except sqlite3.Error:
+                self._close()
+                return None              # bilinmiyor: damga her seferinde baştan hesaplanır
+
+    def _close(self):
+        if self._conn is not None:
+            self._conn.close()
+        self._conn = self._path = None
+
+    def close(self):
+        with self._lock:
+            self._close()
+
+
+_watcher = _Watcher()
+_stamps: dict = {}          # damga adı -> (veritabanı sürümü, damga)
+
+
+def _stamp_once(name, build):
+    """Veritabanına hiç yazılmadıysa damgayı yeniden hesaplamaz."""
+    version = _watcher.version()        # hesaptan ÖNCE: arada yazılırsa bir sonraki istek yeniler
+    if version is not None:
+        hit = _stamps.get(name)
+        if hit and hit[0] == version:
+            return hit[1]
+    value = build()
+    if version is not None:
+        if len(_stamps) > 500:
+            _stamps.clear()
+        _stamps[name] = (version, value)
+    return value
 
 
 def data_stamp() -> tuple:
     """Fiyat verisinin 'parmak izi': herhangi bir tablo değişince değişir."""
+    return _stamp_once("all", _build_data_stamp)
+
+
+def _build_data_stamp() -> tuple:
     parts = []
     with get_connection() as conn:
         for table, extra in (("items", ""), ("price_daily", ", TOTAL(price), TOTAL(volume)"),
@@ -46,33 +117,106 @@ def data_stamp() -> tuple:
     return tuple(parts)
 
 
+def item_stamp(item_id: int) -> tuple | None:
+    """Tek skinin fiyat serisinin parmak izi; skin yoksa None.
+
+    Başka bir skinin fiyatı güncellenince bu skinin tahmini yeniden hesaplanmaz."""
+    return _stamp_once(("item", item_id), lambda: _build_item_stamp(item_id))
+
+
+def _build_item_stamp(item_id: int) -> tuple | None:
+    with get_connection() as conn:
+        item = conn.execute("SELECT name FROM items WHERE id = ?", (item_id,)).fetchone()
+        if item is None:
+            return None
+        daily = conn.execute(
+            "SELECT COUNT(*), MAX(date), TOTAL(price), TOTAL(volume) FROM price_daily WHERE item_id = ?",
+            (item_id,)).fetchone()
+        live = conn.execute(
+            "SELECT COUNT(*), MAX(id), substr(MAX(recorded_at), 1, 10), TOTAL(price) "
+            "FROM price_history WHERE item_id = ?", (item_id,)).fetchone()
+    return item["name"], tuple(daily), tuple(live)
+
+
+# --------------------------------------------------
+# ÖNBELLEK
+# --------------------------------------------------
+
 def clear() -> None:
     with _lock:
         _store.clear()
+    _stamps.clear()
 
 
-def cached(ttl: int = DEFAULT_TTL):
+def close() -> None:
+    """Kapanışta izleme bağlantısını bırakır."""
+    _watcher.close()
+
+
+def _lookup(space: str, key, stamp):
+    """_lock tutulurken çağrılır."""
+    entries = _store.get(space)
+    hit = entries.get(key) if entries else None
+    if hit is None or hit[0] != stamp or time.monotonic() >= hit[1]:
+        return _MISSING
+    entries.move_to_end(key)
+    return hit[2]
+
+
+def peek(space: str, key, stamp):
+    """Hazır cevap; yoksa None (hesaplamaz)."""
+    with _lock:
+        value = _lookup(space, key, stamp)
+    return None if value is _MISSING else value
+
+
+def remember(space: str, key, stamp, compute, ttl: float = DEFAULT_TTL,
+             max_entries: int = DEFAULT_MAX_ENTRIES):
+    """Hazır cevabı döndürür, yoksa bir kez hesaplar (aynı anda gelenler bekler)."""
+    flight = (space, key, stamp)
+    with _lock:
+        value = _lookup(space, key, stamp)
+        if value is not _MISSING:
+            return value
+        future = _running.get(flight)
+        leader = future is None
+        if leader:
+            future = _running[flight] = Future()
+    if not leader:
+        return future.result()
+
+    try:
+        value = compute()
+    except BaseException as error:
+        with _lock:
+            _running.pop(flight, None)
+        future.set_exception(error)
+        raise
+    with _lock:
+        entries = _store.setdefault(space, OrderedDict())
+        entries[key] = (stamp, time.monotonic() + ttl, value)
+        entries.move_to_end(key)
+        while len(entries) > max_entries:
+            entries.popitem(last=False)
+        _running.pop(flight, None)
+    future.set_result(value)
+    return value
+
+
+def cached(ttl: int = DEFAULT_TTL, max_entries: int = DEFAULT_MAX_ENTRIES):
     """Uç nokta fonksiyonunu (argümanlar + veri parmak izi) ile önbellekler.
 
     Dönen değer paylaşılır: çağıran onu değiştirmemeli (FastAPI sadece
     JSON'a çevirir, değiştirmez)."""
 
     def decorator(func):
+        space = f"{func.__module__}.{func.__qualname__}"
+
         @functools.wraps(func)
         def wrapper(*args, **kwargs):
-            key = (func.__module__, func.__name__, args, tuple(sorted(kwargs.items())))
-            stamp = data_stamp()
-            now = time.monotonic()
-            with _lock:
-                hit = _store.get(key)
-                if hit and hit[0] == stamp and now - hit[1] < ttl:
-                    return hit[2]
-            value = func(*args, **kwargs)
-            with _lock:
-                if len(_store) > 500:
-                    _store.clear()
-                _store[key] = (stamp, now, value)
-            return value
+            key = (args, tuple(sorted(kwargs.items())))
+            return remember(space, key, data_stamp(), lambda: func(*args, **kwargs),
+                            ttl=ttl, max_entries=max_entries)
 
         return wrapper
 

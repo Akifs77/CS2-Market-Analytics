@@ -25,10 +25,11 @@
     const CHECK_EVERY_MS = 60 * 1000;
 
     const host = window.location.hostname;
-    const isLocal =
+    // iPhone uygulaması "localhost"tan açılsa da canlı sunucuyu kullanır.
+    const isLocal = window.SP_NATIVE !== true && (
         window.location.protocol === "file:" ||
         ["localhost", "127.0.0.1", "::1", "[::1]", ""].includes(host) ||
-        /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host);
+        /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host));
 
     // Yönetici anahtarı: siteyi bir kez ?admin=ANAHTAR ile aç, tarayıcı hatırlar.
     try {
@@ -330,24 +331,31 @@
 
     // ---------- yedekle / geri yükle ----------
     // Tarayıcıdaki cs2... ayarlarının hepsi (favoriler, alarmlar, envanter,
-    // filtreler, dil, tema). Yönetici anahtarı yedeğe girmez.
+    // filtreler, dil, tema). Yönetici ve hesap anahtarları yedeğe girmez.
+
+    // Yedeğe girmeyen, yedekten de okunmayan kayıtlar: anahtarlar (hesap oturumu
+    // dosyayı alan herkese hesabı açardı) ve cihaza özel durum.
+    const NOT_IN_BACKUP = new Set([
+        KEYS.admin, KEYS.mode, "cs2Account", "cs2SyncState", "cs2SyncMeta",
+        "cs2PushEndpoint", "cs2PushKey", "cs2PushOff",
+    ]);
 
     function exportAll() {
         const data = {};
         for (let i = 0; i < localStorage.length; i++) {
             const key = localStorage.key(i);
-            if (key && /^cs2/i.test(key) && key !== KEYS.admin) data[key] = localStorage.getItem(key);
+            if (key && /^cs2/i.test(key) && !NOT_IN_BACKUP.has(key)) data[key] = localStorage.getItem(key);
         }
         return { app: "cs2-market-analytics", version: 1, exported_at: nowIso(), data };
     }
 
     function importAll(payload) {
-        if (!payload || payload.app !== "cs2-market-analytics" || typeof payload.data !== "object") {
+        if (!payload || payload.app !== "cs2-market-analytics" || !payload.data || typeof payload.data !== "object") {
             throw new Error("bad-file");
         }
         let count = 0;
         for (const [key, value] of Object.entries(payload.data)) {
-            if (!/^cs2/i.test(key) || key === KEYS.admin || typeof value !== "string") continue;
+            if (!/^cs2/i.test(key) || NOT_IN_BACKUP.has(key) || typeof value !== "string") continue;
             localStorage.setItem(key, value);
             count++;
         }

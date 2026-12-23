@@ -7,7 +7,7 @@
 ========================================================= */
 
 :root {
-    --sp-display: "Saira Semi Condensed", "Arial Narrow", "Segoe UI", sans-serif;
+    --sp-display: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
     --sp-body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
 
     --t-bg: #141619;
@@ -610,9 +610,9 @@ h1, h2, h3, h4 { letter-spacing: 0 !important; }
 html[data-theme="light"] .catalog-summary strong { color: var(--t-yellow) !important; }
 
 /* Açık tema: sarı dolgular parlak sarı + koyu yazı (koyu hardal yerine) */
-html[data-theme="light"] :is(.ai-fab-icon, .ai-user, .ai-form button, .pr-pro-badge, .pr-bar i, .kl-btn-wide, .kl-toast,
-    .ma-wear-chips button.active, .ma-btn, .ma-pager button.active, .favorite-button.favorited,
-    .data-quality button, .ov-period button.active) {
+html[data-theme="light"] :is(.ai-fab-icon, .ai-user, .ai-form button, .pr-pro-badge, .pr-bar i, .kl-toast,
+    .ma-btn:not(.ma-btn-ghost), .favorite-button.favorited,
+    .data-quality button) {
     background: var(--t-yellow-2) !important;
     color: #17140a !important;
     border-color: #d9ab00 !important;

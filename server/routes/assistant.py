@@ -2,10 +2,11 @@
 
 from typing import Literal
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Query
 from pydantic import BaseModel, Field
 
 from .. import assistant
+from ..schemas import MAX_ID
 
 router = APIRouter()
 
@@ -17,9 +18,9 @@ class ChatTurn(BaseModel):
 
 class ChatRequest(BaseModel):
     message: str = Field(default="", max_length=assistant.MAX_MESSAGE_CHARS)
-    item_id: int | None = None
+    item_id: int | None = Field(default=None, ge=-MAX_ID, le=MAX_ID)
     history: list[ChatTurn] = Field(default_factory=list, max_length=40)
-    mode: Literal["auto", "rules"] = "auto"
+    mode: Literal["auto", "rules"] = "rules"   # "auto" (Claude) yalnızca ziyaretçi izin verince istenir
     lang: Literal["tr", "en"] = "tr"
     skin: str | None = Field(default=None, max_length=200)    # piyasa sayfasında açık skin penceresi
     focus: str | None = Field(default=None, max_length=200)   # son konuşulan skin (devam soruları için)
@@ -35,7 +36,11 @@ def assistant_status(lang: str = "tr"):
 
 
 @router.get("/assistant/explain")
-def assistant_explain(item_id: int | None = None, lang: str = "tr", skin: str | None = None):
+def assistant_explain(
+    item_id: int | None = Query(None, ge=-MAX_ID, le=MAX_ID),
+    lang: str = "tr",
+    skin: str | None = Query(None, max_length=200),
+):
     """Ücretsiz, anında özet (kural motoru). Panel açılınca gösterilir."""
     return assistant.explain(item_id, lang, skin)
 

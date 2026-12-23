@@ -94,9 +94,9 @@ html.hs-lock { overflow: hidden; }
 .hs-form { display: grid; gap: 12px; }
 .hs-form label { display: grid; gap: 5px; font-size: 13px; font-weight: 600; color: var(--hs-muted); }
 .hs-form input {
-    height: 40px; padding: 0 12px; border-radius: 9px;
+    height: 44px; padding: 0 12px; border-radius: 9px;
     border: 1px solid var(--hs-border); background: var(--hs-panel-2); color: var(--hs-text);
-    font: 15px var(--hs-font);
+    font: 16px var(--hs-font);
 }
 .hs-form input:focus { outline: none; border-color: var(--hs-accent); box-shadow: 0 0 0 3px rgba(245, 197, 24, 0.15); }
 .hs-form .hs-small { margin: -4px 0 0; }
@@ -148,6 +148,9 @@ html.hs-lock { overflow: hidden; }
 }
 .hs-check { display: flex; gap: 8px; align-items: center; margin: 14px 0 12px; font-weight: 600; cursor: pointer; }
 .hs-check input { width: 17px; height: 17px; accent-color: var(--hs-accent); }
+/* Form içindeki onay kutusu (hesap silme): metin kutusu stili uygulanmasın */
+.hs-form label.hs-check { display: flex; align-items: center; gap: 10px; min-height: 44px; margin: 0; color: var(--hs-text); cursor: pointer; }
+.hs-form .hs-check input { flex: none; width: 22px; height: 22px; margin: 0; padding: 0; }
 
 /* ---------- bildirim / yenile çubuğu ---------- */
 

@@ -29,6 +29,9 @@ _EXACT_EN = {
     "Holt üstel düzeltme": "Holt exponential smoothing",
     "Doğrusal regresyon (60 gün)": "Linear regression (60 days)",
     "Sabit fiyat (naive)": "Constant price (naive)",
+    "90 günlük medyana dönüş": "Return to the 90-day median",
+    "Model karışımı (ensemble)": "Model blend (ensemble)",
+    "Yetersiz veri": "Not enough data",
     # trend
     "Yükseliş": "Uptrend",
     "Düşüş": "Downtrend",

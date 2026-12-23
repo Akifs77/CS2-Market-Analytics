@@ -1,5 +1,6 @@
 # Render'ın ücretsiz sunucusu 15 dakika ziyaret gelmezse uyuyor ve ilk ziyaretçi
-# 30-60 saniye bekliyor. Bu iş 10 dakikada bir siteye dokunup uyanık tutar.
+# 30-60 saniye bekliyor. Bu iş siteye dokunup uyanık tutmaya çalışır. GitHub zamanlanmış
+# işleri çoğu zaman geciktirir (saatler sürebilir), bu yüzden kesin çözüm değildir.
 # (Render ücretsiz plan ayda 750 saat verir; tek servis 7/24 açık ~744 saat.)
 # Kapatmak için: GitHub > Actions > Keep site awake > "Disable workflow".
 name: Keep site awake

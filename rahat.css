@@ -397,3 +397,13 @@ img.rh-img-missing { object-fit: contain; opacity: .9; }
     #headerTools { gap: 4px !important; }
     #headerTools .x-tool-btn { padding-left: 7px !important; padding-right: 7px !important; }
 }
+
+/* Dokunmatik ekranda Esc tuşu yoktur: palet görünen bir düğmeyle kapanır */
+.rh-pal-x { display: none; }
+@media (hover: none), (max-width: 720px) {
+    .rh-pal { padding: max(12px, env(safe-area-inset-top)) 10px max(10px, env(safe-area-inset-bottom)); }
+    .rh-pal-top > kbd, .rh-pal-foot span:not(.rh-pal-hint) { display: none; }
+    .rh-pal-x { display: block; width: 44px; height: 44px; min-height: 0; padding: 0; border: 0; background: none; color: var(--t-text); font-size: 24px; line-height: 1; cursor: pointer; }
+    .rh-pal-item { min-height: 44px; }
+    .rh-fee-in input { font-size: 16px !important; }
+}

@@ -2,11 +2,18 @@
 .env
 .env.*
 !.env.ornek
+*.pem
+*.p8
+*.p12
+*.mobileprovision
 
 # Yerel veritabanı ve yedekleri
 *.db
 *.db-journal
+*.db-wal
+*.db-shm
 *.sqlite
+*.sqlite3
 *.bak
 
 # Yedek ve eski klasörler
@@ -23,9 +30,20 @@ venv/
 .pytest_cache/
 .ruff_cache/
 
+# Node ve iPhone uygulaması derleme çıktıları (mobil/)
+node_modules/
+mobil/www/
+DerivedData/
+xcuserdata/
+*.ipa
+
+# Kişisel araç ayarları
+.claude/
+
 # Editör / işletim sistemi
 .vscode/
 .idea/
+*.log
 Thumbs.db
 desktop.ini
 .DS_Store

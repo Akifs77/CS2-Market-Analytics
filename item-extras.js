@@ -19,6 +19,15 @@
         BS: "#f0474f"
     };
 
+    // Açık temada sarı ve turuncu çizgi beyaz üstünde okunmuyordu.
+    const WEAR_COLORS_LIGHT = {
+        FN: "#1f6fc4",
+        MW: "#15814e",
+        FT: "#8a6a00",
+        WW: "#b85c00",
+        BS: "#c4372e"
+    };
+
     let wearChart = null;
     let wearDays = 365;
     let wearData = null;
@@ -40,6 +49,8 @@
 
     /* ---------------- 6) SİNYAL ---------------- */
 
+    let signalSource = "steam";   // sunucu hangi pazarın satışlarını kullandığını söyler
+
     async function loadSignal() {
         const badge = document.getElementById("signalBadge");
         const factorsBox = document.getElementById("signalFactors");
@@ -50,6 +61,7 @@
             if (!response.ok) throw new Error(`HTTP ${response.status}`);
             const data = await response.json();
 
+            if (data.source) signalSource = data.source;
             badge.textContent = (data.label || "--").toUpperCase();
             badge.className = `x-signal-badge x-signal-${data.label_key || "unknown"}`;
 
@@ -78,7 +90,7 @@
             const caution = document.getElementById("signalCaution");
             if (caution) {
                 caution.hidden = !data.caution;
-                caution.textContent = data.caution ? `⚠ ${data.caution}` : "";
+                caution.textContent = data.caution ? `${data.caution}` : "";
             }
 
             const disclaimer = document.getElementById("signalDisclaimer");
@@ -89,9 +101,35 @@
         } catch (error) {
             badge.textContent = "HESAPLANAMADI";
             badge.className = "x-signal-badge x-signal-unknown";
-            factorsBox.innerHTML =
-                `<p class="x-muted">Sinyal alınamadı. ${IS_LOCAL_SITE ? "Backend'i yeniden başlattın mı? " : ""}(${esc(error.message)})</p>`;
+            console.error("Signal error:", error);
+            factorsBox.innerHTML = `<p class="x-muted" data-no-i18n></p>`;
+            factorsBox.firstChild.textContent = ipText("Sinyal şu an alınamadı.", "The signal is not available right now.");
+            if (document.getElementById("signalNeedle")) document.getElementById("signalNeedle").hidden = true;
         }
+    }
+
+    // Market penceresi aynı skini Skinport satışlarıyla etiketler; sonuç farklıysa nedenini söyle.
+    async function explainMarketLabel(item) {
+        const box = document.getElementById("signalSource");
+        if (!box) return;
+        const market = signalSource === "skinport" ? "Skinport" : "Steam";
+        const basis = ipText(`Bu etiket ${market} satış geçmişinden hesaplanır.`, `This label is calculated from ${market} sales history.`);
+        box.textContent = basis;
+        const name = item.market_hash_name || (item.wear ? `${item.name} (${item.wear})` : item.name);
+        try {
+            const response = await fetch(`${API_URL}/market/skin?name=${encodeURIComponent(name)}`);
+            if (!response.ok) return;
+            const other = (await response.json()).market || {};
+            const label = {
+                cheap: ipText("ucuz görünüyor", "looks cheap"),
+                neutral: ipText("nötr", "neutral"),
+                expensive: ipText("pahalı görünüyor", "looks expensive")
+            }[other.signal?.key];
+            if (!label || !other.price || market === "Skinport") return;
+            box.textContent = basis + " " + ipText(
+                `Market penceresi ise Skinport satışlarına bakar: orada fiyat ${formatPrice(other.price)}, etiket “${label}”. İki pazarın fiyatı farklı olduğu için sonuçlar ayrışabilir.`,
+                `The market window looks at Skinport sales instead: there the price is ${formatPrice(other.price)} and the label is “${label}”. The two markets have different prices, so the results can differ.`);
+        } catch (error) { /* ilk cümle yeterli */ }
     }
 
     /* ---------------- 2) WEAR KARŞILAŞTIRMASI ---------------- */
@@ -99,18 +137,17 @@
     async function loadWear(days = wearDays) {
         wearDays = days;
         const requestId = ++wearRequest;
-        const message = document.getElementById("wearMessage");
 
         document.querySelectorAll("#wearButtons button").forEach(button => {
-            button.classList.toggle("active", Number(button.dataset.wearDays) === days);
+            const on = Number(button.dataset.wearDays) === days;
+            button.classList.toggle("active", on);
+            button.setAttribute("aria-pressed", String(on));
         });
 
-        if (message) {
-            message.hidden = false;
-            message.textContent = wearData
-                ? "Yükleniyor..."
-                : "Aşınma fiyatları yükleniyor... (ilk seferde Steam'den 5 istek atıldığı için 20-30 sn sürebilir)";
-        }
+        setChartMessage("wearMessage", wearData
+            ? ipText("Yükleniyor...", "Loading...")
+            : ipText("Aşınma fiyatları yükleniyor. İlk seferde 20-30 saniye sürebilir.",
+                "Loading wear prices. The first time can take 20-30 seconds."));
 
         try {
             const response = await fetch(
@@ -124,11 +161,9 @@
             renderWear();
         } catch (error) {
             if (requestId !== wearRequest) return;
-            if (message) {
-                message.hidden = false;
-                message.textContent =
-                    `Aşınma karşılaştırması alınamadı: ${error.message}.${IS_LOCAL_SITE ? " Backend'i yeniden başlattın mı?" : ""}`;
-            }
+            console.error("Wear error:", error);
+            setChartMessage("wearMessage", ipText("Aşınma fiyatları alınamadı.", "The wear prices could not be loaded."),
+                () => loadWear(wearDays));
         }
     }
 
@@ -144,7 +179,7 @@
 
         if (cards) {
             cards.innerHTML = wears.length ? wears.map(w => {
-                const color = WEAR_COLORS[w.short] || "#f5c518";
+                const color = wearColor(w.short);
                 const link = w.tracked_item_id && String(w.tracked_item_id) !== String(itemId)
                     ? `<a href="item.html?id=${Number(w.tracked_item_id)}">detay →</a>`
                     : (w.is_current ? `<span class="x-tag">bu sayfa</span>` : "");
@@ -158,15 +193,71 @@
             }).join("") : `<p class="x-muted">Bu skin için Steam'de aşınma fiyatı bulunamadı.</p>`;
         }
 
-        const message = document.getElementById("wearMessage");
-        const notes = [data.message, ...(data.errors || [])].filter(Boolean);
-        if (message) {
-            message.textContent = notes.join(" ");
-            message.hidden = data.has_history && !(data.errors || []).length;
-        }
+        // Kısmi sorunlar grafiğin üstünü örtmesin: altında yazılır.
+        const note = document.getElementById("wearNote");
+        if (note) note.textContent = [data.message, ...(data.errors || [])].filter(Boolean).join(" ");
+        const drawable = wears.some(w => w.current_price || (w.series || []).length);
+        setChartMessage("wearMessage", !drawable
+            ? ipText("Bu skin için aşınma fiyatı bulunamadı.", "No wear prices were found for this skin.")
+            : typeof Chart === "undefined"
+                ? ipText("Grafik çizilemedi; fiyatlar yukarıdaki kartlarda.", "The chart could not be drawn; prices are in the cards above.")
+                : "");
 
         drawWearChart(wears, data.has_history);
+        describeWear(wears, data.has_history);
     }
+
+    // İlk kayıttan sonuncuya bütün takvim günleri: kayıtsız günler eksende yer tutar.
+    function wearDates(wears) {
+        const known = wears.flatMap(w => (w.series || []).map(p => p.date)).sort();
+        const dates = [];
+        for (let day = known[0]; day && day <= known[known.length - 1]; day = shiftDay(day, 1)) dates.push(day);
+        return dates;
+    }
+
+    function wearColor(short) {
+        const light = document.documentElement.dataset.theme === "light";
+        return (light ? WEAR_COLORS_LIGHT : WEAR_COLORS)[short] || "#8a94a3";
+    }
+
+    function describeWear(wears, hasHistory) {
+        const text = wears.filter(w => w.current_price)
+            .map(w => `${w.short} ${formatPrice(w.current_price)}`).join(", ");
+        document.getElementById("wearCompareChart")?.setAttribute("aria-label",
+            ipText("Aşınma fiyatları grafiği. ", "Wear price chart. ") + text);
+        const axis = document.getElementById("wearAxisNote");
+        if (axis) axis.textContent = hasHistory && wearScaleLog()
+            ? ipText("Dikey eksen logaritmik: eşit yükseklik, eşit yüzde değişim demektir.",
+                "The vertical axis is logarithmic: equal height means equal percentage change.")
+            : "";
+    }
+
+    // Çizginin sonuna aşınma kısaltmasını yazar: çizgiler yalnızca renkle ayrılmasın.
+    const wearLabels = {
+        id: "ipWearLabels",
+        afterDatasetsDraw(chart) {
+            const used = [];
+            const ends = chart.data.datasets.map((dataset, index) => {
+                if (!dataset.short || !chart.isDatasetVisible(index)) return null;
+                const points = chart.getDatasetMeta(index).data;
+                let last = dataset.data.length - 1;
+                while (last >= 0 && dataset.data[last] === null) last--;
+                return last < 0 ? null : { text: dataset.short, color: wearColor(dataset.short), y: points[last].y };
+            }).filter(Boolean).sort((a, b) => a.y - b.y);
+            const ctx = chart.ctx;
+            ctx.save();
+            ctx.font = "600 12px 'IBM Plex Sans', sans-serif";
+            ctx.textAlign = "left";
+            ctx.textBaseline = "middle";
+            ends.forEach(end => {
+                const y = Math.max(end.y, used.length ? used[used.length - 1] + 14 : -Infinity);
+                used.push(y);
+                ctx.fillStyle = end.color;
+                ctx.fillText(end.text, chart.chartArea.right + 6, y);
+            });
+            ctx.restore();
+        }
+    };
 
     function drawWearChart(wears, hasHistory) {
         const canvas = document.getElementById("wearCompareChart");
@@ -189,31 +280,32 @@
                     datasets: [{
                         label: "Güncel fiyat",
                         data: priced.map(w => w.current_price * rate),
-                        backgroundColor: priced.map(w => WEAR_COLORS[w.short] || "#f5c518"),
+                        backgroundColor: priced.map(w => wearColor(w.short)),
                         borderRadius: 6
                     }]
                 },
                 options: baseOptions(false)
             });
+            makeChartReadable(wearChart);
+            document.getElementById("wearLegend").textContent = "";
             renderEventList("wearEvents", null);
             return;
         }
 
-        // Tüm wear tarihlerini birleştir; eksik günler boş kalsın (çizgi birleşir).
-        const allDates = Array.from(new Set(
-            wears.flatMap(w => (w.series || []).map(p => p.date))
-        )).sort();
+        const allDates = wearDates(wears);
 
         const datasets = wears.filter(w => (w.series || []).length).map(w => {
             const map = new Map(w.series.map(p => [p.date, p.price]));
             return {
                 label: `${w.short} · ${w.wear}`,
+                short: w.short,
                 data: allDates.map(d => (map.has(d) ? map.get(d) * rate : null)),
-                borderColor: WEAR_COLORS[w.short] || "#f5c518",
-                backgroundColor: "transparent",
+                borderColor: () => wearColor(w.short),
+                backgroundColor: () => wearColor(w.short),
+                segment: gapSegment,
                 borderWidth: w.is_current ? 2.5 : 1.6,
                 pointRadius: 0,
-                tension: 0.15,
+                tension: 0,
                 spanGaps: true
             };
         });
@@ -221,8 +313,12 @@
         wearChart = new Chart(canvas, {
             type: "line",
             data: { labels: allDates, datasets },
-            options: baseOptions(true)
+            options: baseOptions(true),
+            plugins: [wearLabels]
         });
+        wearChart.$eventDates = allDates;
+        makeChartReadable(wearChart);
+        renderChartLegend("wearLegend", wearChart);
 
         renderEventList("wearEvents", allDates);
     }
@@ -235,11 +331,14 @@
         return {
             responsive: true,
             maintainAspectRatio: false,
+            animation: false,
             interaction: { mode: "index", intersect: false },
+            layout: { padding: { right: isLine ? 30 : 0 } },
             plugins: {
-                legend: { display: isLine, labels: { color: "#cfd6df", boxWidth: 12 } },
+                legend: { display: false },
                 tooltip: {
                     callbacks: {
+                        title: tooltipTitle,
                         label: context => `${context.dataset.label}: ${context.raw === null ? "--" : money(context.raw)}`
                     }
                 }
@@ -263,6 +362,12 @@
                 },
                 y: {
                     type: isLine && wearScaleLog() ? "logarithmic" : "linear",
+                    // Logaritmik eksende yalnızca 1-2-5 katları: yazılar üst üste binmesin.
+                    afterBuildTicks: axis => {
+                        if (axis.type !== "logarithmic") return;
+                        const neat = axis.ticks.filter(tick => /^[125]e/.test(Number(tick.value).toExponential()));
+                        if (neat.length >= 2) axis.ticks = neat;
+                    },
                     ticks: { color: "#8a94a3", callback: value => money(value) },
                     grid: { color: "rgba(255,255,255,0.05)" }
                 }
@@ -317,19 +422,39 @@
 
     document.addEventListener("cs2:events", () => {
         renderPriceEvents();
-        if (wearData) renderEventList("wearEvents", wearData.has_history
-            ? Array.from(new Set(wearData.wears.flatMap(w => (w.series || []).map(p => p.date)))).sort()
-            : null);
+        if (wearData) renderEventList("wearEvents", wearData.has_history ? wearDates(wearData.wears) : null);
     });
 
     document.addEventListener("cs2:currency", () => {
         if (wearData) renderWear();
+        if (currentItem) explainMarketLabel(currentItem);
     });
+
+    document.addEventListener("cs2:theme", () => { if (wearData) renderWear(); });
+
+    /* ---------------- SEKMELER: OK TUŞLARI ---------------- */
+
+    function setupTabKeys() {
+        const tabs = Array.from(document.querySelectorAll("#detailTabs [data-tab]"));
+        tabs.forEach((tab, index) => tab.addEventListener("keydown", event => {
+            const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
+            if (!step) return;
+            event.preventDefault();
+            const next = tabs[(index + step + tabs.length) % tabs.length];
+            next.focus();
+            next.click();
+        }));
+    }
 
     /* ---------------- BAŞLAT ---------------- */
 
-    function init() {
-        loadSignal();
+    let currentItem = null;
+
+    async function init() {
+        currentItem = await window.SP_ITEM;
+        if (!currentItem) return;   // "bulunamadı" ekranı
+        setupTabKeys();
+        loadSignal().then(() => explainMarketLabel(currentItem));
         initWear();
         // İlk grafik çizildikten sonra olay listesini göster.
         setTimeout(renderPriceEvents, 1500);

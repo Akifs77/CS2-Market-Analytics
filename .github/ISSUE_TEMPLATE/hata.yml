@@ -1,0 +1,27 @@
+name: Hata bildirimi / Bug report
+description: Bir şey çalışmıyor veya yanlış görünüyor / Something is broken or looks wrong
+labels: [bug]
+body:
+  - type: textarea
+    id: sorun
+    attributes:
+      label: Ne oldu, ne olmalıydı? / What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: adimlar
+    attributes:
+      label: Nasıl tekrarlanır? / How can we reproduce it?
+      description: Sayfa adresi ve skin adı çok yardımcı olur. / The page address and skin name help a lot.
+    validations:
+      required: true
+  - type: input
+    id: cihaz
+    attributes:
+      label: Cihaz ve tarayıcı / Device and browser
+      placeholder: iPhone 15, Safari
+  - type: markdown
+    attributes:
+      value: |
+        Şifre, çerez veya anahtar paylaşma. Güvenlik açığı için SECURITY.md dosyasına bak.
+        Do not share passwords, cookies or keys. For a security problem, see SECURITY.md.

@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Güvenlik sorunu / Security problem
+    url: https://github.com/Akifs77/CS2-Market-Analytics/blob/main/SECURITY.md
+    about: Herkese açık kayıt açmadan önce oku / Read this before opening a public issue
