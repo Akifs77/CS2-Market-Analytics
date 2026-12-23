@@ -177,14 +177,23 @@ def init_db():
         # BAŞLANGIÇ SKINLERİ
         # --------------------------------------------------
 
-        target_items = [
-            ("AK-47 | Redline", 24.50, "0.00%"),
-            ("AWP | Asiimov", 45.00, "0.00%"),
-            ("M4A4 | Howl", 1200.00, "0.00%"),
-            ("USP-S | Kill Confirmed", 49.90, "0.00%")
-        ]
+        # Fiyat 0 = henüz bilinmiyor (ekranda "--"). Eskiden burada uydurma fiyatlar vardı;
+        # ilk güncellemeye kadar gerçek sanılıyordu (Howl 1.200 $, gerçeği ~3.700 $).
+        target_items = {
+            "AK-47 | Redline": 24.50,
+            "AWP | Asiimov": 45.00,
+            "M4A4 | Howl": 1200.00,
+            "USP-S | Kill Confirmed": 49.90,
+        }
 
-        for name, price, change in target_items:
+        for name, placeholder in target_items.items():
+
+            # Eski veritabanında kalan uydurma fiyat: hiç gerçek kaydı yoksa silinir.
+            conn.execute("""
+                UPDATE items SET price = 0
+                WHERE name = ? AND price = ?
+                  AND NOT EXISTS (SELECT 1 FROM price_history h WHERE h.item_id = items.id)
+            """, (name, placeholder))
 
             existing = conn.execute(
                 "SELECT id FROM items WHERE name = ?",
@@ -194,8 +203,8 @@ def init_db():
             if existing is None:
                 conn.execute("""
                     INSERT INTO items (name, price, change)
-                    VALUES (?, ?, ?)
-                """, (name, price, change))
+                    VALUES (?, 0, '0.00%')
+                """, (name,))
 
         # --------------------------------------------------
         # ESKİ M4A4 KAYDINI DÜZELT

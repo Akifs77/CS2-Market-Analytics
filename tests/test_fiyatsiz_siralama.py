@@ -47,3 +47,14 @@ def test_cases_follow_the_same_rule(monkeypatch, sort):
     names = lambda order: [r["market_hash_name"] for r in cases.list_cases("case", sort=sort, order=order)["rows"]]  # noqa: E731
     assert names("asc") == ["az", "cok", "yok"]
     assert names("desc") == ["cok", "az", "yok"]
+
+
+def test_new_database_has_no_made_up_prices():
+    from server.db import get_connection, init_db
+    with get_connection() as conn:
+        howl = conn.execute("SELECT id FROM items WHERE name = 'M4A4 | Howl'").fetchone()["id"]
+        conn.execute("DELETE FROM price_history WHERE item_id = ?", (howl,))
+        conn.execute("UPDATE items SET price = 1200 WHERE id = ?", (howl,))
+    init_db()
+    with get_connection() as conn:
+        assert conn.execute("SELECT price FROM items WHERE id = ?", (howl,)).fetchone()["price"] == 0
