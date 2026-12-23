@@ -69,7 +69,11 @@
         return "$" + v.toFixed(2);
     }
 
-    const pct = v => (isNum(v) ? (v > 0 ? "+" : "") + v.toFixed(1) + "%" : "");
+    const pct = v => {
+        if (!isNum(v)) return "";
+        const n = Number(v.toFixed(1)) || 0;     // önce yuvarla: "-0.0%" yazmasın
+        return (n > 0 ? "+" : "") + n.toFixed(1) + "%";
+    };
     const pctClass = v => (!isNum(v) || Math.abs(v) < 0.05 ? "kl-flat" : v > 0 ? "kl-up" : "kl-down");
 
     function ago(ts) {

@@ -205,7 +205,8 @@
     // Her zaman USD gösteren yardımcı (envanter formu vb. için).
     window.formatUsd = function (value) {
         const n = toNumberLoose(value);
-        return Number.isFinite(n) ? "$" + n.toFixed(2) : "--";
+        return Number.isFinite(n)
+            ? new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(n) : "--";
     };
     window.cs2Currency = CURRENCY;
     window.cs2Toast = toast;

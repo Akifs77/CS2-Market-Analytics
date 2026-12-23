@@ -1180,9 +1180,13 @@ def _tl_line(ctx, message, intents, lang):
     rate = _usdtry_cached()
     if not price or not rate:
         return None
+    value = price * rate
+    amount = f"{value:,.0f}" if value >= 100 else f"{value:,.2f}"     # ucuz skinde kuruş kaybolmasın
     if lang == "en":
-        return f"In lira: **{price * rate:,.0f} TRY** ($1 = {rate:.2f} TRY)"
-    return f"TL karşılığı: **{price * rate:,.0f} ₺** (1 $ = {rate:.2f} ₺)".replace(",", ".")
+        return f"In lira: **{amount} TRY** ($1 = {rate:.2f} TRY)"
+    # Türkçede binlik nokta, ondalık virgül
+    swap = str.maketrans(",.", ".,")
+    return f"TL karşılığı: **{amount.translate(swap)} ₺** (1 $ = {f'{rate:.2f}'.translate(swap)} ₺)"
 
 
 def case_answer(lang: str, seen_counts=None) -> dict | None:

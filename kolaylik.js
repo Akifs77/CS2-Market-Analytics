@@ -277,8 +277,9 @@ window.SPPageUrl = function () {
     }
 
     function pct(v) {
-        const n = num(v);
-        if (!Number.isFinite(n)) return "";
+        const raw = num(v);
+        if (!Number.isFinite(raw)) return "";
+        const n = Number(raw.toFixed(1)) || 0;     // önce yuvarla: "-0.0%" yazmasın
         return (n > 0 ? "+" : "") + n.toFixed(1) + "%";
     }
 

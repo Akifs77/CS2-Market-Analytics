@@ -224,26 +224,28 @@
 
         set("invCost", money(s.total_cost));
         set("invUnits", s.positions ? `${s.positions} kalem · ${s.units} adet` : "Henüz kayıt yok");
-        set("invValue", money(s.total_value));
-        set("invNet", money(s.net_value_after_fee));
+        // Hiçbir kalemin fiyatı bilinmiyorsa değer 0 değil, bilinmiyordur.
+        const unknown = s.positions > 0 && s.missing_prices >= s.positions;
+        set("invValue", unknown ? "--" : money(s.total_value));
+        set("invNet", unknown ? "--" : money(s.net_value_after_fee));
 
         const pnl = document.getElementById("invPnl");
         if (pnl) {
-            pnl.textContent = signedMoney(s.total_pnl);
-            pnl.className = pnlClass(s.total_pnl);
+            pnl.textContent = signedMoney(unknown ? null : s.total_pnl);
+            pnl.className = pnlClass(unknown ? 0 : s.total_pnl);
         }
         const pnlPct = document.getElementById("invPnlPct");
         if (pnlPct) {
             pnlPct.textContent = s.total_pnl_percent !== null && s.total_pnl_percent !== undefined
                 ? `${s.total_pnl_percent > 0 ? "+" : ""}${s.total_pnl_percent.toFixed(2)}%` +
                   (s.missing_prices ? ` · ${s.missing_prices} kalemin fiyatı yok` : "")
-                : " ";
+                : unknown ? `${s.missing_prices} kalemin fiyatı yok` : " ";
             pnlPct.className = pnlClass(s.total_pnl_percent);
         }
         const netPnl = document.getElementById("invNetPnl");
         if (netPnl && s.positions) {
-            netPnl.textContent = `Kesinti sonrası K/Z: ${signedMoney(s.net_pnl_after_fee)}`;
-            netPnl.className = pnlClass(s.net_pnl_after_fee);
+            netPnl.textContent = `Kesinti sonrası K/Z: ${signedMoney(unknown ? null : s.net_pnl_after_fee)}`;
+            netPnl.className = pnlClass(unknown ? 0 : s.net_pnl_after_fee);
         }
 
         const body = document.getElementById("invBody");

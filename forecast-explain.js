@@ -108,8 +108,9 @@
 
     function pct(v) {
         if (v === null || v === undefined || !Number.isFinite(Number(v))) return "—";
-        const n = Number(v);
-        return `${n > 0 ? "+" : ""}${n.toFixed(Math.abs(n) < 10 ? 1 : 0)}%`;
+        const digits = Math.abs(Number(v)) < 10 ? 1 : 0;
+        const n = Number(Number(v).toFixed(digits)) || 0;     // önce yuvarla: "-0.0%" yazmasın
+        return `${n > 0 ? "+" : ""}${n.toFixed(digits)}%`;
     }
 
     function cls(v) {

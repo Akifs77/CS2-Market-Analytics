@@ -141,6 +141,24 @@ function getStatusLabel(item) {
     return labels[getPriceStatus(item)];
 }
 
+// Kart fiyatının yaşı: anlık fiyat yoksa gösterilen kaydın yaşı (data_age_minutes) yazılır.
+function itemPriceAge(item) {
+    return item.price_age_minutes ?? item.data_age_minutes ?? null;
+}
+
+// "Canlı Steam" yalnız gerçekten Steam'den gelen taze fiyat için söylenir.
+function priceSourceSummary(items, en) {
+    const count = status => items.filter(item => getPriceStatus(item) === status).length;
+    const live = count("fresh");
+    const estimated = count("skinport");
+    const old = items.filter(item => getItemPrice(item) !== null).length - live - estimated;
+    return [
+        live ? `${live} ${en ? "live Steam" : "canlı Steam"}` : "",
+        estimated ? `${estimated} ${en ? "estimated (Skinport)" : "tahmini (Skinport)"}` : "",
+        old > 0 ? `${old} ${en ? "outdated" : "eski fiyat"}` : ""
+    ].filter(Boolean).join(" · ");
+}
+
 function getStatusClass(item) {
     const classes = {
         fresh: "status-fresh",
@@ -633,8 +651,8 @@ function displayItems() {
 
                 ${item.change ? `<div class="item-change ${changeClass}">${escapeHTML(item.change)}</div>` : ""}
 
-                <div class="item-meta${Number(item.price_age_minutes) >= PRICE_LATE_MINUTES ? " is-late" : ""}">
-                    ${escapeHTML(priceAgeText(item.price_age_minutes))}
+                <div class="item-meta${Number(itemPriceAge(item)) >= PRICE_LATE_MINUTES ? " is-late" : ""}">
+                    ${escapeHTML(priceAgeText(itemPriceAge(item)))}
                 </div>
 
                 <a
@@ -785,6 +803,10 @@ function ovIsLowLiquidity(row) {
 function ovBadges(row) {
     const badges = [];
     if (row.stale) badges.push(`<span class="ov-badge ov-badge-stale" title="Last sale data: ${escapeHTML(row.last_date)}">OLD DATA</span>`);
+    else if (Number(row.data_age_days) >= 3) {
+        const en = document.documentElement.lang === "en";
+        badges.push(`<span class="ov-badge ov-badge-stale" title="${escapeHTML(row.last_date)}">${Number(row.data_age_days)} ${en ? "DAYS OLD" : "GÜNLÜK FİYAT"}</span>`);
+    }
     if (ovIsLowLiquidity(row)) badges.push(`<span class="ov-badge" title="Less than 1 sale per day on average">LOW LIQ.</span>`);
     if (row.partial) badges.push(`<span class="ov-badge" title="History is shorter than the selected period">SHORT HIST.</span>`);
     return badges.join("");
@@ -896,7 +918,7 @@ function displaySummary(summary) {
     }
 
     if (summary.priced_items !== undefined) {
-        setText("ovTrackedSub", `${summary.priced_items} with live Steam price`);
+        setText("ovTrackedSub", priceSourceSummary(allItems, document.documentElement.lang === "en") || " ");
     }
 }
 
