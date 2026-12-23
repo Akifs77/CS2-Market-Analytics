@@ -1,7 +1,8 @@
 """Steam'e ulaşılamayınca takip edilen skinler için Skinport'tan güncel fiyat.
 
 Canlı sunucudan (Render) Steam istekleri bazen geçiyor, bazen geçmiyor. Bu
-modül, Steam yanıt vermediğinde ve yakın tarihli gerçek fiyat da yoksa, fiyatı Skinport'un 24 saatlik medyanından hesaplar.
+modül, Steam yanıt vermediğinde ve yakın tarihli gerçek fiyat da yoksa, fiyatı Skinport'un 7 günlük
+medyanından hesaplar (24 saatte 5-10 satış var; tek günün medyanı %30 oynayabiliyor).
 
 Steam fiyatları Skinport'tan genelde %15-30 yüksektir (Steam bakiyesi nakde
 çevrilemez). Grafik ve değişim yüzdeleri kopmasın diye Skinport fiyatı, o
@@ -9,7 +10,7 @@ skinin "Steam / Skinport" oranıyla çarpılır. Steam her yanıt verdiğinde or
 o anki iki fiyattan yenilenir (learn_ratio). Henüz yanıt gelmediyse:
 
     oran = son 7 gerçek Steam günlük fiyatının medyanı
-           / aynı dönemdeki Skinport fiyatı (yoksa güncel 30 günlük medyan)
+           / Skinport'un 30 günlük medyanı (yoksa o günlerin kaydı, o da yoksa güncel fiyat)
 
 Son gerçek Steam verisi 21 günden eskiyse (ör. M4A4 Howl, Steam'de neredeyse
 hiç satılmıyor) oran 1 alınır, yani Skinport fiyatı olduğu gibi kullanılır.
@@ -24,6 +25,7 @@ from .db import get_connection
 
 RATIO_MIN, RATIO_MAX = 0.75, 2.0
 STALE_STEAM_DAYS = 21
+MARKET_MAX_AGE_HOURS = 24      # bundan eski Skinport tablosu "güncel fiyat" sayılmaz
 
 
 def init_tables() -> None:
@@ -46,10 +48,19 @@ def init_tables() -> None:
 def _market_row(market_hash_name: str) -> dict | None:
     try:
         from . import market_all
+        with get_connection() as conn:
+            age = market_all._age_minutes(market_all._meta_get(conn, "market_fetched_at"))
+        if age is None or age > MARKET_MAX_AGE_HOURS * 60:
+            return None      # ör. tohumdaki günler öncesi: şimdiki zamanla kaydedilmesin
         market_all._load_index()
         return (market_all._state.get("by_name") or {}).get(market_hash_name)
     except Exception:
         return None
+
+
+def _base_price(row: dict) -> float | None:
+    """Tahminin dayandığı Skinport fiyatı: gerçek satış varsa ilan fiyatı kullanılmaz."""
+    return row.get("avg_7d") or row.get("avg_30d") or row.get("avg_90d") or row.get("price")
 
 
 def _steam_reference(conn, item_id: int):
@@ -72,6 +83,8 @@ def _steam_reference(conn, item_id: int):
 
 
 def _skinport_reference(conn, market_hash_name: str, last_day: str, row: dict) -> float | None:
+    if row.get("avg_30d"):
+        return row["avg_30d"]
     try:
         start = (date.fromisoformat(last_day) - timedelta(days=6)).isoformat()
         snaps = [float(r["price"]) for r in conn.execute(
@@ -81,7 +94,7 @@ def _skinport_reference(conn, market_hash_name: str, last_day: str, row: dict) -
         snaps = []
     if snaps:
         return statistics.median(snaps)
-    return row.get("price")
+    return _base_price(row)
 
 
 def ratio_for(item_id: int, market_hash_name: str, row: dict) -> float:
@@ -110,7 +123,7 @@ def learn_ratio(item_id: int, market_hash_name: str, steam_price: float) -> None
     row = _market_row(market_hash_name)
     if not row or not row.get("price") or not steam_price or steam_price <= 0:
         return
-    skin = float(row["price"])
+    skin = float(_base_price(row))
     ratio = min(RATIO_MAX, max(RATIO_MIN, steam_price / skin))
     now = datetime.now(timezone.utc)
     with get_connection() as conn:
@@ -129,10 +142,11 @@ def estimate(item_id: int, market_hash_name: str) -> dict | None:
     if not row or not row.get("price"):
         return None
     ratio = ratio_for(item_id, market_hash_name, row)
-    price = round(float(row["price"]) * ratio, 2)
+    base = float(_base_price(row))
+    price = round(base * ratio, 2)
     return {
         "price": price,
-        "skinport_price": round(float(row["price"]), 2),
+        "skinport_price": round(base, 2),
         "ratio": round(ratio, 3),
         "volume": row.get("volume_24h"),
     }

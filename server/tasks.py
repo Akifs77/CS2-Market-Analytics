@@ -7,6 +7,7 @@ import steam_history
 
 from . import config, history_store, market_all
 from .db import get_connection
+from .pricing import _start_steam_cooldown
 from .routes.items import steam_price
 
 
@@ -65,6 +66,14 @@ def _steam_failed(result: dict) -> bool:
     )
 
 
+def _price_without_steam(item_id: int) -> None:
+    """Steam kapalıyken sıradaki skinin fiyatını Skinport tahminiyle tazeler.
+
+    Mola başlatıldığı için Steam'e istek gitmez; yakın tarihli gerçek fiyat korunur."""
+    _start_steam_cooldown()
+    steam_price(item_id)
+
+
 async def _update_pass(item_ids: list[int]) -> list[int]:
     """Skinleri sırayla günceller; Steam'den alınamayanları döndürür."""
 
@@ -85,7 +94,14 @@ async def _update_pass(item_ids: list[int]) -> list[int]:
             failed.append(item_id)
             in_a_row += 1
             if in_a_row >= MAX_FAILS_IN_A_ROW:
-                return failed + item_ids[index + 1:]
+                # Kalanlar da eski fiyatta kalmasın; sonraki denemeye de onlardan başlanır.
+                rest = item_ids[index + 1:]
+                for other in rest:
+                    try:
+                        await asyncio.to_thread(_price_without_steam, other)
+                    except Exception as error:
+                        print(f"Fiyat tahmini hatası: ID={other} - {error}")
+                return rest + failed
         else:
             in_a_row = 0
 
