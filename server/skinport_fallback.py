@@ -7,7 +7,8 @@ medyanından hesaplar (24 saatte 5-10 satış var; tek günün medyanı %30 oyna
 Steam fiyatları Skinport'tan genelde %15-30 yüksektir (Steam bakiyesi nakde
 çevrilemez). Grafik ve değişim yüzdeleri kopmasın diye Skinport fiyatı, o
 skinin "Steam / Skinport" oranıyla çarpılır. Steam her yanıt verdiğinde oran
-o anki iki fiyattan yenilenir (learn_ratio). Henüz yanıt gelmediyse:
+o anki iki fiyattan yenilenir (learn_ratio). Kayıtlı oran yoksa ya da son günlerin gerçek
+Steam fiyatıyla uyuşmuyorsa oran o fiyattan alınır. Yakın tarihli gerçek fiyat da yoksa:
 
     oran = son 7 gerçek Steam günlük fiyatının medyanı
            / Skinport'un 30 günlük medyanı (yoksa o günlerin kaydı, o da yoksa güncel fiyat)
@@ -26,8 +27,11 @@ from datetime import date, datetime, timedelta, timezone
 from .db import get_connection
 
 RATIO_MIN, RATIO_MAX = 0.75, 2.0
+# Aynı anda görülen iki fiyatta sınır geniş: az satılan eldivenlerde Steam ilanı 2,5 kat olabiliyor.
+SEEN_RATIO_MIN, SEEN_RATIO_MAX = 0.5, 3.0
 RECENT_STEAM_DAYS = 7
 STALE_STEAM_DAYS = 21
+FRESH_STEAM_DAYS = 3            # bu kadar yeni gerçek fiyat varsa oran doğrudan ondan alınır
 MIN_SNAPS = 3
 MARKET_MAX_AGE_HOURS = 24      # bundan eski Skinport tablosu "güncel fiyat" sayılmaz
 
@@ -103,15 +107,46 @@ def _skinport_reference(conn, market_hash_name: str, last_day: str, age: int, ro
     return month
 
 
+def _fresh_steam_price(conn, item_id: int):
+    """Son günlerde Steam'den gelmiş en yeni gerçek fiyat: (fiyat, gün) ya da None."""
+    start = (datetime.now(timezone.utc).date() - timedelta(days=FRESH_STEAM_DAYS - 1)).isoformat()
+    r = conn.execute(
+        "SELECT substr(recorded_at, 1, 10) AS day, price FROM price_history "
+        "WHERE item_id = ? AND price > 0 AND source IS NULL AND substr(recorded_at, 1, 10) >= ? "
+        "ORDER BY recorded_at DESC LIMIT 1", (item_id, start)).fetchone()
+    return (float(r["price"]), r["day"]) if r else None
+
+
+def _seen_ratio(steam_price: float, skinport_price: float) -> float:
+    return min(SEEN_RATIO_MAX, max(SEEN_RATIO_MIN, steam_price / skinport_price))
+
+
+def _matches(saved, fresh) -> bool:
+    """Kayıtlı oran en az bu gerçek fiyat kadar yeni ve aynı fiyattan mı hesaplanmış?"""
+    price, day = fresh
+    saved_day = saved["steam_last_date"] or ""
+    return saved_day > day or (
+        saved_day == day and abs(float(saved["steam_ref"] or 0) / price - 1) < 0.001)
+
+
 def ratio_for(item_id: int, market_hash_name: str, row: dict) -> float:
     with get_connection() as conn:
-        saved = conn.execute("SELECT ratio FROM skinport_ratio WHERE item_id = ?", (item_id,)).fetchone()
-        if saved:
+        saved = conn.execute(
+            "SELECT ratio, steam_ref, steam_last_date FROM skinport_ratio WHERE item_id = ?",
+            (item_id,)).fetchone()
+        # Yedi günün ortancası, fiyat yeni sıçradıysa eski seviyede kalır: başlıkta
+        # 279 $, aynı günün grafiğinde 395 $ görünüyordu.
+        fresh = _fresh_steam_price(conn, item_id)
+        if saved and (fresh is None or _matches(saved, fresh)):
             return float(saved["ratio"])
 
-        steam_ref, last_day = _steam_reference(conn, item_id)
         ratio, skin_ref = 1.0, None
-        if steam_ref and last_day:
+        steam_ref, last_day = fresh or _steam_reference(conn, item_id)
+        if fresh:
+            skin_ref = _base_price(row)
+            if skin_ref:
+                ratio = _seen_ratio(steam_ref, skin_ref)
+        elif steam_ref and last_day:
             age = (datetime.now(timezone.utc).date() - date.fromisoformat(last_day)).days
             skin_ref = _skinport_reference(conn, market_hash_name, last_day, age, row)
             if skin_ref:
@@ -130,7 +165,7 @@ def learn_ratio(item_id: int, market_hash_name: str, steam_price: float) -> None
     if not row or not row.get("price") or not steam_price or steam_price <= 0:
         return
     skin = float(_base_price(row))
-    ratio = min(RATIO_MAX, max(RATIO_MIN, steam_price / skin))
+    ratio = _seen_ratio(steam_price, skin)
     now = datetime.now(timezone.utc)
     with get_connection() as conn:
         conn.execute(

@@ -172,3 +172,24 @@ def test_browser_files_keep_the_fixes():
     assert '"data-label"' in (root / "i18n.js").read_text(encoding="utf-8")
     assert "history.pushState(null" in (root / "kolaylik.js").read_text(encoding="utf-8")
     assert 'src=""' not in (root / "market.html").read_text(encoding="utf-8")
+
+
+def test_estimate_starts_from_the_last_real_steam_price(client, monkeypatch):
+    """Fiyat yeni sıçradıysa başlık ile tahmin iki ayrı güncel fiyat göstermesin (Giraffe, 24.12.2026)."""
+    from datetime import datetime, timedelta, timezone
+    from server import skinport_fallback as sf
+    from server.db import get_connection
+    now = datetime.now(timezone.utc)
+    with get_connection() as conn:
+        item_id = conn.execute("INSERT INTO items (name, price, change, wear) VALUES ('Oran | Yeni', 1, '', 'FT')").lastrowid
+        for back, price in ((6, 278.82), (5, 278.82), (4, 278.82), (3, 278.82), (1, 394.87), (0, 394.75)):
+            conn.execute("INSERT INTO price_history (item_id, recorded_at, price) VALUES (?, ?, ?)",
+                         (item_id, (now - timedelta(days=back)).isoformat(), price))
+        # Önceki açılışta yedi günün ortancasından kaydedilmiş oran da düzelmeli.
+        conn.execute("INSERT INTO skinport_ratio (item_id, ratio, steam_ref, skinport_ref, steam_last_date, computed_at) "
+                     "VALUES (?, 1.791, 278.82, 155.69, ?, ?)", (item_id, now.date().isoformat(), now.isoformat()))
+    row = {"price": 160.0, "avg_7d": 155.69, "avg_30d": 155.69}
+    monkeypatch.setattr(sf, "_market_row", lambda name: row)
+    assert sf.estimate(item_id, "x")["price"] == pytest.approx(394.75, abs=0.05)
+    row["avg_7d"] = 171.26                     # Skinport %10 artınca tahmin de artar, oran sabit kalır
+    assert sf.estimate(item_id, "x")["price"] == pytest.approx(434.2, abs=0.3)
