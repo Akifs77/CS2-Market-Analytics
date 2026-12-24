@@ -43,9 +43,9 @@ def test_undistorted_change_keeps_the_average_formula():
 
 
 def test_one_huge_sale_does_not_turn_the_forecast_up():
-    # Bütün medyanlar düşüyor (55,61 -> 51,96 -> 47,54) ama tahmin +%19,8 diyordu.
+    # 5.347 $'lık tek satış yüzünden tahmin +%19,8 diyordu. Medyanlarla: 47,54 -> 51,96'ya yarı yol.
     trend = m.analyze_row(REDLINE)["forecast"]["d30"]["trend_change"]
-    assert -10 < trend < 0
+    assert trend == pytest.approx(4.55, abs=0.1)
 
 
 def test_buckets_use_averages_unless_distorted():

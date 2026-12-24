@@ -115,6 +115,7 @@ deploy.install_static(app)
 # indirmeden yoklar. En dışta durur ki bütün kurallar GET ile aynı işlesin.
 app.add_middleware(http_basics.HeadSupport)
 app.add_exception_handler(RequestValidationError, http_basics.validation_error)
+app.add_exception_handler(accounts.AccountError, lambda request, error: account._error(error))
 
 
 # --------------------------------------------------
@@ -164,7 +165,7 @@ async def stop_background_tasks():
         await asyncio.wait(tasks, timeout=3)
 
     # Bildirim abonelikleri ve fiyat geçmişi aynı anda: kapanış süresi kısıtlı.
-    await asyncio.gather(asyncio.to_thread(push_store.sync, 5), history_store.save_on_shutdown())
+    await asyncio.gather(asyncio.to_thread(push_store.sync, 5, True), history_store.save_on_shutdown())
 
     forecast.stop_worker()
     speed.close()

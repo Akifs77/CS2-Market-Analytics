@@ -1,6 +1,6 @@
 """Trade-up kontrat hesaplayıcı uç noktaları (hesap: server/tradeup.py)."""
 
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
 from .. import deploy, market_all, tradeup
@@ -53,7 +53,7 @@ def tradeup_calc(body: TradeupRequest, request: Request):
         raise HTTPException(status_code=422, detail={"tr": error.tr, "en": error.en})
 
 
-@router.get("/tradeup/ideas")
+@router.get("/tradeup/ideas", dependencies=[Depends(deploy.limited(60))])
 def tradeup_ideas(
     mode: str = Query("normal", pattern="^(normal|knife)$"),
     stattrak: bool = False,

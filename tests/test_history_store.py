@@ -11,7 +11,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from server import accounts, config, db, history_store as hs, market_all
+from server import accounts, config, db, history_store as hs, market_all, skinport_fallback
 
 TODAY = datetime.now(timezone.utc).date()
 OLD = (TODAY - timedelta(days=10)).isoformat()
@@ -159,3 +159,21 @@ def test_off_without_database(monkeypatch):
     assert not hs.enabled() and hs.save() == 0 and hs.restore_core() is False
     monkeypatch.setattr(accounts, "DATABASE_URL", "postgres://x")
     assert hs.enabled()
+
+
+def test_steam_ratio_survives_restart(server):
+    """Oran her açılışta bugünkü fiyatla yeniden hesaplanıp gerçek değişimi silmesin."""
+    skinport_fallback.init_tables()
+    put = ("INSERT OR REPLACE INTO skinport_ratio (item_id, ratio, steam_last_date, computed_at) "
+           "SELECT id, ?, ?, 'x' FROM items WHERE name = ?")
+    ratio = "SELECT ratio FROM skinport_ratio"
+    run(put, 1.4, OLD, REDLINE)
+    assert hs.save() > 0
+    server(restore=False)
+    skinport_fallback.init_tables()
+    run(put, 1.1, OLD, REDLINE)              # tohumdan yeniden hesaplanan
+    assert hs.restore_core()
+    assert run(ratio) == [(1.4,)]
+    run(put, 1.2, NOW, REDLINE)              # Steam yeni cevap verdi: eskisi ezmez
+    hs._seen.clear()
+    assert hs.save() > 0 and run(ratio) == [(1.2,)]

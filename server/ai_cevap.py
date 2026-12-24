@@ -1099,6 +1099,15 @@ class Writer:
         facts = ["sp_fc"] + (["no_guarantee"] if plan.certain else [])
         return self.out([lead, mid, when or note, self.notes(sub, v), self.disclaimer(facts)], facts, self.suggest(v, "forecast"), v)
 
+    def page_signal(self):
+        """Skin sayfasındaki sinyalin anahtarı (cheap / neutral / expensive) ya da None."""
+        from . import assistant
+        try:
+            key = (assistant.item_context(self.page_item).get("signal") or {}).get("key")
+        except Exception:
+            return None
+        return key if key in ("cheap", "neutral", "expensive") else None
+
     def page_forecast(self, days):
         """Skin sayfasındaki tahminle aynı sayı (Steam geçmişinden, geri testli model)."""
         from . import assistant
@@ -1116,9 +1125,8 @@ class Writer:
         a, b = one(f"forecast_{days}d"), one(f"forecast_{37 - days}d")
         if not a:
             return None
-        rel = str((ctx.get(f"forecast_{days}d") or {}).get("reliability") or "")
-        from .i18n import tx
-        return a, b, "Steam", (tx(rel, self.lang).lower() if rel else self.T("belirsiz", "unclear"))
+        key = (ctx.get(f"forecast_{days}d") or {}).get("confidence_key")       # sayfadaki güven puanı
+        return a, b, "Steam", CONF.get(key, ("belirsiz", "unclear"))[self.en]
 
     def risk(self, sub, v, plan):
         T, row = self.T, v.row
@@ -1139,14 +1147,22 @@ class Writer:
     def signal(self, sub, v, plan):
         T, row = self.T, v.row
         f = {x["key"]: x["value"] for x in row["signal"]["factors"]}
+        on_page = bool(self.page_item and row.get("tracked_id") == self.page_item)
         lead = T(f"Kararı ben veremem ama veriye göre **{v.label}** şu an **{SIG[row['signal']['key']][0]}** ({usd(row['price'])}).",
                  f"I can't make the call for you, but by the data **{v.label}** is **{SIG[row['signal']['key']][1]}** right now ({usd(row['price'])}).")
         if plan.certain:
             lead = T("Kesin bir şey söyleyemem; kazanç garanti değildir. ", "I can't promise anything; profit is never guaranteed. ") + lead
         bits = []
+        page_sig = self.page_signal() if on_page else None
+        if page_sig and page_sig != row["signal"]["key"]:
+            bits.append(T(f"Bu sayfadaki sinyal **{SIG[page_sig][0]}**: o, Steam geçmişine bakar; yukarıdaki sonuç Skinport satışlarından",
+                          f"The signal on this page is **{SIG[page_sig][1]}**: it uses Steam history, while the verdict above comes from Skinport sales"))
         if "vs30" in f:
             bits.append(T(f"30 günlük medyana göre {self.p(f['vs30'])}", f"{self.p(f['vs30'])} against its 30-day median") + (T(f", 90 günlüğe göre {self.p(f['vs90'])}", f", {self.p(f['vs90'])} against the 90-day one") if "vs90" in f else ""))
-        if "forecast" in f:
+        page = self.page_forecast(30) if on_page else None
+        if page:
+            bits.append(T(f"30 günlük tahmin {self.p(page[0]['change'])} (Steam geçmişinden)", f"30-day forecast {self.p(page[0]['change'])} (from Steam history)"))
+        elif "forecast" in f:
             bits.append(T(f"30 günlük tahmin {self.p(f['forecast'])}", f"30-day forecast {self.p(f['forecast'])}"))
         bits.append(T(f"Ayda {cnt(row['volume_30d'])} satış, likidite {LIQ[row['liquidity']][0]}", f"{cnt(row['volume_30d'])} sales a month, {LIQ[row['liquidity']][1]} liquidity"))
         net = row["price"] * STEAM_SELLER_FEE_DIVISOR

@@ -33,7 +33,7 @@ import time
 from collections import defaultdict, deque
 from pathlib import Path
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
@@ -308,6 +308,16 @@ def client_ip(request: Request) -> str:
         if parts:
             return _ip_key(parts[-1])
     return _ip_key(request.client.host) if request.client else "?"
+
+
+def limited(per_ip: int, window: int = 10 * 60):
+    """Ağır hesap yapan uçlar için: Depends(limited(60)). Yerelde sınır yok."""
+    limiter = RateLimiter(per_ip=per_ip, window=window)
+
+    def check(request: Request):
+        if PUBLIC_MODE and not limiter.allow(client_ip(request)):
+            raise HTTPException(429, "Çok fazla istek, biraz sonra tekrar dene. / Too many requests.")
+    return check
 
 
 class RateLimiter:

@@ -13,7 +13,8 @@ MAX_ID = 2 ** 63 - 1
 # Adresteki kayıt numarası: /items/{item_id}, /alerts/{alert_id} ...
 ItemId = Annotated[int, Path(ge=-MAX_ID, le=MAX_ID)]
 # JSON "1e999" sayısı sonsuza dönüşür ve cevap JSON'a yazılamazdı.
-Price = Annotated[float, Field(gt=0, allow_inf_nan=False)]
+# Üst sınır: fiyat x adet toplamı da sonsuza taşmasın.
+Price = Annotated[float, Field(gt=0, le=1e12, allow_inf_nan=False)]
 
 
 # --------------------------------------------------

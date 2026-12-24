@@ -105,6 +105,22 @@ def test_ratio_without_daily_records_uses_the_30_day_median():
     assert sf.ratio_for(item_id, "Ratio | Thirty (Field-Tested)", row) == pytest.approx(1.2)
 
 
+def test_ratio_does_not_collapse_when_steam_data_gets_old():
+    """Steam 21 günden uzun susarsa oran 1'e düşüp fiyatı (ve alarmları) oynatmasın."""
+    item_id = _item("Ratio | Stale")
+    name = "Ratio | Stale (Field-Tested)"
+    today = datetime.now(timezone.utc)
+    with get_connection() as conn:
+        for back in (30, 31, 32):
+            day = today - timedelta(days=back)
+            conn.execute("INSERT INTO price_history (item_id, recorded_at, price) VALUES (?, ?, 150)",
+                         (item_id, day.isoformat()))
+            conn.execute("INSERT INTO market_snap_daily (market_hash_name, date, price, volume) VALUES (?, ?, 100, 5)",
+                         (name, day.date().isoformat()))
+    # Skinport o günden beri 100 -> 60 düştü; oran yine o günlerin oranıdır.
+    assert sf.ratio_for(item_id, name, {"price": 60.0, "avg_30d": 60.0}) == pytest.approx(1.5)
+
+
 def test_null_steam_answer_is_a_clean_error(monkeypatch):
     monkeypatch.setattr(pricing.requests, "get", lambda *a, **k: Answer(None))
     with pytest.raises(HTTPException) as error:

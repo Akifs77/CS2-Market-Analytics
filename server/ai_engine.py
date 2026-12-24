@@ -869,10 +869,10 @@ def item_facts(ctx: dict, message: str, lang: str, rng: random.Random) -> list:
         model = tx(fc30.get("model"), lang)
         if best:
             b.add("fc_why", {"forecast", "reliability"}, 6, [
-                (f"Neden bu model? Site 5 modeli son {bt.get('test_points')} günde yarıştırdı; en az hatayı **{model}** yaptı "
-                 f"(ortalama sapma {usd(best.get('mae'))}, yani {pc(best.get('mape_percent'), lang, signed=False)}).",
-                 f"Why this model? The site raced 5 models over the last {bt.get('test_points')} days; **{model}** made the smallest error "
-                 f"(average miss {usd(best.get('mae'))}, i.e. {pc(best.get('mape_percent'), lang, signed=False)})."),
+                (f"Tahmin **{model}** ile yapılıyor: tek model yerine birkaçının ortalaması. Son {bt.get('test_points')} günlük denemede "
+                 f"ortalama {usd(best.get('mae'))} ({pc(best.get('mape_percent'), lang, signed=False)}) saptı.",
+                 f"The forecast uses the **{model}**: an average of several models instead of one. Tested over the last {bt.get('test_points')} days, "
+                 f"it missed by {usd(best.get('mae'))} on average ({pc(best.get('mape_percent'), lang, signed=False)})."),
             ])
         if best and naive and naive.get("mae"):
             gain = (1 - best["mae"] / naive["mae"]) * 100

@@ -788,6 +788,18 @@ def analyze_row(r: dict) -> dict:
     return out
 
 
+def _median_pull(price, price_basis, med30) -> float:
+    """Hızlı tahminin beklediği değişim: 30 günlük medyana yarı yol dönüş (en çok ±%35).
+
+    Skinport fiyatı çoğu skinde birkaç satıştan gelir; tesadüfen yüksek ya da düşük çıkan
+    satıştan sonra fiyat normale döner. Eskiden dönem eğimi sürdürülüyordu; gerçek satışlarla
+    (13-23 Aralık 2026, 2.774 skin) yönü yalnızca %30-34 tutuyor, "fiyat değişmez"den kötü çıkıyordu.
+    İlan fiyatı satıcının isteğidir, ona uygulanınca hata artıyor."""
+    if not price or not med30 or price_basis == "listing":
+        return 0.0
+    return max(min(math.sqrt(med30 / price) - 1, 0.35), -0.35)
+
+
 def _analyze_clean_row(r: dict) -> dict:
     """Bir skinin satış özetinden fiyat, trend, oynaklık, tahmin ve sinyal üretir."""
 
@@ -851,49 +863,35 @@ def _analyze_clean_row(r: dict) -> dict:
         sigma = math.log(hi30 / lo30) / (4 * math.sqrt(30))
         sigma = min(max(sigma, 0.004), 0.08)
 
-    # Trend: dönem ortalamalarına hacim ağırlıklı log-doğrusal eğim.
-    points = [(p, a, v) for (p, v), a in zip(_period_buckets(r), (-0.5, -4.0, -18.5, -60.0)) if p and v]
-    slope = None
-    if len(points) >= 2:
-        weights = [math.sqrt(v) for _, _, v in points]
-        xs = [a for _, a, _ in points]
-        ys = [math.log(p) for p, _, _ in points]
-        sw = sum(weights)
-        mx = sum(w * x for w, x in zip(weights, xs)) / sw
-        my = sum(w * y for w, y in zip(weights, ys)) / sw
-        sxx = sum(w * (x - mx) ** 2 for w, x in zip(weights, xs))
-        if sxx > 0:
-            slope = sum(w * (x - mx) * (y - my) for w, x, y in zip(weights, xs, ys)) / sxx
+    periods = sum(1 for p, v in _period_buckets(r) if p and v)      # satış olan dönem sayısı
+    trend = _median_pull(price, price_basis, med30)
 
     forecast = None
-    if price and slope is not None:
+    if price and periods >= 2:
         price_sales = {"sales_24h": h24_vol, "sales_7d": r.get("d7_vol"), "sales_30d": vol30,
                        "sales_90d": r.get("d90_vol")}.get(price_basis) or 1      # ilan: tek satıcı
-        damp = 0.5  # trendin yarısı devam eder varsayımı (aşırı iyimserliği önler)
         category = market_events.item_category(r.get("market_hash_name"))
         def project(h):
-            trend = math.exp(slope * damp * h) - 1
-            trend = max(min(trend, 0.35), -0.35)
             ev_log, ev_sigma = _quick_event_factor(category, h)
             change = (1 + trend) * math.exp(ev_log) - 1
             mid = price * (1 + change)
             spread = 1.645 * _band_deviation(lo30, hi30, vol30, price_sales, h) * ev_sigma
             return {
-                "price": round(mid, 2),
-                "low": round(mid * math.exp(-spread), 2),
-                "high": round(mid * math.exp(spread), 2),
+                "price": analysis._round_price(mid),
+                "low": analysis._round_price(mid * math.exp(-spread)),
+                "high": analysis._round_price(mid * math.exp(spread)),
                 "change": round(change * 100, 2),
                 "trend_change": round(trend * 100, 2),
                 "event_change": round((math.exp(ev_log) - 1) * 100, 2),
             }
         d30 = project(30)
         # data_depth = ne kadar satış verisi var; confidence = tahmin ne kadar kesin.
-        data_depth = ("high" if vol30 >= 60 and len(points) >= 3 else
-                      "medium" if vol30 >= 15 and len(points) >= 3 else "low")
-        _, confidence, _ = _quick_confidence(vol30, len(points), sigma, category, data_depth,
+        data_depth = ("high" if vol30 >= 60 and periods >= 3 else
+                      "medium" if vol30 >= 15 and periods >= 3 else "low")
+        _, confidence, _ = _quick_confidence(vol30, periods, sigma, category, data_depth,
                                              d30["low"], d30["high"])
         forecast = {"d7": project(7), "d30": d30, "confidence": confidence, "data_depth": data_depth,
-                    "slope_per_day": round(slope, 6), "periods": len(points),
+                    "periods": periods,
                     "sigma": round(sigma, 5) if sigma else None}
 
     # Sinyal: pozitif = ucuz görünüyor (mevcut site sinyaliyle aynı yön).
@@ -918,12 +916,8 @@ def _analyze_clean_row(r: dict) -> dict:
         score += pts
         factors.append({"key": "vs90", "value": round(dev, 1), "points": pts})
     if forecast:
-        ch = forecast["d30"]["change"]
-        pts = 1.0 if ch >= 5 else 0.5 if ch >= 2 else -1.0 if ch <= -5 else -0.5 if ch <= -2 else 0
-        if forecast["confidence"] == "low":
-            pts /= 2
-        score += pts
-        factors.append({"key": "forecast", "value": ch, "points": pts})
+        # Tahmin de 30 günlük medyana bakıyor (vs30): puan verilirse aynı bilgi iki kez sayılır.
+        factors.append({"key": "forecast", "value": forecast["d30"]["change"], "points": 0.0})
     if liquidity in ("low", "none"):
         score *= 0.5
     score = round(score, 2)
@@ -1940,13 +1934,13 @@ def quick_explanation(row: dict, market_hash_name: str, lang: str = "tr") -> dic
     trend_log = math.log(1 + d30.get("trend_change", d30["change"]) / 100)
     drivers = [{
         "key": "model",
-        "name": L("Satış ortalamalarındaki trend", "Trend in sales averages"),
+        "name": L("30 günlük medyana dönüş", "Return to the 30-day median"),
         "effect_percent": d30.get("trend_change", d30["change"]),
         "_log": trend_log,
-        "note": L("Son 90 günün dönem ortalamalarına (24 saat, 1-7 gün, 7-30 gün, 30-90 gün) hacim ağırlıklı bir eğim oturtuldu; "
-                  "trendin yarısının devam edeceği varsayıldı ve etki ±%35 ile sınırlandı.",
-                  "A volume-weighted slope was fitted to the period averages of the last 90 days (24h, 1-7d, 7-30d, 30-90d); "
-                  "half of the trend is assumed to continue, capped at ±35%."),
+        "note": L("Son satışlar 30 günlük medyandan uzaksa fiyatın aradaki farkın yaklaşık yarısını kapatması beklenir; "
+                  "etki ±%35 ile sınırlıdır. Yakında satış yoksa ilan fiyatından yön çıkarılmaz.",
+                  "If recent sales are away from the 30-day median, the price is expected to close about half of the gap, "
+                  "capped at ±35%. Without recent sales, no direction is read from the asking price."),
         "source": "model",
     }]
     for ev in up["events"]:
@@ -1996,8 +1990,8 @@ def quick_explanation(row: dict, market_hash_name: str, lang: str = "tr") -> dic
           f"30 gün ({vol30}), 90 gün ({row.get('volume_90d') or 0}). 30 günlük medyan {money(row.get('avg_30d'))}, 90 günlük {money(row.get('avg_90d'))}.",
           f"Data: Skinport sales summaries for the last 90 days: 24h ({row.get('volume_24h') or 0} sales), 7d ({row.get('volume_7d') or 0}), "
           f"30d ({vol30}), 90d ({row.get('volume_90d') or 0}). 30-day median {money(row.get('avg_30d'))}, 90-day {money(row.get('avg_90d'))}."),
-        L(f"Model: dönem ortalamalarından hacim ağırlıklı log-doğrusal trend. Trend tek başına 30 günde {pf(d30.get('trend_change', d30['change']))} diyor.",
-          f"Model: volume-weighted log-linear trend over the period averages. The trend alone says {pf(d30.get('trend_change', d30['change']))} over 30 days."),
+        L(f"Model: 30 günlük medyana yarı yol dönüş. Olaylar hariç beklenen değişim {pf(d30.get('trend_change', d30['change']))}.",
+          f"Model: half-way return to the 30-day median. Expected change before events: {pf(d30.get('trend_change', d30['change']))}."),
     ]
     if up["events"]:
         names = ", ".join(f"{e['title']} ({e['type_label']})" for e in up["events"])

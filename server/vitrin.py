@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import copy
 import math
+import re
 import threading
 from collections import OrderedDict
 from urllib.parse import urlparse
@@ -236,6 +237,10 @@ ALLOWED_IMAGE_HOSTS = ("steamstatic.com", "steamcommunity.com", "steamcdn-a.akam
 
 
 def allowed_image_url(url: str) -> bool:
+    # Ters bölü ve boşluk yok: urlparse ile requests "https://127.0.0.1\\.steamcommunity.com"
+    # adresinin sunucusunu farklı okur (push.valid_endpoint ile aynı kural).
+    if not re.fullmatch(r"[!-\[\]-~]+", url or ""):
+        return False
     try:
         u = urlparse(url)
     except ValueError:

@@ -46,6 +46,7 @@ from .db import get_connection
 
 MAX_SUBSCRIPTIONS = 5000
 MAX_ALERTS = 200
+CHECK_BATCH = 200              # alarm kontrolünde bir seferde okunan abonelik
 MAX_FIRED_KEEP = 200
 MAX_ITEM_ID = 2 ** 63 - 1      # SQLite tam sayı sınırı
 DEFAULT_INTERVAL = 180
@@ -584,10 +585,13 @@ def check_browser_alerts(price_of=None) -> int:
             return price if fresh else None          # eski fiyat alarm tetiklemez
 
     with get_connection() as conn:
-        subs = [dict(r) for r in conn.execute(
-            "SELECT * FROM push_subscriptions WHERE mode = 'browser' AND alerts LIKE '%\"is_active\": 1%'"
-        ).fetchall()]
-    if subs:
+        endpoints = [r["endpoint"] for r in conn.execute(
+            "SELECT endpoint FROM push_subscriptions WHERE mode = 'browser' AND alerts LIKE '%\"is_active\": 1%'")]
+    for start in range(0, len(endpoints), CHECK_BATCH):      # hepsi aynı anda belleğe alınmaz
+        part = endpoints[start:start + CHECK_BATCH]
+        with get_connection() as conn:
+            subs = [dict(r) for r in conn.execute(
+                f"SELECT * FROM push_subscriptions WHERE endpoint IN ({','.join('?' * len(part))})", part)]
         _fire_browser_alerts(subs, price_of)
     return deliver_pending()
 

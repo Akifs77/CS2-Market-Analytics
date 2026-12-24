@@ -28,7 +28,7 @@ def test_analyze_row_trend_and_forecast():
     fc = result["forecast"]
     assert fc["confidence"] == "high"
     assert fc["d30"]["low"] < fc["d30"]["price"] < fc["d30"]["high"]
-    assert fc["d30"]["change"] > 0
+    assert fc["d30"]["trend_change"] < 0      # fiyat 30 günlük medyanın üstünde: yarı yol geri dönüş
 
 
 def test_analyze_row_without_sales():

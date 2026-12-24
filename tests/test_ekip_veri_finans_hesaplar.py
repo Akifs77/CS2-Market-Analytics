@@ -135,7 +135,8 @@ def test_cheap_skin_model_is_chosen_on_unrounded_error():
     bt = analysis.backtest(series, 7)
     assert bt["best_model"] == "drift" and bt["beats_naive"] and bt["gain_vs_naive_percent"] > 90
     fc = analysis.forecast(series, 7)
-    assert fc["expected_change_percent"] > 1.5
+    # Tahmin seçilen tek modelle değil karışımla yapılır (analysis.FORECAST_MODEL).
+    assert fc["model_key"] == "ensemble" and fc["backtest"]["used_model"] == "ensemble"
     assert not [k for k in fc if k.startswith("_")]
 
 

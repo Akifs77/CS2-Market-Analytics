@@ -3,6 +3,8 @@
 import math
 from datetime import date, timedelta
 
+import pytest
+
 import analysis
 
 
@@ -63,14 +65,15 @@ def test_backtest_picks_drift_for_a_steady_trend():
     assert result["beats_naive"] is True
 
 
-def test_forecast_continues_an_upward_trend():
+def test_forecast_stays_close_to_the_price_in_a_steady_trend():
     series = make_series(300, daily_growth=0.002)
     result = analysis.forecast(series, 7)
     assert result["success"] is True
     assert len(result["predictions"]) == 7
     last_price = series[-1]["price"]
     first = result["predictions"][0]
-    assert first["predicted_price"] > last_price
+    # Karışım trendi uzatmaz; 30/90 günlük ortalamaya doğru biraz çekilir.
+    assert first["predicted_price"] == pytest.approx(last_price, rel=0.03)
 
 
 def test_signal_requires_thirty_days():

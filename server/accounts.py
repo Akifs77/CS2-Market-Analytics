@@ -133,7 +133,12 @@ def _connect():
     if DATABASE_URL:
         import psycopg  # yalnızca Postgres kullanılınca gerekir
 
-        raw = psycopg.connect(DATABASE_URL, connect_timeout=10)
+        try:
+            raw = psycopg.connect(DATABASE_URL, connect_timeout=10)
+        except psycopg.OperationalError as error:       # bağlantı bilgisi hataya yazılmaz
+            print(f"Hesap veritabanına ulaşılamadı: {type(error).__name__}")
+            raise AccountError("unavailable", "Hesap sistemi şu an cevap vermiyor, biraz sonra tekrar dene. "
+                               "/ Accounts are unavailable right now, try again shortly.", 503) from None
         conn = _Conn(raw, True)
     else:
         ACCOUNTS_DB.parent.mkdir(parents=True, exist_ok=True)
@@ -197,10 +202,19 @@ def _ensure():
 # ŞİFRE / ANAHTAR YARDIMCILARI
 # --------------------------------------------------
 
+# Her özet ~16 MB bellek ister: aynı anda gelen girişler 512 MB'lık sunucuyu taşırmasın.
+_scrypt_slots = threading.BoundedSemaphore(2)
+
+
+def _scrypt(secret: str, salt: bytes, n: int, r: int, p: int, dklen: int) -> bytes:
+    with _scrypt_slots:
+        return hashlib.scrypt(secret.encode("utf-8", "surrogatepass"), salt=salt, n=n, r=r, p=p,
+                              maxmem=64 * 1024 * 1024, dklen=dklen)
+
+
 def hash_secret(secret: str) -> str:
     salt = secrets.token_bytes(16)
-    digest = hashlib.scrypt(secret.encode("utf-8", "surrogatepass"), salt=salt, n=SCRYPT_N, r=SCRYPT_R,
-                            p=SCRYPT_P, maxmem=64 * 1024 * 1024, dklen=32)
+    digest = _scrypt(secret, salt, SCRYPT_N, SCRYPT_R, SCRYPT_P, 32)
     return f"scrypt${SCRYPT_N}${SCRYPT_R}${SCRYPT_P}${salt.hex()}${digest.hex()}"
 
 
@@ -209,9 +223,7 @@ def verify_secret(secret: str, stored: str) -> bool:
         kind, n, r, p, salt, digest = stored.split("$")
         if kind != "scrypt":
             return False
-        calc = hashlib.scrypt(secret.encode("utf-8", "surrogatepass"), salt=bytes.fromhex(salt), n=int(n),
-                              r=int(r), p=int(p), maxmem=64 * 1024 * 1024,
-                              dklen=len(bytes.fromhex(digest)))
+        calc = _scrypt(secret, bytes.fromhex(salt), int(n), int(r), int(p), len(bytes.fromhex(digest)))
         return hmac.compare_digest(calc, bytes.fromhex(digest))
     except (ValueError, TypeError):
         return False

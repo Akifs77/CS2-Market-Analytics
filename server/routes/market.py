@@ -25,8 +25,13 @@ def market_status():
     return market_all.status()
 
 
+_refresh_limiter = deploy.RateLimiter(per_ip=6, window=10 * 60)
+
+
 @router.post("/market/refresh")
-async def market_refresh():
+async def market_refresh(request: Request):
+    if deploy.PUBLIC_MODE and not deploy.is_admin(request) and not _refresh_limiter.allow(deploy.client_ip(request)):
+        return {"refreshed": False, "throttled": True, **await run_in_threadpool(market_all.status)}
     try:
         result = await asyncio.wait_for(run_in_threadpool(market_all.refresh_market, True), timeout=45)
     except asyncio.TimeoutError:
@@ -34,7 +39,7 @@ async def market_refresh():
     except Exception as error:
         print("Piyasa verisi alınamadı:", error)
         raise HTTPException(status_code=502, detail="Piyasa verisi şu an alınamadı, biraz sonra tekrar dene. / Market data is unavailable right now, try again later.")
-    await run_in_threadpool(market_all._load_index, True)
+    await run_in_threadpool(market_all._load_index)      # tablo değiştiyse yeniden kurulur
     return {**result, **market_all.status()}
 
 

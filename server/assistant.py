@@ -255,7 +255,7 @@ def _forecast_summary(series, horizon, name=None):
         "backtest": {
             "test_window": [bt.get("test_start"), bt.get("test_end")],
             "test_points": bt.get("test_points"),
-            "best_model": models.get(bt.get("best_model"), {}).get("name"),
+            "best_model": models.get(bt.get("used_model"), {}).get("name"),
             "beats_naive": bt.get("beats_naive"),
             "models": {
                 m.get("name"): {
@@ -279,6 +279,7 @@ def _forecast_explain_brief(fc) -> dict:
     titles_en = {e["date"] + e["type"]: e["en"] for e in market_events.EVENTS}
     return {
         "confidence_score": (ex.get("confidence") or {}).get("score"),
+        "confidence_key": (ex.get("confidence") or {}).get("key"),
         "base_change_percent": ex.get("base_change_percent"),
         "event_change_percent": ex.get("event_change_percent"),
         "drivers": [
@@ -480,6 +481,7 @@ def _series_block(series, events, today, name=None) -> dict:
         "forecast_30d": _forecast_summary(series, 30, name),
         "signal": {
             "label": sig.get("label"),
+            "key": sig.get("label_key"),
             "score": sig.get("score"),
             "max_score": sig.get("max_score"),
             "factors": sig.get("factors"),

@@ -11,6 +11,7 @@ Saklananlar (sp_history tablosu, her satır sıkıştırılmış bir paket):
     items / all          takip listesi (id'leriyle) + yöneticinin sildikleri
     market / latest      son Skinport tablosu (tüm skinler, kasalar, Doppler fazları):
                          uyanan sunucu tohumdaki günler öncesinin fiyatını göstermesin
+    ratios / all         takip edilen skinlerin Steam / Skinport oranı
     prices / 2026-12     price_history, ay ay
     snap / 2026-12-22    market_snap_daily, gün gün (~8.000 satır tek pakette)
 
@@ -53,6 +54,7 @@ ITEM_ID_TABLES = ITEM_TABLES + ("notification_history",)
 
 # Son piyasa tablosu: her yenilemede baştan yazılan tablolar ve zaman damgaları.
 MARKET_KEY = ("market", "latest")
+RATIO_COLUMNS = ("ratio", "steam_ref", "skinport_ref", "steam_last_date", "computed_at")
 MARKET_TABLES = ("market_items", "case_items", "skin_versions")
 MARKET_META = ("market_fetched_at", "case_fetched_at")
 
@@ -181,6 +183,10 @@ def _read(conn, key, deleted=()):
                 "next": _last_item_id(conn)}
     if kind == "market":
         return _read_market(conn)
+    if kind == "ratios":
+        names = {i: k for k, i in _item_ids(conn).items()}
+        rows = conn.execute(f"SELECT item_id, {', '.join(RATIO_COLUMNS)} FROM skinport_ratio ORDER BY item_id")
+        return [[names[r[0]], *tuple(r)[1:]] for r in rows if r[0] in names]
     if kind == "prices":
         names = {i: k for k, i in _item_ids(conn).items()}
         rows = conn.execute("""
@@ -321,12 +327,27 @@ def _apply_prices(conn, value, remote_wins: bool) -> None:
                          "VALUES (?, ?, ?, ?)", [(item_id, *r) for r in rows])
 
 
+def _apply_ratios(conn, value) -> None:
+    """Oran, Steam'in son cevap verdiği günlerden kalır. Her açılışta bugünkü Skinport
+    fiyatıyla yeniden hesaplanırsa o günden beri olan fiyat değişimi silinirdi."""
+    ids = _item_ids(conn)
+    local = {r["item_id"]: r["steam_last_date"] or "" for r in conn.execute(
+        "SELECT item_id, steam_last_date FROM skinport_ratio")}
+    for key, *row in value:
+        stored = dict(zip(RATIO_COLUMNS, row))
+        if key in ids and (stored["steam_last_date"] or "") >= local.get(ids[key], ""):
+            conn.execute(f"INSERT OR REPLACE INTO skinport_ratio (item_id, {', '.join(RATIO_COLUMNS)}) "
+                         "VALUES (?, ?, ?, ?, ?, ?)", (ids[key], *row))
+
+
 def _apply(conn, key, value, remote_wins: bool) -> None:
     kind, part = key
     if kind == "items":
         _apply_items(conn, value, remote_wins)
     elif kind == "prices":
         _apply_prices(conn, value, remote_wins)
+    elif kind == "ratios":
+        _apply_ratios(conn, value)
     elif kind == "market":
         _apply_market(conn, value)
     elif kind == "snap":
@@ -366,7 +387,7 @@ def restore_core() -> bool:
         return False
     try:
         with _lock, _remote() as remote:
-            keys = [k for k in _index(remote) if k[0] in ("items", "prices")]
+            keys = [k for k in _index(remote) if k[0] in ("items", "prices", "ratios")]
             for key in sorted(keys):       # items önce: fiyatlar skin id'sine bağlanır
                 _pull(remote, key, remote_wins=True)
         print(f"Kalıcı geçmiş: {len(keys)} fiyat paketi geri yüklendi.")
@@ -430,6 +451,8 @@ def restore_days() -> bool:
 
 def _local_keys(conn) -> list[tuple]:
     keys = [("items", "all")]
+    if conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'skinport_ratio'").fetchone():
+        keys.append(("ratios", "all"))
     keys += [("prices", r[0]) for r in conn.execute(
         "SELECT DISTINCT substr(recorded_at, 1, 7) FROM price_history ORDER BY 1")]
     keys += [("snap", r[0]) for r in conn.execute(
@@ -443,7 +466,7 @@ def _can_change(key, today) -> bool:
     """Geçmiş gün ve aylar artık değişmez; her seferinde yeniden okunmaz."""
     kind, part = key
     yesterday = (today - timedelta(days=1)).isoformat()
-    return kind in ("items", "market") or part >= (yesterday[:7] if kind == "prices" else yesterday)
+    return kind in ("items", "ratios", "market") or part >= (yesterday[:7] if kind == "prices" else yesterday)
 
 
 def save(lock_timeout: float = 60) -> int:

@@ -13,7 +13,7 @@ from .. import accounts, deploy
 router = APIRouter(prefix="/account", tags=["account"])
 
 # IP başına deneme sınırları (şifre tahminini ve toplu hesap açmayı yavaşlatır).
-_login_limiter = deploy.RateLimiter(per_ip=10, window=10 * 60, total=600)
+_login_limiter = deploy.RateLimiter(per_ip=10, window=10 * 60, total=3000)
 _register_limiter = deploy.RateLimiter(per_ip=5, window=60 * 60, total=300)
 _sync_limiter = deploy.RateLimiter(per_ip=240, window=10 * 60)
 

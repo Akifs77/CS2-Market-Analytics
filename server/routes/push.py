@@ -89,14 +89,14 @@ def push_sync(body: SyncBody, request: Request, tasks: BackgroundTasks):
         )
     except ValueError:
         raise HTTPException(400, "Geçersiz bildirim aboneliği. / Invalid push subscription.")
-    tasks.add_task(push_store.sync)          # cevap beklemesin
+    tasks.add_task(push_store.sync, 0)       # cevap beklemesin; meşgulse düzenli tur yazar
     return {"ok": True, **result, "public_key": keys["public"]}
 
 
 @router.post("/push/unsubscribe")
 def push_unsubscribe(body: EndpointBody, request: Request, tasks: BackgroundTasks):
     _limit(_sync_limiter, request)
-    tasks.add_task(push_store.sync)
+    tasks.add_task(push_store.sync, 0)
     return {"ok": True, "removed": push.unsubscribe(body.endpoint)}
 
 

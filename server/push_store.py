@@ -69,10 +69,16 @@ def _pack(row: dict) -> tuple[str, str]:
     return hashlib.sha256(text.encode("utf-8")).hexdigest(), text
 
 
-def _local_rows() -> dict[str, tuple[str, str]]:
+def _local_changes() -> tuple[set[str], dict[str, tuple[str, str]]]:
+    """(yereldeki bütün adresler, son yazılandan farklı olanların içeriği)"""
+    present, changed = set(), {}
     with get_connection() as conn:
-        rows = conn.execute("SELECT * FROM push_subscriptions WHERE mode = 'browser'").fetchall()
-    return {row["endpoint"]: _pack(dict(row)) for row in rows}
+        for row in conn.execute("SELECT * FROM push_subscriptions WHERE mode = 'browser'"):
+            endpoint, packed = row["endpoint"], _pack(dict(row))
+            present.add(endpoint)
+            if _seen.get(endpoint) != packed[0]:
+                changed[endpoint] = packed
+    return present, changed
 
 
 def _restore() -> None:
@@ -99,19 +105,21 @@ def forget(endpoint: str) -> None:
         _gone.add(endpoint)
 
 
-def sync(lock_timeout: float = 30) -> int:
+def sync(lock_timeout: float = 30, force: bool = False) -> int:
     """Gerekirse geri yükler, sonra değişenleri yazar. Yazılan + silinen sayısını döner.
 
     Hata vermez: yazılamayan değişiklik bir sonraki çağrıda yeniden denenir."""
-    if not enabled() or not _lock.acquire(timeout=lock_timeout):
+    # Veritabanı az önce cevap vermediyse her istek yeniden bekleyip iş parçacığı tutmasın.
+    if not enabled() or (not force and time.monotonic() < _state["retry_at"]):
+        return 0
+    if not _lock.acquire(timeout=lock_timeout):
         return 0
     try:
         if not _state["restored"]:
             _restore()
         gone = set(_gone)
-        rows = _local_rows()
-        changed = {e: v for e, v in rows.items() if _seen.get(e) != v[0]}
-        removed = {e for e in set(_seen) | gone if e not in rows}
+        present, changed = _local_changes()
+        removed = (set(_seen) | gone) - present
         if changed or removed:             # değişiklik yoksa veritabanı uyandırılmaz
             with _remote() as remote:
                 for endpoint, (_, text) in changed.items():
@@ -126,6 +134,7 @@ def sync(lock_timeout: float = 30) -> int:
         _gone.difference_update(gone)
         return len(changed) + len(removed)
     except Exception as error:  # noqa: BLE001
+        _state["retry_at"] = time.monotonic() + RETRY_SECONDS
         # Adres ya da bağlantı bilgisi günlüğe yazılmaz.
         print(f"Web Push: kalıcı kayıt yapılamadı ({type(error).__name__}).")
         return 0

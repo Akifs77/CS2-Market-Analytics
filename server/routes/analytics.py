@@ -1,6 +1,6 @@
 """Piyasa özeti, performans, genel bakış ve karşılaştırma uç noktaları."""
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from datetime import datetime, timezone, timedelta
 import statistics
 import math
@@ -8,7 +8,7 @@ import math
 import analysis
 
 from ..config import OVERVIEW_GAP_DAYS, OVERVIEW_SPARK_POINTS, OVERVIEW_STALE_DAYS
-from .. import speed
+from .. import deploy, speed
 from ..db import get_connection, load_item_series
 from ..pricing import parse_price
 from ..schemas import MAX_ID
@@ -212,7 +212,7 @@ def _downsample(points, limit):
     return picked
 
 
-@router.get("/analytics/overview")
+@router.get("/analytics/overview", dependencies=[Depends(deploy.limited(90))])
 @speed.cached(max_entries=12)     # uzun dönem cevabı büyüktür (3650 gün)
 def get_market_overview(days: int = 30):
 

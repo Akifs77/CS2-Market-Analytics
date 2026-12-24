@@ -12,8 +12,10 @@ o anki iki fiyattan yenilenir (learn_ratio). Henüz yanıt gelmediyse:
     oran = son 7 gerçek Steam günlük fiyatının medyanı
            / Skinport'un 30 günlük medyanı (yoksa o günlerin kaydı, o da yoksa güncel fiyat)
 
-Son gerçek Steam verisi 21 günden eskiyse (ör. M4A4 Howl, Steam'de neredeyse
-hiç satılmıyor) oran 1 alınır, yani Skinport fiyatı olduğu gibi kullanılır.
+Son Steam verisi bir haftadan eskiyse o günlerin Skinport kaydıyla karşılaştırılır;
+böylece oran, aradan geçen zamandaki fiyat değişimini içermez. O günlerin kaydı
+yoksa ve veri 21 günden eskiyse (ör. M4A4 Howl, Steam'de neredeyse hiç satılmıyor)
+oran 1 alınır, yani Skinport fiyatı olduğu gibi kullanılır.
 """
 
 from __future__ import annotations
@@ -24,7 +26,9 @@ from datetime import date, datetime, timedelta, timezone
 from .db import get_connection
 
 RATIO_MIN, RATIO_MAX = 0.75, 2.0
+RECENT_STEAM_DAYS = 7
 STALE_STEAM_DAYS = 21
+MIN_SNAPS = 3
 MARKET_MAX_AGE_HOURS = 24      # bundan eski Skinport tablosu "güncel fiyat" sayılmaz
 
 
@@ -82,8 +86,8 @@ def _steam_reference(conn, item_id: int):
     return statistics.median(points[d] for d in days), days[-1]
 
 
-def _skinport_reference(conn, market_hash_name: str, last_day: str, row: dict) -> float | None:
-    if row.get("avg_30d"):
+def _skinport_reference(conn, market_hash_name: str, last_day: str, age: int, row: dict) -> float | None:
+    if row.get("avg_30d") and age <= RECENT_STEAM_DAYS:
         return row["avg_30d"]
     try:
         start = (date.fromisoformat(last_day) - timedelta(days=6)).isoformat()
@@ -92,9 +96,11 @@ def _skinport_reference(conn, market_hash_name: str, last_day: str, row: dict) -
             "AND date BETWEEN ? AND ? AND price > 0", (market_hash_name, start, last_day))]
     except Exception:
         snaps = []
-    if snaps:
+    month = (row.get("avg_30d") or _base_price(row)) if age <= STALE_STEAM_DAYS else None
+    # Tek günün satışı %30 oynayabilir: az kayıt varsa 30 günlük medyan daha güvenilir.
+    if snaps and (len(snaps) >= MIN_SNAPS or not month):
         return statistics.median(snaps)
-    return _base_price(row)
+    return month
 
 
 def ratio_for(item_id: int, market_hash_name: str, row: dict) -> float:
@@ -107,8 +113,8 @@ def ratio_for(item_id: int, market_hash_name: str, row: dict) -> float:
         ratio, skin_ref = 1.0, None
         if steam_ref and last_day:
             age = (datetime.now(timezone.utc).date() - date.fromisoformat(last_day)).days
-            skin_ref = _skinport_reference(conn, market_hash_name, last_day, row)
-            if age <= STALE_STEAM_DAYS and skin_ref:
+            skin_ref = _skinport_reference(conn, market_hash_name, last_day, age, row)
+            if skin_ref:
                 ratio = min(RATIO_MAX, max(RATIO_MIN, steam_ref / skin_ref))
         conn.execute(
             "INSERT OR REPLACE INTO skinport_ratio "
