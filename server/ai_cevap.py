@@ -558,7 +558,9 @@ def _follow_up(p, r, state, focus, names, has_scope):
             p.page = state.page + 1
             p.count = p.count or state.count
             return True
-        only_filter = (has_scope or p.money and p.money.amount or p.wear or p.variant or p.move or p.count or p.period
+        # "fiyatı 1 yıl sonra ne olur" yeni bir sorudur; "1 yıl" listenin süzgeci sayılmasın.
+        later = re.search(r"(\bsonra(si|ki)?\b.*\b(ne|kac|nasil)\b|\bne olur\b|\bne olacak\b|from now|\bwill\b)", r)
+        only_filter = not later and (has_scope or p.money and p.money.amount or p.wear or p.variant or p.move or p.count or p.period
                        or re.search(r"daha (ucuz|pahali|uygun)|cheaper|pricier", r)) and len(words) <= 6
         fresh = FCUP_RE.search(r) or CALM_RE.search(r) or WILD_RE.search(r) or FCLIST_RE.search(p.text) or VALUE_RE.search(r) or CHEAPEST_RE.search(r) or PRICIEST_RE.search(r) or TRADED_RE.search(r) or (p.move and has_scope and MOVES_RE.search(r)) \
             or re.search(r"(tahmin|risk|komisyon|kac tl|\bskin(ler\w*|s)?\b|\bone?r(in|ir|sene)?\b|tavsiye|recommend|suggest|ne al|what can|yatirim|invest)", r) \

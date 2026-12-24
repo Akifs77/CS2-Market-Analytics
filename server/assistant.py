@@ -1221,7 +1221,7 @@ def case_answer(lang: str, seen_counts=None) -> dict | None:
         avg_ratio = sum(r["ev_ratio"] for r in liquid) / len(liquid)
         lines = "\n".join(
             f"- {r['market_hash_name']}: {usd(r['price'])} + {usd(key_price)} " + T("anahtar", "key")
-            + f" → EV {usd(r.get('ev'))} (%{r['ev_ratio'] * 100:.0f}"
+            + f" → EV {usd(r.get('ev'))} (" + T(f"%{r['ev_ratio'] * 100:.0f}", f"{r['ev_ratio'] * 100:.0f}%")
             + (T(f", maliyeti çıkarma ihtimali %{r['profit_chance']:.0f}",
                  f", {r['profit_chance']:.0f}% chance to beat the cost") if r.get("profit_chance") is not None else "")
             + ")" for r in chunk)

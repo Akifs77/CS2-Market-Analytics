@@ -516,7 +516,10 @@ window.SPPageUrl = function () {
             const name = b.dataset.tab;
             window.SPDialog.tabHash(() => {
                 if (/^#(skin|case|pro)=/.test(location.hash)) return;      // pencere bu adresten açılacak
-                history.replaceState(null, "", location.pathname + location.search + (name === tabNames[0] ? "" : "#" + name));
+                const hash = name === tabNames[0] ? "" : "#" + name;
+                if (location.hash === hash) return;                        // Geri / İleri ile gelindi
+                // Geri tuşu siteden çıkarmasın, önceki sekmeye dönsün.
+                try { history.pushState(null, "", location.pathname + location.search + hash); } catch (e) { /* çok hızlı gezinme */ }
             });
             syncWide();
             if (name === "overview") setTimeout(resizeOverviewCharts, 50);
@@ -532,7 +535,8 @@ window.SPPageUrl = function () {
         if (startHash && tabNames.includes(startHash)) setTimeout(() => openTab(startHash), 0);
         window.addEventListener("hashchange", () => {
             const h = location.hash.replace(/^#/, "");
-            if (tabNames.includes(h)) openTab(h);
+            if (!h) openTab(tabNames[0]);
+            else if (tabNames.includes(h)) openTab(h);
         });
         syncWide();
 

@@ -632,7 +632,12 @@
         return choice === "yes" ? "auto" : "rules";
     }
 
-    async function intro() {
+    function intro() {
+        state.opening = loadIntro().finally(() => { state.opening = null; });
+        return state.opening;
+    }
+
+    async function loadIntro() {
         setBusy(true);
         try {
             const skin = currentSkin();
@@ -690,7 +695,14 @@
 
     async function ask(text) {
         const message = String(text || "").trim();
-        if (!message || state.busy || state.choosing) return;
+        if (!message || state.choosing) return;
+        if (state.busy) {
+            if (!state.opening) return;
+            // Açılış özeti yüklenirken yazılan soru kaybolmasın: özet bitince sorulur.
+            state.choosing = true;
+            try { await state.opening; } finally { state.choosing = false; }
+            if (state.busy) return;
+        }
 
         state.choosing = true;
         let mode;

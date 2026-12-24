@@ -154,3 +154,21 @@ def test_push_storage_waits_after_a_failure(monkeypatch):
 def test_huge_prices_are_rejected(client):
     body = {"entries": [{"id": 1, "item_id": 1, "buy_price": 1e308, "quantity": 100000}]}
     assert client.post("/public/inventory/evaluate", json=body).status_code == 422
+
+
+# ---------- asistan ----------
+
+def test_a_year_from_now_is_a_new_question_not_a_filter(client):
+    listed = "Bu sınıra uyan 5 bıçak (en fazla $100,00):"
+    body = {"message": "fiyatı 1 yıl sonra ne olur", "lang": "tr", "mode": "rules",
+            "history": [{"role": "user", "content": "100 dolar altı bıçaklar"}, {"role": "assistant", "content": listed}]}
+    reply = client.post("/assistant/chat", json=body).json()["reply"]
+    assert "sınıra uyan" not in reply
+
+
+def test_browser_files_keep_the_fixes():
+    from pathlib import Path
+    root = Path(analysis.__file__).parent
+    assert '"data-label"' in (root / "i18n.js").read_text(encoding="utf-8")
+    assert "history.pushState(null" in (root / "kolaylik.js").read_text(encoding="utf-8")
+    assert 'src=""' not in (root / "market.html").read_text(encoding="utf-8")

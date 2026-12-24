@@ -256,7 +256,7 @@
 
     const SKIP_TAGS = new Set(["SCRIPT", "STYLE", "TEXTAREA", "CODE", "PRE", "NOSCRIPT", "CANVAS", "SVG"]);
     const OWN_ATTRS = new Set(["TEXTAREA", "SVG", "CANVAS"]);
-    const ATTRS = ["placeholder", "title", "aria-label", "alt", "data-tooltip"];
+    const ATTRS = ["placeholder", "title", "aria-label", "alt", "data-tooltip", "data-label"];
 
     function skipped(el) {
         for (let e = el; e && e.nodeType === 1; e = e.parentElement) {

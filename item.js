@@ -627,6 +627,8 @@ async function loadItemDetails() {
         const known = currentPrice > 0;   // 0 "fiyat yok" demektir; "$0.00" gösterme
 
         setText("itemPrice", known ? formatPrice(currentPrice) : "--");
+        livePrice = known ? currentPrice : null;
+        refreshStaleForecast();
         updatePriceStatus(item, known);
         window.SP_ITEM_PRICE = known ? currentPrice : null;
 
@@ -1520,6 +1522,19 @@ async function importSteamHistory() {
 
 const predictionCache = new Map();
 
+// Tahmin, canlı Steam fiyatı gelmeden hesaplanmış olabilir: aynı sayfada iki ayrı
+// "şu anki fiyat" kalmasın diye fiyat farklıysa tahmin bir kez yeniden istenir.
+let livePrice = null;
+let forecastRefreshed = false;
+
+function refreshStaleForecast() {
+    const used = Number(lastPredictionResult && lastPredictionResult.current_price);
+    if (forecastRefreshed || !livePrice || !used || Math.abs(used / livePrice - 1) < 0.001) return;
+    forecastRefreshed = true;
+    predictionCache.clear();
+    loadPrediction(currentForecastDays);
+}
+
 async function fetchPrediction(days) {
     const cached = predictionCache.get(days);
     if (cached && Date.now() - cached.at < 10 * 60000) return cached.result;
@@ -1559,6 +1574,7 @@ async function loadPrediction(forecastDays = 30) {
         if (requestId !== forecastRequestId) return;
 
         renderPrediction(result);
+        refreshStaleForecast();
 
         // Tahmin ufku değişince doğruluk tablosu da o ufka göre yenilensin.
         if (allPriceHistory.length) {

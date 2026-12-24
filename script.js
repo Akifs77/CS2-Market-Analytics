@@ -582,6 +582,21 @@ async function loadItems() {
     }
 }
 
+function countSkinFavorites() {
+    try {
+        const names = JSON.parse(localStorage.getItem("cs2SkinFavorites") || "[]");
+        return Array.isArray(names) ? names.length : 0;
+    } catch (error) {
+        return 0;
+    }
+}
+
+document.addEventListener("click", event => {
+    if (!event.target.closest("[data-go-favorites]")) return;
+    document.querySelector('.main-nav [data-tab="overview"]')?.click();
+    setTimeout(() => $("klFavList")?.scrollIntoView({ block: "center" }), 100);
+});
+
 function displayItems() {
     const container = $("itemContainer");
 
@@ -593,8 +608,16 @@ function displayItems() {
         items = items.filter(item => isFavorite(item.id));
     }
 
+    // Takip listesinde olmayan favoriler (skin penceresindeki ☆) Genel bakışta durur.
+    const otherFavorites = currentMarketFilter === "favorites" ? countSkinFavorites() : 0;
+    const favoritesNote = otherFavorites ? `
+            <div class="empty-state">
+                <p>${escapeHTML(window.t("Tüm skinlerden eklediğin favoriler Genel bakış sekmesinde."))}</p>
+                <button type="button" class="secondary-button" data-go-favorites>${escapeHTML(window.t("Favorilerimi göster"))}</button>
+            </div>` : "";
+
     if (items.length === 0) {
-        container.innerHTML = `
+        container.innerHTML = favoritesNote || `
             <div class="empty-state">
                 <h3>No skins found</h3>
                 <p>Try another search or filter.</p>
@@ -2502,7 +2525,7 @@ async function loadAccuracy() {
         displayAccuracy(accuracy);
 
         if (models.success) {
-            const bestModel = models.best_model || "N/A";
+            const bestModel = models.models?.[models.best_model]?.name || models.best_model || "N/A";
 
             setMessage(
                 "accuracyMessage",
