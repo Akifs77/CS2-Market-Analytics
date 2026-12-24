@@ -1,9 +1,9 @@
 """Anlık bildirim (Web Push) uç noktaları. Ayrıntı: server/push.py"""
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from .. import deploy, push
+from .. import deploy, push, push_store
 from ..schemas import Price, SkinRef
 
 router = APIRouter()
@@ -49,20 +49,34 @@ def _limit(limiter, request: Request):
         raise HTTPException(429, "Çok fazla istek, biraz sonra tekrar dene. / Too many requests.")
 
 
+def _keys() -> dict | None:
+    """Kalıcı anahtara ulaşılamıyorsa None: geçici bir anahtarla abone olunmasın."""
+    try:
+        return push.vapid_keys()
+    except Exception as error:
+        print(f"Web Push: anahtar okunamadı ({type(error).__name__}).")
+        return None
+
+
 @router.get("/push/config")
 def push_config():
     if not push.enabled():
         return {"enabled": False}
-    keys = push.vapid_keys()
+    keys = _keys()
+    if keys is None:
+        return {"enabled": False}
     return {"enabled": True, "public_key": keys["public"], "interval": push.interval()}
 
 
 @router.post("/push/sync")
-def push_sync(body: SyncBody, request: Request):
+def push_sync(body: SyncBody, request: Request, tasks: BackgroundTasks):
     """Aboneliği ve (tarayıcı modunda) aktif alarmları kaydeder."""
     if not push.enabled():
         raise HTTPException(503, "Anlık bildirimler kapalı.")
     _limit(_sync_limiter, request)
+    keys = _keys()
+    if keys is None:
+        raise HTTPException(503, "Bildirimler şu an kullanılamıyor, biraz sonra tekrar dene. / Try again soon.")
     mode = body.mode
     if deploy.PUBLIC_MODE and not deploy.is_admin(request):
         mode = "browser"           # sunucudaki ortak alarmlar herkese açık değil
@@ -75,12 +89,14 @@ def push_sync(body: SyncBody, request: Request):
         )
     except ValueError:
         raise HTTPException(400, "Geçersiz bildirim aboneliği. / Invalid push subscription.")
-    return {"ok": True, **result, "public_key": push.vapid_keys()["public"]}
+    tasks.add_task(push_store.sync)          # cevap beklemesin
+    return {"ok": True, **result, "public_key": keys["public"]}
 
 
 @router.post("/push/unsubscribe")
-def push_unsubscribe(body: EndpointBody, request: Request):
+def push_unsubscribe(body: EndpointBody, request: Request, tasks: BackgroundTasks):
     _limit(_sync_limiter, request)
+    tasks.add_task(push_store.sync)
     return {"ok": True, "removed": push.unsubscribe(body.endpoint)}
 
 

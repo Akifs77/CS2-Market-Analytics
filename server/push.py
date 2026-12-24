@@ -20,7 +20,7 @@ Ek kütüphane gerekmez: şifreleme (RFC 8291, aes128gcm) ve VAPID imzası
 Ortam değişkenleri (hepsi isteğe bağlı):
     CS2_VAPID_PUBLIC_KEY / CS2_VAPID_PRIVATE_KEY
         Sabit anahtar çifti (tools/make_vapid.py üretir). Ayarlanmazsa sunucu
-        kendisi üretip veritabanında saklar; anahtar değişirse tarayıcılar
+        kendisi üretip veritabanında saklar (yayında kalıcı Postgres'te, bkz. push_store.py); anahtar değişirse tarayıcılar
         siteyi açtıklarında kendiliğinden yeniden abone olur.
     CS2_VAPID_SUBJECT   İletişim adresi (mailto:... veya https://...).
                         Boşsa sitenin adresi kullanılır.
@@ -178,11 +178,16 @@ def vapid_keys() -> dict:
                     "SELECT key, value FROM push_meta WHERE key IN ('vapid_public', 'vapid_private')"
                 ).fetchall())
                 pub, priv = rows.get("vapid_public", ""), rows.get("vapid_private", "")
-                if not (pub and priv):
+                fresh = not (pub and priv)
+                if fresh:
                     pub, priv = generate_keypair()
+                from . import push_store
+                if push_store.enabled():       # yayında disk silinir: anahtar Postgres'te durur
+                    pub, priv = push_store.shared_keys((pub, priv))
+                    fresh = True
+                if fresh:
                     conn.execute("INSERT OR REPLACE INTO push_meta VALUES ('vapid_public', ?)", (pub,))
                     conn.execute("INSERT OR REPLACE INTO push_meta VALUES ('vapid_private', ?)", (priv,))
-                    print("Web Push: yeni VAPID anahtarı üretildi (veritabanında).")
         _keys_cache.update(public=pub, private=priv, source=source)
         return dict(_keys_cache)
 
@@ -458,6 +463,8 @@ def subscribe(endpoint: str, p256dh: str, auth: str, *, mode: str | None = None,
 
 
 def unsubscribe(endpoint: str) -> bool:
+    from . import push_store
+    push_store.forget(endpoint)
     with get_connection() as conn:
         cur = conn.execute("DELETE FROM push_subscriptions WHERE endpoint = ?", (endpoint,))
         return cur.rowcount > 0
@@ -744,10 +751,15 @@ async def automatic_push_watcher():
     """Arka plan görevi: tarayıcı alarmlarını düzenli kontrol eder."""
     import asyncio
 
+    from . import push_store
+
+    await asyncio.to_thread(push_store.sync)     # sunucu yeniden başladıysa abonelikleri geri al
     await asyncio.sleep(60)
     while True:
         try:
+            await asyncio.to_thread(push_store.sync)
             sent = await asyncio.to_thread(check_browser_alerts)
+            await asyncio.to_thread(push_store.sync)
             if sent:
                 print(f"Web Push: {sent} alarm bildirimi gönderildi.")
         except asyncio.CancelledError:

@@ -26,7 +26,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 
-from server import accounts, bots, deploy, history_store, http_basics, push as web_push, seo, site, skinport_fallback, speed
+from server import accounts, bots, deploy, history_store, http_basics, push as web_push, push_store, seo, site, skinport_fallback, speed
 from server.db import drop_orphan_journal, init_db, ensure_history_table, init_feature_tables
 from server.routes import items, analytics, forecast, alerts, wear, inventory, fx, assistant, market, public, cases, pros, catalog, account, bots as bot_routes, push, tradeup as tradeup_routes, loadout as loadout_routes
 from server.market_all import init_market_tables, automatic_market_refresher
@@ -163,7 +163,8 @@ async def stop_background_tasks():
     if tasks:
         await asyncio.wait(tasks, timeout=3)
 
-    await history_store.save_on_shutdown()
+    # Bildirim abonelikleri ve fiyat geçmişi aynı anda: kapanış süresi kısıtlı.
+    await asyncio.gather(asyncio.to_thread(push_store.sync, 5), history_store.save_on_shutdown())
 
     forecast.stop_worker()
     speed.close()
