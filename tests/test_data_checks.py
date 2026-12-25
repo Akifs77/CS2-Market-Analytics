@@ -170,3 +170,49 @@ def test_index_marks_days_without_records(client):
     assert "carried" not in by_day[today.isoformat()]
     assert "carried" not in by_day[(today - timedelta(days=20)).isoformat()]
     assert data["stats"]["index_missing_days"] == 10
+
+
+def _sale(days_ago, price, volume):
+    return {"date": date.today() - timedelta(days=days_ago), "price": price,
+            "volume": volume, "source": "steam_history"}
+
+
+def _live(days_ago, price):
+    return {"date": date.today() - timedelta(days=days_ago), "price": price, "volume": None, "source": "live"}
+
+
+def test_change_needs_enough_sales_behind_the_old_price():
+    """Hand Wraps | Giraffe: ayda bir iki satış, ucuza giden tek satışa göre '+%121' yazmaz."""
+    import analysis
+    rare = [_sale(56, 176.64, 1), _sale(35, 178.0, 1), _live(2, 394.87), _live(1, 394.75), _live(0, 394.75)]
+    assert analysis.thin_anchor(rare, date.today() - timedelta(days=30)) is True
+    result = analysis.compute_metrics(rare, 30)
+    assert result["indicators"]["change_30d_percent"] is None
+    # Bol satılan skinde değişim görünmeye devam eder.
+    busy = [_sale(i, 100.0, 40) for i in range(60, 2, -1)] + [_live(0, 120.0)]
+    assert analysis.thin_anchor(busy, date.today() - timedelta(days=30)) is False
+    assert analysis.compute_metrics(busy, 30)["indicators"]["change_30d_percent"] == 20.0
+    # Satış adedi bilinmeyen kayıt (canlı fiyat) az satış sayılmaz.
+    assert analysis.thin_anchor([_live(31, 10.0), _live(0, 12.0)], date.today() - timedelta(days=30)) is False
+    # Geçmişi yeni başlayan ama çok satılan skin de elenmez.
+    fresh = [_sale(i, 10.0, 4) for i in range(20, -1, -1)]
+    assert analysis.thin_anchor(fresh, fresh[0]["date"]) is False
+
+
+def test_overview_hides_change_based_on_a_single_old_sale(client):
+    today = date.today()
+    before = client.get("/analytics/overview?days=30").json()["stats"].get("index_members", 0)
+    with get_connection() as conn:
+        item_id = conn.execute("INSERT INTO items (name, price, change) VALUES ('Rare | Glove', 1, '0')").lastrowid
+        for ago, price in ((56, 176.64), (35, 178.0)):
+            conn.execute(
+                "INSERT INTO price_daily (item_id, date, price, volume, source, imported_at) "
+                "VALUES (?, ?, ?, 1, 'steam_history', ?)",
+                (item_id, (today - timedelta(days=ago)).isoformat(), price, today.isoformat()))
+        conn.execute("INSERT INTO price_history (item_id, recorded_at, price) VALUES (?, ?, 394.75)",
+                     (item_id, today.isoformat() + "T00:00:00+00:00"))
+    data = client.get("/analytics/overview?days=30").json()
+    row = next(r for r in data["items"] if r["item_id"] == item_id)
+    assert row["few_sales"] is True and row["change_percent"] is None
+    assert row["price"] == 394.75
+    assert data["stats"]["index_members"] == before

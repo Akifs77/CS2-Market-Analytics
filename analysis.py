@@ -38,6 +38,8 @@ MIN_TEST_ORIGINS = 20
 GAP_DAYS = 60
 # "N günlük değişim": kıyas günündeki fiyat en fazla bu kadar gün eski bir kayıttan gelebilir.
 CHANGE_TOLERANCE_DAYS = {1: 0, 7: 2, 30: 5, 90: 10, 365: 30}
+# Kıyas fiyatının arkasında 30 günde en az bu kadar Steam satışı olmalı (bkz. thin_anchor).
+MIN_ANCHOR_SALES = 5
 
 # Satış adedi eşikleri (günlük). Aynı skin Steam'de Skinport'takinin yaklaşık 5 katı
 # satılır; eşikler de 5 katıdır ki iki kaynak aynı skine aynı etiketi versin.
@@ -204,6 +206,23 @@ def regularize(series: list[dict]) -> list[tuple[date, float]]:
 # --------------------------------------------------
 # YARDIMCI İSTATİSTİK
 # --------------------------------------------------
+
+def thin_anchor(series: list[dict], day: date) -> bool:
+    """day günündeki fiyat birkaç tek tük satıştan mı geliyor?
+
+    Ayda bir iki kez satılan skinde (ör. nadir eldiven) tek ucuz satış kıyas fiyatı olunca
+    sahte bir "+%120" çıkar; böyle durumda değişim gösterilmez. Satış adedi yalnızca Steam
+    geçmişinde bilinir, adedi bilinmeyen kayıt az satış sayılmaz."""
+    k = bisect_right(series, day, key=lambda p: p["date"])
+    if not k or series[k - 1].get("source") != "steam_history" or series[k - 1].get("volume") is None:
+        return False
+    # Geçmiş o günden hemen önce başlıyorsa pencere ileri kayar, yine 30 gün kalır.
+    start = max(day - timedelta(days=30), series[0]["date"] - timedelta(days=1))
+    end = start + timedelta(days=30)
+    sales = sum(p.get("volume") or 0 for p in series
+                if start < p["date"] <= end and p.get("source") == "steam_history")
+    return sales < MIN_ANCHOR_SALES
+
 
 def _mean(values):
     return sum(values) / len(values) if values else None
@@ -407,6 +426,8 @@ def compute_metrics(series: list[dict], days: int, today: date | None = None,
         k = bisect_right(obs_dates, target)
         if (target - obs_dates[k - 1]).days > CHANGE_TOLERANCE_DAYS[days_back]:
             return None
+        if thin_anchor(series, target):
+            return None
         past = reg_prices[(target - regular[0][0]).days]
         return (reg_prices[-1] / past - 1) * 100 if past else None
 
@@ -509,7 +530,8 @@ def compute_metrics(series: list[dict], days: int, today: date | None = None,
         "last_price": _round(last_price),
         "change_percent": _round(
             # Tek kayıtla değişim bilinmez; %0 "fiyat oynamadı" demek olurdu.
-            (last_price / first_price - 1) * 100 if first_price and len(window) > 1 else None
+            (last_price / first_price - 1) * 100
+            if first_price and len(window) > 1 and not thin_anchor(series, window[0]["date"]) else None
         ),
         # Günlük getirilerin standart sapması (%).
         "volatility_percent": _round(
@@ -1242,7 +1264,7 @@ def _apply_events_and_explain(result, series, horizon, item_name, lang, data_sou
             "So the base forecast assumes the price stays the same; the range comes from daily volatility."))
 
     def change_back(days):
-        if len(regular) <= days:
+        if len(regular) <= days or thin_anchor(series, regular[-1 - days][0]):
             return None
         old = regular[-1 - days][1]
         return (regular[-1][1] / old - 1) * 100 if old else None

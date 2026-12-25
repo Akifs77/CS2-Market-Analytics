@@ -817,7 +817,7 @@ function ovCurrentPrice(row) {
 }
 
 function ovIsLowLiquidity(row) {
-    return row.avg_daily_volume !== null && row.avg_daily_volume !== undefined && row.avg_daily_volume < 1;
+    return row.few_sales || row.avg_daily_volume !== null && row.avg_daily_volume !== undefined && row.avg_daily_volume < 1;
 }
 
 function ovBadges(row) {
@@ -1716,7 +1716,7 @@ function renderAssetPerformance(rows) {
     assetPerformanceChart = null;
 
     const items = rows
-        .filter(row => Number.isFinite(Number(row.change_percent)))
+        .filter(row => row.change_percent !== null && Number.isFinite(Number(row.change_percent)))
         .map(row => ({ ...row, change_percent: Number(row.change_percent) }))
         .sort((a, b) => b.change_percent - a.change_percent);
 
