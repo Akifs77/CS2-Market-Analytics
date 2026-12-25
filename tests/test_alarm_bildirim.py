@@ -286,6 +286,7 @@ def test_bot_does_not_repeat_or_use_old_prices(client, monkeypatch):
     with get_connection() as conn:
         conn.execute("DELETE FROM bot_alerts")
         market_all._meta_set(conn, "market_fetched_at", "2026-01-01T00:00:00+00:00")
+    monkeypatch.setitem(market_all._state, "loaded_at", "2026-01-01T00:00:00+00:00" + "|")
     for chat in ("1", "2"):
         bots.alert_add("telegram", chat, chat, "X", "below", 6, "en")
     sent = []
@@ -299,6 +300,7 @@ def test_bot_does_not_repeat_or_use_old_prices(client, monkeypatch):
     assert bots.check_alerts() == 0 and sent == []       # tablo bayat
     with get_connection() as conn:
         market_all._meta_set(conn, "market_fetched_at", datetime.now(timezone.utc).isoformat())
+    monkeypatch.setitem(market_all._state, "loaded_at", datetime.now(timezone.utc).isoformat() + "|")
     with pytest.raises(RuntimeError):
         bots.check_alerts()
     sent.append("-")

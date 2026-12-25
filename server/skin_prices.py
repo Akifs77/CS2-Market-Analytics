@@ -6,7 +6,6 @@ Alarm ve envanter kayıtları skini iki yoldan biriyle gösterir:
 """
 
 from . import market_all
-from .db import get_connection
 from .schemas import MAX_SKIN_NAME as MAX_NAME
 from .skinport_fallback import MARKET_MAX_AGE_HOURS
 
@@ -34,8 +33,9 @@ def rows(names) -> dict:
 
 def fresh() -> bool:
     """Tablo alarm tetikleyecek kadar yeni mi? Günler öncesinin fiyatıyla bildirim gitmesin."""
-    with get_connection() as conn:
-        age = market_all._age_minutes(market_all._meta_get(conn, "market_fetched_at"))
+    if not ready():
+        return False
+    age = market_all.index_age_minutes()
     return age is not None and age <= MARKET_MAX_AGE_HOURS * 60
 
 

@@ -1138,6 +1138,17 @@ def _load_index(force: bool = False):
         _index_lock.release()
 
 
+def index_age_minutes():
+    """Bellekteki dizinin fiyatları kaç dakikalık? Dizin yoksa None.
+
+    Açılışta veritabanı yenilenmiş, bellekte ise bir süre daha kurulumla gelen (günler
+    öncesinin) dizini olabilir: "güncel fiyat" denmeden önce asıl buna bakılır."""
+    stamp = _state.get("loaded_at")
+    if _state.get("by_name") is None or not stamp:
+        return None
+    return _age_minutes(stamp.split("|")[0])
+
+
 def _index_stamp() -> str:
     with get_connection() as conn:
         fetched_at = _meta_get(conn, "market_fetched_at")

@@ -29,6 +29,7 @@ def env(monkeypatch):
     monkeypatch.setitem(market_all._state, "rows", rows)
     monkeypatch.setitem(market_all._state, "by_name", by_name)
     monkeypatch.setattr(market_all, "_load_index", lambda force=False: None)
+    monkeypatch.setitem(market_all._state, "loaded_at", datetime.now(timezone.utc).isoformat() + "|")
 
     def fake_search(q, limit=8, wear=None, variant=None):
         q = q.lower()

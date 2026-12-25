@@ -56,11 +56,10 @@ def init_tables() -> None:
 def _market_row(market_hash_name: str) -> dict | None:
     try:
         from . import market_all
-        with get_connection() as conn:
-            age = market_all._age_minutes(market_all._meta_get(conn, "market_fetched_at"))
+        market_all._load_index()
+        age = market_all.index_age_minutes()
         if age is None or age > MARKET_MAX_AGE_HOURS * 60:
             return None      # ör. tohumdaki günler öncesi: şimdiki zamanla kaydedilmesin
-        market_all._load_index()
         return (market_all._state.get("by_name") or {}).get(market_hash_name)
     except Exception:
         return None

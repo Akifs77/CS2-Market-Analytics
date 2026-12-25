@@ -196,3 +196,19 @@ def test_estimate_starts_from_the_last_real_steam_price(client, monkeypatch):
     assert sf.estimate(item_id, "x")["price"] == pytest.approx(394.75, abs=0.05)
     row["avg_7d"] = 171.26                     # Skinport %10 artınca tahmin de artar, oran sabit kalır
     assert sf.estimate(item_id, "x")["price"] == pytest.approx(434.2, abs=0.3)
+
+
+def test_old_index_in_memory_is_not_a_current_price(monkeypatch):
+    """Açılışta tablo yenilenmiş ama dizin hâlâ kurulumla gelense fiyat ve alarm üretilmez (25.12.2026)."""
+    from datetime import datetime, timezone
+    from server import market_all, skin_prices, skinport_fallback as sf
+    from server.db import get_connection
+    now = datetime.now(timezone.utc).isoformat()
+    with get_connection() as conn:
+        market_all._meta_set(conn, "market_fetched_at", now)
+    monkeypatch.setattr(market_all, "_load_index", lambda force=False: None)     # yeni dizin hâlâ kuruluyor
+    monkeypatch.setitem(market_all._state, "by_name", {"X": {"price": 80.85, "avg_7d": 80.85}})
+    monkeypatch.setitem(market_all._state, "loaded_at", "2026-01-01T00:00:00+00:00|x")
+    assert sf._market_row("X") is None and skin_prices.fresh() is False
+    monkeypatch.setitem(market_all._state, "loaded_at", now + "|x")
+    assert sf._market_row("X")["price"] == 80.85 and skin_prices.fresh() is True
