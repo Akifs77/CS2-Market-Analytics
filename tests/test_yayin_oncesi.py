@@ -191,5 +191,8 @@ def test_estimate_starts_from_the_last_real_steam_price(client, monkeypatch):
     row = {"price": 160.0, "avg_7d": 155.69, "avg_30d": 155.69}
     monkeypatch.setattr(sf, "_market_row", lambda name: row)
     assert sf.estimate(item_id, "x")["price"] == pytest.approx(394.75, abs=0.05)
+    with get_connection() as conn:             # eski sürümün 2'de kestiği oran
+        conn.execute("UPDATE skinport_ratio SET ratio = 2.0 WHERE item_id = ?", (item_id,))
+    assert sf.estimate(item_id, "x")["price"] == pytest.approx(394.75, abs=0.05)
     row["avg_7d"] = 171.26                     # Skinport %10 artınca tahmin de artar, oran sabit kalır
     assert sf.estimate(item_id, "x")["price"] == pytest.approx(434.2, abs=0.3)

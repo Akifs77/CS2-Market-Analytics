@@ -125,14 +125,18 @@ def _matches(saved, fresh) -> bool:
     """Kayıtlı oran en az bu gerçek fiyat kadar yeni ve aynı fiyattan mı hesaplanmış?"""
     price, day = fresh
     saved_day = saved["steam_last_date"] or ""
-    return saved_day > day or (
-        saved_day == day and abs(float(saved["steam_ref"] or 0) / price - 1) < 0.001)
+    if saved_day != day:
+        return saved_day > day
+    steam, skin = float(saved["steam_ref"] or 0), float(saved["skinport_ref"] or 0)
+    # Eski sürüm oranı 2'de kesiyordu; öyle kaydedilmiş oran da yeniden hesaplanır.
+    return (abs(steam / price - 1) < 0.001 and skin > 0
+            and abs(float(saved["ratio"]) / _seen_ratio(steam, skin) - 1) < 0.001)
 
 
 def ratio_for(item_id: int, market_hash_name: str, row: dict) -> float:
     with get_connection() as conn:
         saved = conn.execute(
-            "SELECT ratio, steam_ref, steam_last_date FROM skinport_ratio WHERE item_id = ?",
+            "SELECT ratio, steam_ref, skinport_ref, steam_last_date FROM skinport_ratio WHERE item_id = ?",
             (item_id,)).fetchone()
         # Yedi günün ortancası, fiyat yeni sıçradıysa eski seviyede kalır: başlıkta
         # 279 $, aynı günün grafiğinde 395 $ görünüyordu.
