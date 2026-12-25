@@ -99,11 +99,11 @@
                 </button>
             </div>
             <div class="sp-subs" data-group="piyasa" hidden>
-                <button type="button" class="nav-tab active" data-tab="overview" data-in="piyasa">Genel Bakış</button>
+                <button type="button" class="nav-tab active" data-tab="overview" data-in="piyasa">Genel bakış</button>
                 <button type="button" class="nav-tab" data-tab="market" data-in="skinler">Tüm skinler</button>
                 <button type="button" class="nav-tab" data-tab="inventory" data-in="envanter">Envanter</button>
                 <button type="button" class="nav-tab" data-tab="compare" data-in="araclar">Karşılaştır</button>
-                <button type="button" class="nav-tab" data-tab="history" data-in="araclar">Fiyat Geçmişi</button>
+                <button type="button" class="nav-tab" data-tab="history" data-in="araclar">Fiyat geçmişi</button>
                 <button type="button" class="nav-tab" data-tab="forecast" data-in="araclar">Tahmin</button>
                 <button type="button" class="nav-tab" data-tab="alerts" data-in="envanter">Alarmlar</button>
                 <button type="button" class="nav-tab" data-tab="explorer" data-in="skinler">Keşfet</button>
@@ -125,20 +125,6 @@
             <!-- SOL PANEL: kişisel hızlı erişim (kolaylik.js doldurur) -->
             <aside class="ov-side ov-side-left" aria-label="Hızlı erişim">
 
-                <div class="kl-card kl-tips" id="klTips" hidden>
-                    <div class="kl-card-head">
-                        <h3>İpuçları</h3>
-                        <button type="button" class="kl-x" id="klTipsClose" title="Kapat">×</button>
-                    </div>
-                    <ul class="kl-tip-list">
-                        <li><kbd>/</kbd> ile her yerden skin ara</li>
-                        <li><kbd>1</kbd>–<kbd>9</kbd> ile sekmeler arasında geç</li>
-                        <li>Kartlardaki ☆ ile favorilere ekle, burada takip et</li>
-                        <li><kbd>?</kbd> tüm kısayolları gösterir</li>
-                    </ul>
-                    <button type="button" class="kl-btn kl-btn-wide" id="klTipsOk">Anladım</button>
-                </div>
-
                 <div class="kl-card">
                     <div class="kl-card-head">
                         <h3>Favorilerim</h3>
@@ -153,18 +139,6 @@
                         <button type="button" class="kl-link" id="klRecentClear">Temizle</button>
                     </div>
                     <ul class="kl-list" id="klRecentList"><li class="kl-empty">Henüz bir skine bakmadın.</li></ul>
-                </div>
-
-                <div class="kl-card">
-                    <div class="kl-card-head"><h3>Hızlı işlemler</h3></div>
-                    <div class="kl-actions">
-                        <button type="button" class="kl-act" data-kl-action="search">Skin ara</button>
-                        <button type="button" class="kl-act" data-kl-action="alert">Alarm kur</button>
-                        <button type="button" class="kl-act" data-kl-action="inventory">Envantere ekle</button>
-                        <button type="button" class="kl-act" data-kl-action="compare">Karşılaştır</button>
-                        <button type="button" class="kl-act" data-kl-action="csv">Tabloyu indir (CSV)</button>
-                        <button type="button" class="kl-act" data-kl-action="share">Linki kopyala</button>
-                    </div>
                 </div>
 
             </aside>
@@ -192,7 +166,7 @@
                 <div class="terminal-section-heading ov-heading">
                     <div>
                         <span class="eyebrow">PİYASA ZEKASI</span>
-                        <h2>Piyasa Özeti</h2>
+                        <h2>Piyasa özeti</h2>
                     </div>
 
                     <div class="ov-heading-right">
@@ -314,7 +288,7 @@
                 <div class="market-movers-grid ov-movers">
                     <div class="mover-panel">
                         <div class="panel-heading">
-                            <h3>En Çok Yükselenler</h3>
+                            <h3>En çok yükselenler</h3>
                             <span class="positive-label">▲ <span class="ov-period-label">30G</span></span>
                         </div>
                         <div id="topGainers" class="ov-mover-list"></div>
@@ -322,7 +296,7 @@
 
                     <div class="mover-panel">
                         <div class="panel-heading">
-                            <h3>En Çok Düşenler</h3>
+                            <h3>En çok düşenler</h3>
                             <span class="negative-label">▼ <span class="ov-period-label">30G</span></span>
                         </div>
                         <div id="topLosers" class="ov-mover-list"></div>
@@ -334,7 +308,7 @@
                     <div class="overview-chart-heading">
                         <div>
                             <span class="eyebrow">TÜM TAKİP EDİLENLER</span>
-                            <h3>Piyasa Tablosu</h3>
+                            <h3>Takip edilen skinler</h3>
                         </div>
                         <span class="chart-type-label">SIRALAMAK İÇİN SÜTUNA TIKLA</span>
                     </div>
@@ -366,7 +340,7 @@
                         <div class="overview-chart-heading">
                             <div>
                                 <span class="eyebrow">SKİN PERFORMANSI</span>
-                                <h3>Performans Sıralaması</h3>
+                                <h3>Performans sıralaması</h3>
                             </div>
                             <span class="chart-type-label">DEĞİŞİM · <span class="ov-period-label">30G</span></span>
                         </div>
@@ -385,7 +359,7 @@
 
                 <div class="kl-card">
                     <div class="kl-card-head">
-                        <h3>Hızlı bilgi</h3>
+                        <h3>Takip listesinin özeti</h3>
                         <span class="kl-count"><span class="ov-period-label">30G</span></span>
                     </div>
                     <div class="kl-quick">
@@ -405,21 +379,6 @@
                         </div>
                     </div>
                 </div>
-
-                    <div class="overview-chart-card kl-card kl-sentiment">
-                        <div class="overview-chart-heading">
-                            <div>
-                                <span class="eyebrow">PİYASA DUYARLILIĞI</span>
-                                <h3>Yükselen ve Düşen</h3>
-                            </div>
-                            <span class="chart-type-label"><span class="ov-period-label">30G</span></span>
-                        </div>
-                        <div class="overview-doughnut-wrapper ov-sentiment-wrapper">
-                            <canvas id="marketSentimentChart"></canvas>
-                            <div class="ov-doughnut-center" id="ovSentimentCenter"></div>
-                        </div>
-                        <div class="ov-legend" id="ovSentimentLegend"></div>
-                    </div>
 
                 <div class="kl-card">
                     <div class="kl-card-head">
@@ -502,7 +461,7 @@
                 </div>
 
                 <p class="section-description">
-                    Takip listesinden bağımsız olarak bütün skinler: güncel fiyat, değişim, hacim, 30 günlük tahmin ve sinyal. Yukarıdaki arama çubuğu bu tabloyu da filtreler; bir satıra tıklayınca detaylı analiz açılır.
+                    Skinport'ta satılan bütün skinler. Satıra tıklayınca fiyat geçmişi ve tahmini açılır.
                 </p>
 
                 <!-- Arama kutusu artık sayfanın üstünde (#searchInput) ve bu tabloyu da süzer; #maSearch market-all.js için duruyor. -->
@@ -522,7 +481,7 @@
                         <button type="button" data-wear="Battle-Scarred">BS</button>
                     </div>
                     <select id="maWear" hidden>
-                        <option value="">Tüm Aşınmalar</option>
+                        <option value="">Tüm aşınmalar</option>
                         <option value="Factory New">Factory New</option>
                         <option value="Minimal Wear">Minimal Wear</option>
                         <option value="Field-Tested">Field-Tested</option>
@@ -536,7 +495,7 @@
                         <option value="souvenir">Souvenir</option>
                     </select>
                     <select id="maCategory" title="Kategori">
-                        <option value="">Tüm Kategoriler</option>
+                        <option value="">Tüm kategoriler</option>
                         <option value="Rifles">Tüfekler</option>
                         <option value="Pistols">Tabancalar</option>
                         <option value="SMGs">Hafif makineliler</option>
@@ -545,7 +504,7 @@
                         <option value="Gloves">Eldivenler</option>
                     </select>
                     <select id="maRarity" title="Nadirlik">
-                        <option value="">Tüm Nadirlikler</option>
+                        <option value="">Tüm nadirlikler</option>
                         <option value="Consumer Grade">Consumer Grade</option>
                         <option value="Industrial Grade">Industrial Grade</option>
                         <option value="Mil-Spec Grade">Mil-Spec Grade</option>
@@ -648,7 +607,7 @@
                 </div>
 
                 <p class="section-description">
-                    Kontrata gireceğin skinleri ekle. Site her skinin koleksiyonuna göre çıkabilecek skinleri, çıkma ihtimallerini, çıkacak aşınmayı ve güncel fiyatlarla ortalama getiriyi hesaplar. Kontratın tarayıcında saklanır.
+                    Kontrata koyacağın skinleri ekle; ne çıkabileceğini, ihtimalini ve komisyondan sonra ortalama ne kazandıracağını gör. Kontratın bu tarayıcıda saklanır.
                 </p>
 
                 <div class="tu-controls">
@@ -708,7 +667,7 @@
                         <div class="tu-out-wrap">
                             <table class="tu-out" id="tuOut">
                                 <thead>
-                                    <tr><th>Çıkabilecek skin</th><th class="num">İhtimal</th><th class="num">Aşınma</th><th class="num">Fiyat</th><th class="num">Kâr / Zarar</th></tr>
+                                    <tr><th>Çıkabilecek skin</th><th class="num">İhtimal</th><th class="num">Aşınma</th><th class="num">Fiyat</th><th class="num">Kâr / zarar</th></tr>
                                 </thead>
                                 <tbody id="tuOutBody">
                                     <tr><td colspan="5" class="tu-empty">Kontrat dolunca çıkabilecek skinler burada listelenir.</td></tr>
@@ -782,7 +741,7 @@
                 </div>
 
                 <p class="section-description">
-                    Bütün CS2 kasaları: güncel fiyat, değişim, satış hacmi, 30 günlük tahmin ve sinyal. Silah kasalarında içerikteki skinlerin güncel fiyatlarıyla kasa açma analizi de yapılır. Bir satıra tıklayınca detaylı analiz açılır.
+                    Her kasanın fiyatı ve silah kasalarını açınca ortalama ne kadarının geri geldiği. Satıra tıklayınca ayrıntısı açılır.
                 </p>
 
                 <div class="mp-kpis cs-kpis">
@@ -873,12 +832,12 @@
                 <div class="terminal-section-heading">
                     <div>
                         <span class="eyebrow">GÖRELİ PERFORMANS</span>
-                        <h2>Skin Karşılaştırma</h2>
+                        <h2>Skin karşılaştırma</h2>
                     </div>
                 </div>
 
                 <p class="section-description">
-                    Herhangi iki CS2 skinini karşılaştır: performans, fiyat hareketleri ve oynaklık.
+                    İki skin seç, aynı dönemde fiyatları nasıl değişmiş gör.
                 </p>
 
                 <div class="comparison-controls">
@@ -924,15 +883,10 @@
 
                 <div class="comparison-chart-container">
                     <div class="comparison-chart-heading">
-                        <h3>Performans Karşılaştırması</h3>
+                        <h3>Performans karşılaştırması</h3>
                         <span>Başlangıç fiyatından yüzde değişim</span>
                     </div>
                     <canvas id="comparisonChart"></canvas>
-                </div>
-
-                <div class="comparison-volatility">
-                    <h3>Piyasa Oynaklığı</h3>
-                    <div id="volatilityCards" class="volatility-cards"></div>
                 </div>
 
                 <!-- FULL CATALOG SKIN COMPARISON -->
@@ -941,13 +895,12 @@
                     <div class="terminal-section-heading">
                         <div>
                             <span class="eyebrow">TÜM CS2 VERİTABANI</span>
-                            <h2>Katalog Karşılaştırma</h2>
+                            <h2>Özellik karşılaştırma</h2>
                         </div>
-                        <span class="data-label">2.246+ SKİN</span>
                     </div>
 
                     <p class="section-description">
-                        Tüm CS2 kataloğundaki silah skinlerini, bıçakları ve eldivenleri karşılaştır.
+                        Nadirlik, float aralığı, koleksiyon ve kasa bilgisi yan yana.
                     </p>
 
                     <div class="comparison-selects">
@@ -991,12 +944,12 @@
                 <div class="terminal-section-heading">
                     <div>
                         <span class="eyebrow">GEÇMİŞ VERİ</span>
-                        <h2>Fiyat Geçmişi</h2>
+                        <h2>Fiyat geçmişi</h2>
                     </div>
                 </div>
 
                 <p class="section-description">
-                    Herhangi bir CS2 skininin geçmiş fiyat hareketlerini incele.
+                    Skini ve dönemi seç; grafiği, en düşük ve en yüksek fiyatı gör.
                 </p>
 
                 <div class="price-history-controls">
@@ -1020,7 +973,7 @@
                     </div>
 
                     <button id="loadPriceHistoryButton" type="button">
-                        FİYATI ANALİZ ET
+                        Fiyatı göster
                     </button>
                 </div>
 
@@ -1030,30 +983,30 @@
 
                 <div class="price-history-stats">
                     <div class="history-stat-card">
-                        <h3>Başlangıç Fiyatı</h3>
+                        <h3>Başlangıç fiyatı</h3>
                         <p id="historyFirstPrice">--</p>
                     </div>
                     <div class="history-stat-card">
-                        <h3>Güncel Fiyat</h3>
+                        <h3>Güncel fiyat</h3>
                         <p id="historyLastPrice">--</p>
                     </div>
                     <div class="history-stat-card">
-                        <h3>En Yüksek Fiyat</h3>
+                        <h3>En yüksek fiyat</h3>
                         <p id="historyHighestPrice">--</p>
                     </div>
                     <div class="history-stat-card">
-                        <h3>En Düşük Fiyat</h3>
+                        <h3>En düşük fiyat</h3>
                         <p id="historyLowestPrice">--</p>
                     </div>
                     <div class="history-stat-card">
-                        <h3>Fiyat Değişimi</h3>
+                        <h3>Fiyat değişimi</h3>
                         <p id="historyChange">--</p>
                     </div>
                 </div>
 
                 <div class="price-history-chart-container">
                     <div class="price-history-chart-heading">
-                        <h3>Geçmiş Fiyat Hareketi</h3>
+                        <h3>Geçmiş fiyat hareketi</h3>
                         <span id="priceHistorySource">STEAM MARKET · USD</span>
                     </div>
                     <div class="ph-chart-box">
@@ -1076,12 +1029,12 @@
                     <div class="terminal-section-heading">
                         <div>
                             <span class="eyebrow">TAHMİN ANALİTİĞİ</span>
-                            <h2>Fiyat Tahmini</h2>
+                            <h2>Fiyat tahmini</h2>
                         </div>
                     </div>
 
                     <p class="section-description">
-                        Geçmiş piyasa verisiyle gelecekteki fiyatları tahmin et.
+                        Geçmiş satışlara bakarak olası fiyat aralığını gösterir. Kesin sonuç değildir.
                     </p>
 
                     <div class="prediction-controls">
@@ -1096,7 +1049,7 @@
                         </select>
 
                         <button id="loadPredictionButton">
-                            TAHMİN OLUŞTUR
+                            Tahmini göster
                         </button>
                     </div>
 
@@ -1104,19 +1057,19 @@
 
                     <div class="prediction-stats">
                         <div class="stat-card">
-                            <h3>Güncel Fiyat</h3>
+                            <h3>Güncel fiyat</h3>
                             <p id="forecastCurrentPrice">--</p>
                         </div>
                         <div class="stat-card">
-                            <h3>Beklenen Fiyat</h3>
+                            <h3>Beklenen fiyat</h3>
                             <p id="forecastExpectedPrice">--</p>
                         </div>
                         <div class="stat-card">
-                            <h3>Beklenen Değişim</h3>
+                            <h3>Beklenen değişim</h3>
                             <p id="forecastChange">--</p>
                         </div>
                         <div class="stat-card">
-                            <h3>Tahmin Modeli</h3>
+                            <h3>Tahmin modeli</h3>
                             <p id="forecastModel">--</p>
                         </div>
                     </div>
@@ -1161,65 +1114,24 @@
 
                     <div class="stats-grid">
                         <div class="stat-card">
-                            <span>Ortalama Mutlak Hata</span>
+                            <span>Ortalama hata</span>
                             <strong id="accuracyMAE">-</strong>
                         </div>
                         <div class="stat-card">
-                            <span>Karesel Ortalama Hata</span>
-                            <strong id="accuracyRMSE">-</strong>
-                        </div>
-                        <div class="stat-card">
-                            <span>Ortalama Yüzde Hata</span>
+                            <span>Yüzde olarak hata</span>
                             <strong id="accuracyMAPE">-</strong>
                         </div>
                         <div class="stat-card">
-                            <span>Yön İsabeti</span>
+                            <span>Yön isabeti</span>
                             <strong id="accuracyScore">-</strong>
                         </div>
-                        </div>
-
-                    <details class="lt-more">
-                        <summary>Detaylı metrikler</summary>
-                        <div class="stats-grid">
                         <div class="stat-card">
-                            <span>Değerlendirilen Tahmin</span>
-                            <strong id="accuracyCount">-</strong>
-                        </div>
-                        <div class="stat-card">
-                            <span>Doğru Yön Tahmini</span>
-                            <strong id="accuracyCorrectDirections">-</strong>
-                        </div>
-                        <div class="stat-card">
-                            <span>Basit Model (Sabit Fiyat) MAE</span>
+                            <span>"Fiyat aynı kalır" deseydik hata</span>
                             <strong id="accuracyNaiveMAE">-</strong>
                         </div>
-                        <div class="stat-card">
-                            <span>En Büyük Tahmin Hatası</span>
-                            <strong id="accuracyMaxError">-</strong>
-                        </div>
-                        <div class="stat-card">
-                            <span>Medyan Mutlak Hata</span>
-                            <strong id="accuracyMedianError">-</strong>
-                        </div>
-                        <div class="stat-card">
-                            <span>Model ve Basit Model</span>
-                            <strong id="accuracyBaseline">-</strong>
-                        </div>
-                        <div class="stat-card">
-                            <span>Model Güvenilirliği</span>
-                            <strong id="accuracyReliability">-</strong>
-                        </div>
-                        </div>
-                    </details>
-
-                    <div class="chart-container">
-                        <canvas id="accuracyChart"></canvas>
                     </div>
 
-                    <div class="chart-container">
-                        <h3>Fiyat Yönü Tahmini</h3>
-                        <canvas id="directionAccuracyChart"></canvas>
-                    </div>
+                    <div id="accuracyModels" class="acc-models"></div>
 
                 </section>
 
@@ -1234,9 +1146,8 @@
                 <div class="terminal-section-heading">
                     <div>
                         <span class="eyebrow">OTOMATİK TAKİP</span>
-                        <h2>Fiyat Alarmları</h2>
+                        <h2>Fiyat alarmları</h2>
                     </div>
-                    <span class="data-label">ALARM YÖNETİMİ</span>
                 </div>
 
                 <p class="section-description">
@@ -1341,7 +1252,7 @@
                 <div class="notification-history-heading">
                     <div>
                         <span class="eyebrow">ALARM KAYITLARI</span>
-                        <h2>Bildirim Geçmişi</h2>
+                        <h2>Bildirim geçmişi</h2>
                     </div>
 
                     <button id="refreshHistoryButton" type="button">
@@ -1397,8 +1308,7 @@
                 </div>
 
                 <p class="section-description">
-                    Sahip olduğun skinleri ve alış fiyatını gir, güncel değer ve kâr/zarar otomatik hesaplansın.
-                    Her skini arayıp ekleyebilirsin; takip edilmeyenlerin fiyatı Skinport'tan gelir. Bütün envanterini tek seferde görmek için E-sporcular sekmesinde Steam profilini analiz et.
+                    Skini ve kaça aldığını yaz; bugünkü değerini ve kârını gör. Her skini arayıp ekleyebilirsin; takip edilmeyenlerin fiyatı Skinport'tan gelir. Steam envanterinin tamamı için E-sporcular sekmesindeki profil kutusunu kullan.
                 </p>
 
                 <div class="x-inv-summary" id="invSummary">
@@ -1455,7 +1365,7 @@
                                 <th>Güncel</th>
                                 <th>Maliyet</th>
                                 <th>Değer</th>
-                                <th>Kâr / Zarar</th>
+                                <th>Kâr / zarar</th>
                                 <th></th>
                             </tr>
                         </thead>
@@ -1477,7 +1387,7 @@
                         <h2>Bütçene göre loadout</h2>
                     </div>
                 </div>
-                <p class="section-description">Bütçeni yaz; site bıçak, eldiven, tüfek ve tabancalar için bütçeye sığan, en çok alınıp satılan ve değerli skinlerden bir set kurar. Beğenmediğin parçayı yanındaki seçenekle değiştirebilirsin.</p>
+                <p class="section-description">Bütçeni yaz, sığan skinlerden bir set çıksın. Beğenmediğin parçayı altındaki listeden değiştir.</p>
 
                 <form class="lo-form" id="loForm">
                     <label class="lo-budget">Bütçe ($)
@@ -1500,8 +1410,8 @@
                         <select id="loWear">
                             <option value="any">Hepsi</option>
                             <option value="ft">Field-Tested ve üstü</option>
-                            <option value="clean">Factory New / Minimal Wear</option>
-                            <option value="fn">Sadece Factory New</option>
+                            <option value="clean">Factory new / minimal wear</option>
+                            <option value="fn">Sadece factory new</option>
                         </select>
                     </label>
                     <label class="tu-check"><input type="checkbox" id="loKnife" checked> Bıçak</label>
@@ -1520,12 +1430,12 @@
                 <div class="terminal-section-heading">
                     <div>
                         <span class="eyebrow">CS2 SKİN VERİTABANI</span>
-                        <h2>Skin Kataloğu</h2>
+                        <h2>Skin kataloğu</h2>
                     </div>
                 </div>
 
                 <p class="section-description">
-                    CS2 piyasasındaki silah, bıçak ve eldiven desenlerini keşfet.
+                    Oyundaki bütün desenler. Kategoriye, nadirliğe ve aşınmaya göre süz.
                 </p>
 
                 <div class="catalog-controls">
@@ -1538,14 +1448,14 @@
                     >
 
                     <select id="catalogCategoryFilter">
-                        <option value="">Tüm Kategoriler</option>
-                        <option value="weapon">Silah Skinleri</option>
+                        <option value="">Tüm kategoriler</option>
+                        <option value="weapon">Silah skinleri</option>
                         <option value="knife">Bıçaklar</option>
                         <option value="glove">Eldivenler</option>
                     </select>
 
                     <select id="catalogRarityFilter">
-                        <option value="">Tüm Nadirlikler</option>
+                        <option value="">Tüm nadirlikler</option>
                         <option value="Consumer Grade">Consumer Grade</option>
                         <option value="Industrial Grade">Industrial Grade</option>
                         <option value="Mil-Spec">Mil-Spec</option>
@@ -1557,7 +1467,7 @@
                     </select>
 
                     <select id="catalogWearFilter">
-                        <option value="">Tüm Aşınmalar</option>
+                        <option value="">Tüm aşınmalar</option>
                         <option value="Factory New">Factory New</option>
                         <option value="Minimal Wear">Minimal Wear</option>
                         <option value="Field-Tested">Field-Tested</option>
@@ -1566,14 +1476,14 @@
                     </select>
 
                     <select id="catalogStatTrakFilter">
-                        <option value="">Tüm StatTrak Seçenekleri</option>
+                        <option value="">Tüm StatTrak seçenekleri</option>
                         <option value="true">Sadece StatTrak</option>
                         <option value="false">StatTrak olmayanlar</option>
                     </select>
 
                     <select id="catalogSouvenirFilter">
-                        <option value="">Tüm Hatıra Seçenekleri</option>
-                        <option value="true">Sadece Hatıra</option>
+                        <option value="">Tüm hatıra seçenekleri</option>
+                        <option value="true">Sadece hatıra</option>
                         <option value="false">Hatıra olmayanlar</option>
                     </select>
 
@@ -1672,7 +1582,7 @@
                 <div class="terminal-section-heading">
                     <div>
                         <span class="eyebrow">PRO OYUNCULAR · ENVANTER ANALİZİ</span>
-                        <h2>E-sporcu Envanterleri</h2>
+                        <h2>E-sporcu envanterleri</h2>
                     </div>
                     <div class="ma-head-right">
                         <span class="ma-status" id="prStatus">Yükleniyor...</span>
@@ -1680,7 +1590,7 @@
                 </div>
 
                 <p class="section-description">
-                    HLTV dünya sıralamasındaki ilk 10 takımın bütün oyuncularının maçlarda kullandığı skinler ve güncel değerleri. Bir oyuncuya tıklayınca tüm skinleri açılır, skine tıklayınca fiyat analizi gelir. Aşağıdaki kutuya herhangi bir Steam profili yazarak o envanterin değerini de hesaplayabilirsiniz.
+                    HLTV ilk 10'daki oyuncuların maçlarda kullandığı skinler ve bugünkü fiyatları. Oyuncuya tıklayınca bütün skinleri açılır.
                 </p>
 
                 <form class="pr-inv-box" id="prInvForm" autocomplete="off">

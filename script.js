@@ -12,11 +12,8 @@ let filteredItems = [];
 let comparisonChart = null;
 let priceHistoryChart = null;
 let predictionChart = null;
-let accuracyChart = null;
-let directionAccuracyChart = null;
 
 let portfolioDistributionChart = null;
-let marketSentimentChart = null;
 let assetPerformanceChart = null;
 
 let selectedCatalogItem = null;
@@ -1017,7 +1014,6 @@ function renderOverview(data, summary) {
     }
 
     renderMarketIndex(data);
-    renderMarketSentiment(rows, data.breadth);
     renderPortfolioDistribution(rows);
     renderAssetPerformance(rows);
 }
@@ -1162,6 +1158,90 @@ function destroyChart(chart) {
     if (chart) {
         chart.destroy();
     }
+}
+
+/* ---------- Karşılaştırma / geçmiş / tahmin grafikleri ----------
+   Üçü de skin sayfasındaki grafiklerle aynı kalıbı kullanır: hazır renk ve
+   lejant kutusu yok, kısa tarih, sağda para ya da yüzde. */
+
+function ipText(tr, en) {
+    return document.documentElement.lang === "en" ? en : tr;
+}
+
+function chartInk(name) {
+    const light = document.documentElement.dataset.theme === "light";
+    return {
+        first: light ? "#8a6a00" : "#f5c518",
+        second: light ? "#2b3038" : "#e9edf2",
+        band: light ? "rgba(138, 106, 0, 0.16)" : "rgba(245, 197, 24, 0.14)"
+    }[name];
+}
+
+function shortDay(day, style = "short") {
+    const options = {
+        short: { day: "numeric", month: "short" },
+        month: { month: "short", year: "2-digit" },
+        full: { day: "numeric", month: "long", year: "numeric" }
+    }[style];
+    return new Date(`${day}T00:00:00Z`).toLocaleDateString(
+        ipText("tr-TR", "en-GB"), { ...options, timeZone: "UTC" });
+}
+
+function plainLine(label, data, ink, extra = {}) {
+    return {
+        label,
+        data,
+        borderColor: () => chartInk(ink),
+        backgroundColor: () => chartInk(ink),
+        borderWidth: 1.8,
+        pointRadius: 0,
+        pointHoverRadius: 4,
+        tension: 0,
+        spanGaps: true,
+        ...extra
+    };
+}
+
+function plainLineChart(canvas, days, datasets, formatValue, formatTick = formatValue) {
+    const long = days.length > 330;
+    return new Chart(canvas, {
+        type: "line",
+        data: { labels: days, datasets },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            animation: false,
+            interaction: { intersect: false, mode: "index" },
+            plugins: {
+                legend: { display: false },
+                tooltip: {
+                    filter: item => !item.dataset.silent && item.raw !== null,
+                    callbacks: {
+                        title: items => items.length ? shortDay(days[items[0].dataIndex], "full") : "",
+                        label: context => `${context.dataset.label}: ${formatValue(context.raw)}`
+                    }
+                }
+            },
+            scales: {
+                x: {
+                    ticks: {
+                        color: "#a0a0a0", maxTicksLimit: 7, maxRotation: 0, autoSkipPadding: 16,
+                        callback: (value, index) => shortDay(days[index], long ? "month" : "short")
+                    },
+                    grid: { display: false }
+                },
+                y: {
+                    position: "right",
+                    ticks: { color: "#a0a0a0", maxTicksLimit: 6, callback: formatTick },
+                    grid: { color: "rgba(255,255,255,0.07)" }
+                }
+            }
+        }
+    });
+}
+
+function priceTick(value) {
+    return `$${Number(value).toLocaleString("en-US", { maximumFractionDigits: value < 10 ? 2 : value < 100 ? 1 : 0 })}`;
 }
 
 /* ---------- Takip edilen skin endeksi ----------
@@ -1560,78 +1640,6 @@ function renderMarketIndex(data) {
     }
 }
 
-function renderMarketSentiment(rows, breadth) {
-    const canvas = $("marketSentimentChart");
-    if (!canvas) return;
-
-    destroyChart(marketSentimentChart);
-    marketSentimentChart = null;
-
-    let rising, falling, flat;
-
-    if (breadth) {
-        ({ rising, falling, flat } = breadth);
-    } else {
-        rising = rows.filter(row => Number(row.change_percent) > 0).length;
-        falling = rows.filter(row => Number(row.change_percent) < 0).length;
-        flat = rows.length - rising - falling;
-    }
-
-    const total = rising + falling + flat;
-    const center = $("ovSentimentCenter");
-    const legend = $("ovSentimentLegend");
-
-    if (total === 0) {
-        if (center) center.innerHTML = "";
-        if (legend) legend.innerHTML = "";
-        return;
-    }
-
-    const risingShare = Math.round((rising / total) * 100);
-
-    if (center) {
-        center.innerHTML = `<strong class="${risingShare >= 50 ? "positive" : "negative"}">${risingShare}%</strong><small>RISING</small>`;
-    }
-
-    if (legend) {
-        legend.innerHTML = [
-            ["Rising", rising, OV_COLORS.green],
-            ["Falling", falling, OV_COLORS.red],
-            ["Flat (±0.5%)", flat, OV_COLORS.gray]
-        ].map(([label, count, color]) => `
-            <span><i style="background:${color}"></i>${label}<b>${count}</b></span>
-        `).join("");
-    }
-
-    marketSentimentChart = new Chart(canvas, {
-        type: "doughnut",
-        data: {
-            labels: ["Rising", "Falling", "Flat"],
-            datasets: [{
-                data: [rising, falling, flat],
-                backgroundColor: [OV_COLORS.green, OV_COLORS.red, OV_COLORS.gray],
-                borderColor: OV_COLORS.panel,
-                borderWidth: 3,
-                hoverOffset: 6
-            }]
-        },
-        options: {
-            responsive: true,
-            maintainAspectRatio: false,
-            cutout: "72%",
-            plugins: {
-                legend: { display: false },
-                tooltip: {
-                    ...ovTooltipDefaults(),
-                    callbacks: {
-                        label: context => `${context.label}: ${context.raw} skins`
-                    }
-                }
-            }
-        }
-    });
-}
-
 function renderPortfolioDistribution(rows) {
     const canvas = $("portfolioDistributionChart");
     if (!canvas) return;
@@ -1846,13 +1854,7 @@ async function compareItems() {
 
         displayComparisonCards(data);
         displayComparisonChart(data);
-        displayVolatility(data);
-
-        setMessage(
-            "comparisonMessage",
-            `Comparison completed. Best performer: ${data.best_performer || "Not available"}`,
-            "success"
-        );
+        setMessage("comparisonMessage", "", "success");
 
     } catch (error) {
         setMessage(
@@ -2072,36 +2074,38 @@ async function compareCatalogSkins() {
 }
 
 // MARKET COMPARISON RESULTS
+// Çizgi rengi satırın başında durur: tablo aynı zamanda grafiğin lejantıdır.
 function displayComparisonCards(data) {
     const container = $("comparisonCards");
 
     if (!container) return;
 
-    container.innerHTML = (data.items || []).map(item => `
-        <div class="comparison-card">
-            <h3>${escapeHTML(item.name)}</h3>
+    const percent = value => value == null ? "–" : `${Number(value).toFixed(2)}%`;
+    const direction = value => value > 0 ? "positive" : value < 0 ? "negative" : "";
 
-            <p>
-                First Price:
-                <strong>${formatPrice(item.first_price)}</strong>
-            </p>
-
-            <p>
-                Last Price:
-                <strong>${formatPrice(item.last_price)}</strong>
-            </p>
-
-            <p>
-                Change:
-                <strong>${formatPercent(item.change_percent)}</strong>
-            </p>
-
-            <p>
-                Data Points:
-                <strong>${item.data_points ?? 0}</strong>
-            </p>
-        </div>
-    `).join("");
+    container.innerHTML = `
+        <table class="sp-table cmp-table">
+            <thead>
+                <tr>
+                    <th>Skin</th>
+                    <th>${ipText("İlk fiyat", "First price")}</th>
+                    <th>${ipText("Son fiyat", "Last price")}</th>
+                    <th>${ipText("Değişim", "Change")}</th>
+                    <th>${ipText("Oynaklık", "Volatility")}</th>
+                    <th>${ipText("Fiyat olan gün", "Days with a price")}</th>
+                </tr>
+            </thead>
+            <tbody>${(data.items || []).map((item, index) => `
+                <tr>
+                    <th scope="row"><i class="sp-swatch sp-swatch-${index ? "second" : "first"}"></i>${escapeHTML(item.name)}</th>
+                    <td>${formatPrice(item.first_price)}</td>
+                    <td>${formatPrice(item.last_price)}</td>
+                    <td class="${direction(item.change_percent)}">${formatPercent(item.change_percent)}</td>
+                    <td>${percent(item.volatility_percent)}</td>
+                    <td>${ipText(`${item.data_points ?? 0} gün`, `${item.data_points ?? 0} days`)}</td>
+                </tr>`).join("")}
+            </tbody>
+        </table>`;
 }
 
 function displayComparisonChart(data) {
@@ -2110,91 +2114,17 @@ function displayComparisonChart(data) {
     if (!canvas || typeof Chart === "undefined") return;
 
     destroyChart(comparisonChart);
-    comparisonChart = null;
 
     const items = data.items || [];
+    const days = [...new Set(items.flatMap(item => (item.daily_prices || []).map(point => point.date)))].sort();
 
-    const labels = [
-        ...new Set(
-            items.flatMap(item =>
-                (item.daily_prices || []).map(point => point.date)
-            )
-        )
-    ].sort();
-
-    const datasets = items.map(item => {
-        const priceMap = new Map(
-            (item.daily_prices || []).map(point => [
-                point.date,
-                point.change_percent
-            ])
-        );
-
-        return {
-            label: item.name,
-            data: labels.map(date =>
-                priceMap.has(date) ? priceMap.get(date) : null
-            ),
-            spanGaps: true,
-            tension: 0.25
-        };
-    });
-
-    comparisonChart = new Chart(canvas, {
-        type: "line",
-        data: {
-            labels,
-            datasets
-        },
-        options: {
-            responsive: true,
-            maintainAspectRatio: false,
-            interaction: {
-                intersect: false,
-                mode: "index"
-            },
-            plugins: {
-                tooltip: {
-                    callbacks: {
-                        label: context =>
-                            `${context.dataset.label}: ${formatPercent(context.raw)}`
-                    }
-                }
-            },
-            scales: {
-                y: {
-                    title: {
-                        display: true,
-                        text: "Change from first price (%)"
-                    }
-                }
-            }
-        }
-    });
+    comparisonChart = plainLineChart(canvas, days, items.map((item, index) => {
+        const changes = new Map((item.daily_prices || []).map(point => [point.date, point.change_percent]));
+        return plainLine(item.name, days.map(day => changes.has(day) ? changes.get(day) : null), index ? "second" : "first");
+    }), formatPercent, value => `${value > 0 ? "+" : ""}${value}%`);
 }
 
-function displayVolatility(data) {
-    const container = $("volatilityCards");
-
-    if (!container) return;
-
-    container.innerHTML = (data.items || []).map(item => `
-        <div class="volatility-card">
-            <h4>${escapeHTML(item.name)}</h4>
-
-            <p>
-                Volatility:
-                <strong>
-                    ${
-                        item.volatility_percent == null
-                            ? "Insufficient data"
-                            : `${Number(item.volatility_percent).toFixed(2)}%`
-                    }
-                </strong>
-            </p>
-        </div>
-    `).join("");
-}/* =========================================================
+/* =========================================================
    PRICE HISTORY
 ========================================================= */
 
@@ -2253,7 +2183,9 @@ async function loadPriceHistory() {
 
         setMessage(
             "priceHistoryMessage",
-            data.message || "History loaded.",
+            data.data_points > 0
+                ? ipText(`${data.data_points} günde fiyat kaydı var.`, `Prices recorded on ${data.data_points} days.`)
+                : data.message || "History loaded.",
             data.data_points > 0 ? "success" : "info"
         );
 
@@ -2278,42 +2210,11 @@ function displayPriceHistory(data) {
     if (!canvas || typeof Chart === "undefined") return;
 
     destroyChart(priceHistoryChart);
-    priceHistoryChart = null;
-
     const points = data.daily_prices || [];
 
-    priceHistoryChart = new Chart(canvas, {
-        type: "line",
-        data: {
-            labels: points.map(point => point.date),
-            datasets: [{
-                label: "Price (USD)",
-                data: points.map(point => point.price),
-                tension: 0.25,
-                fill: false
-            }]
-        },
-        options: {
-            responsive: true,
-            maintainAspectRatio: false,
-            plugins: {
-                tooltip: {
-                    callbacks: {
-                        label: context =>
-                            formatPrice(context.raw)
-                    }
-                }
-            },
-            scales: {
-                y: {
-                    title: {
-                        display: true,
-                        text: "Price (USD)"
-                    }
-                }
-            }
-        }
-    });
+    priceHistoryChart = plainLineChart(canvas, points.map(point => point.date), [
+        plainLine(ipText("Fiyat", "Price"), points.map(point => point.price), "first")
+    ], formatPrice, priceTick);
 }
 
 
@@ -2381,8 +2282,12 @@ async function loadPrediction() {
         const data = await apiRequest(
             `/items/${encodeURIComponent(itemId)}/prediction?days=365&forecast_days=${forecastDays}`
         );
+        // Geçmiş gelmezse tahmin tek başına çizilir.
+        const history = data.success
+            ? await apiRequest(`/market/history?ref=id:${encodeURIComponent(itemId)}&days=30`).catch(() => null)
+            : null;
 
-        displayPrediction(data);
+        displayPrediction(data, history?.daily_prices);
 
         setMessage(
             "predictionMessage",
@@ -2399,7 +2304,7 @@ async function loadPrediction() {
     }
 }
 
-function displayPrediction(data) {
+function displayPrediction(data, history) {
     if (!data.success) {
         setText("forecastCurrentPrice", "N/A");
         setText("forecastExpectedPrice", "N/A");
@@ -2442,54 +2347,25 @@ function displayPrediction(data) {
     if (!canvas || typeof Chart === "undefined") return;
 
     destroyChart(predictionChart);
-    predictionChart = null;
 
-    predictionChart = new Chart(canvas, {
-        type: "line",
-        data: {
-            labels: predictions.map(point => point.date),
-            datasets: [
-                {
-                    label: "Predicted Price",
-                    data: predictions.map(point => point.predicted_price),
-                    tension: 0.25
-                },
-                {
-                    label: "Upper Bound",
-                    data: predictions.map(point => point.upper_bound),
-                    borderDash: [5, 5],
-                    pointRadius: 0
-                },
-                {
-                    label: "Lower Bound",
-                    data: predictions.map(point => point.lower_bound),
-                    borderDash: [5, 5],
-                    pointRadius: 0
-                }
-            ]
-        },
-        options: {
-            responsive: true,
-            maintainAspectRatio: false,
-            plugins: {
-                tooltip: {
-                    callbacks: {
-                        label: context =>
-                            `${context.dataset.label}: ${formatPrice(context.raw)}`
-                    }
-                }
-            },
-            scales: {
-                y: {
-                    title: {
-                        display: true,
-                        text: "Price (USD)"
-                    }
-                }
-            }
-        }
-    });
-}/* =========================================================
+    // Son 30 günün fiyatı + tahmin: çizgi nereden geldiğini göstersin.
+    const past = history || [];
+    const days = [...past.map(point => point.date), ...predictions.map(point => point.date)];
+    const ahead = key => [
+        ...past.map((point, index) => index === past.length - 1 ? point.price : null),
+        ...predictions.map(point => point[key])
+    ];
+    const edge = { silent: true, borderWidth: 0, pointHoverRadius: 0 };
+
+    predictionChart = plainLineChart(canvas, days, [
+        plainLine(ipText("Fiyat", "Price"), days.map((_, index) => past[index]?.price ?? null), "second", { spanGaps: false }),
+        plainLine(ipText("Orta tahmin", "Middle estimate"), ahead("predicted_price"), "first", { borderDash: [6, 4] }),
+        plainLine("", ahead("upper_bound"), "band", edge),
+        plainLine("", ahead("lower_bound"), "band", { ...edge, fill: "-1" })
+    ], formatPrice, priceTick);
+}
+
+/* =========================================================
    PREDICTION ACCURACY / BACKTESTING
 ========================================================= */
 
@@ -2513,32 +2389,16 @@ async function loadAccuracy() {
             "info"
         );
 
-        const [accuracy, models] = await Promise.all([
-            apiRequest(
-                `/items/${encodeURIComponent(itemId)}/prediction/accuracy?days=${days}`
-            ),
-            apiRequest(
-                `/items/${encodeURIComponent(itemId)}/prediction/models?days=${days}`
-            )
-        ]);
+        const accuracy = await apiRequest(
+            `/items/${encodeURIComponent(itemId)}/prediction/accuracy?days=${days}`
+        );
 
         displayAccuracy(accuracy);
-
-        if (models.success) {
-            const bestModel = models.models?.[models.best_model]?.name || models.best_model || "N/A";
-
-            setMessage(
-                "accuracyMessage",
-                `Backtesting completed. Best model: ${bestModel}. ${models.warning || ""}`.trim(),
-                "success"
-            );
-        } else {
-            setMessage(
-                "accuracyMessage",
-                accuracy.message || models.message || "Not enough data.",
-                "info"
-            );
-        }
+        setMessage(
+            "accuracyMessage",
+            accuracy.success ? "" : accuracy.message || "Not enough data.",
+            accuracy.success ? "success" : "info"
+        );
 
     } catch (error) {
         setMessage(
@@ -2550,184 +2410,51 @@ async function loadAccuracy() {
 }
 
 function displayAccuracy(data) {
-    const metrics = data.metrics;
+    const metrics = data.success ? data.metrics : null;
+    const percent = value => value == null ? "–" : `${Number(value).toFixed(1)}%`;
 
-    if (!data.success || !metrics) {
-        const message = data.message || "Not enough data.";
+    setText("accuracyMAE", metrics ? formatPrice(metrics.mae) : "–");
+    setText("accuracyMAPE", metrics ? percent(metrics.mape_percent) : "–");
+    setText("accuracyScore", metrics ? percent(metrics.directional_accuracy_percent) : "–");
+    setText("accuracyNaiveMAE", metrics ? formatPrice(metrics.naive_mae) : "–");
 
-        [
-            "accuracyMAE",
-            "accuracyRMSE",
-            "accuracyMAPE",
-            "accuracyScore",
-            "accuracyCount",
-            "accuracyCorrectDirections",
-            "accuracyNaiveMAE",
-            "accuracyMaxError",
-            "accuracyMedianError",
-            "accuracyBaseline",
-            "accuracyReliability"
-        ].forEach(id => setText(id, "N/A"));
+    const box = $("accuracyModels");
+    if (!box) return;
+    box.innerHTML = "";
+    if (!metrics) return;
 
-        setText("accuracyReliability", message);
+    // Denenen modeller, en az hatalıdan başlayarak.
+    const models = Object.entries(data.models || {})
+        .filter(([, model]) => model.mae != null)
+        .sort(([, a], [, b]) => a.mae - b.mae);
+    const count = data.test_points ?? 0;
+    const used = data.best_model || data.model_key;
 
-        destroyChart(accuracyChart);
-        destroyChart(directionAccuracyChart);
-
-        accuracyChart = null;
-        directionAccuracyChart = null;
-
-        return;
-    }
-
-    const predictions = data.predictions || [];
-
-    setText("accuracyMAE", formatPrice(metrics.mae));
-    setText("accuracyRMSE", formatPrice(metrics.rmse));
-
-    setText(
-        "accuracyMAPE",
-        metrics.mape_percent == null
-            ? "N/A"
-            : `${Number(metrics.mape_percent).toFixed(2)}%`
-    );
-
-    setText(
-        "accuracyScore",
-        metrics.directional_accuracy_percent == null
-            ? "N/A"
-            : `${Number(metrics.directional_accuracy_percent).toFixed(2)}%`
-    );
-
-    setText(
-        "accuracyCount",
-        data.test_points ?? predictions.length
-    );
-
-    setText(
-        "accuracyCorrectDirections",
-        metrics.correct_directions ?? 0
-    );
-
-    setText(
-        "accuracyNaiveMAE",
-        formatPrice(metrics.naive_mae)
-    );
-
-    const errors = predictions
-        .map(item => Number(item.absolute_error))
-        .filter(Number.isFinite);
-
-    const maxError = errors.length
-        ? Math.max(...errors)
-        : null;
-
-    const sortedErrors = [...errors].sort((a, b) => a - b);
-
-    let medianError = null;
-
-    if (sortedErrors.length) {
-        const middle = Math.floor(sortedErrors.length / 2);
-
-        medianError = sortedErrors.length % 2
-            ? sortedErrors[middle]
-            : (
-                sortedErrors[middle - 1] +
-                sortedErrors[middle]
-            ) / 2;
-    }
-
-    setText("accuracyMaxError", formatPrice(maxError));
-    setText("accuracyMedianError", formatPrice(medianError));
-
-    setText(
-        "accuracyBaseline",
-        metrics.beats_naive_baseline
-            ? "Model beats naive baseline"
-            : "Model does not beat naive baseline"
-    );
-
-    setText(
-        "accuracyReliability",
-        data.reliability || data.status || "N/A"
-    );
-
-    renderAccuracyChart(predictions);
-    renderDirectionAccuracyChart(metrics, predictions);
+    box.innerHTML = `
+        <h3>${ipText("Denenen modeller", "Models tested")}</h3>
+        <table class="sp-table">
+            <thead><tr>
+                <th>Model</th>
+                <th>${ipText("Ort. hata", "Avg. error")}</th>
+                <th>${ipText("Yüzde", "Percent")}</th>
+                <th>${ipText("Yön isabeti", "Direction")}</th>
+            </tr></thead>
+            <tbody>${models.map(([key, model]) => `
+                <tr class="${key === used ? "is-used" : ""}">
+                    <th scope="row"><span>${escapeHTML(model.name)}</span>${key === used
+                        ? ` <small>${ipText("sitenin kullandığı", "used by the site")}</small>` : ""}</th>
+                    <td>${formatPrice(model.mae)}</td>
+                    <td>${percent(model.mape_percent)}</td>
+                    <td>${percent(model.directional_accuracy_percent)}</td>
+                </tr>`).join("")}
+            </tbody>
+        </table>
+        <p class="ma-note">${ipText(
+            `${count} geçmiş gün için ${data.horizon} gün sonrası tahmin edildi, sonra gerçek fiyatla karşılaştırıldı. Yön isabetinde %50, yazı tura demektir.`,
+            `The price ${data.horizon} days ahead was forecast for ${count} past days, then compared with the real price. A 50% direction score is a coin toss.`)}</p>`;
 }
 
-function renderAccuracyChart(predictions) {
-    const canvas = $("accuracyChart");
-
-    if (!canvas || typeof Chart === "undefined") return;
-
-    destroyChart(accuracyChart);
-    accuracyChart = null;
-
-    if (!predictions.length) return;
-
-    accuracyChart = new Chart(canvas, {
-        type: "line",
-        data: {
-            labels: predictions.map(item => item.date),
-            datasets: [
-                {
-                    label: "Actual Price",
-                    data: predictions.map(item => item.actual_price),
-                    tension: 0.2
-                },
-                {
-                    label: "Predicted Price",
-                    data: predictions.map(item => item.predicted_price),
-                    tension: 0.2
-                }
-            ]
-        },
-        options: {
-            responsive: true,
-            maintainAspectRatio: false,
-            plugins: {
-                tooltip: {
-                    callbacks: {
-                        label: context =>
-                            `${context.dataset.label}: ${formatPrice(context.raw)}`
-                    }
-                }
-            }
-        }
-    });
-}
-
-function renderDirectionAccuracyChart(metrics, predictions) {
-    const canvas = $("directionAccuracyChart");
-
-    if (!canvas || typeof Chart === "undefined") return;
-
-    destroyChart(directionAccuracyChart);
-    directionAccuracyChart = null;
-
-    const correct = Number(metrics.correct_directions || 0);
-    const incorrect = Math.max(0, predictions.length - correct);
-
-    directionAccuracyChart = new Chart(canvas, {
-        type: "doughnut",
-        data: {
-            labels: ["Correct Direction", "Incorrect Direction"],
-            datasets: [{
-                data: [correct, incorrect]
-            }]
-        },
-        options: {
-            responsive: true,
-            maintainAspectRatio: false,
-            plugins: {
-                legend: {
-                    position: "bottom"
-                }
-            }
-        }
-    });
-}/* =========================================================
+/* =========================================================
    PRICE ALERTS
 ========================================================= */
 

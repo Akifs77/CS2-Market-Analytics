@@ -175,26 +175,34 @@
         const data = wearData;
         if (!data) return;
 
-        const title = document.getElementById("wearTitle");
-        if (title) title.textContent = data.base_name || "Aynı skin, farklı aşınma";
-
         const cards = document.getElementById("wearCards");
         const wears = data.wears || [];
 
         if (cards) {
-            cards.innerHTML = wears.length ? wears.map(w => {
-                const color = wearColor(w.short);
-                const link = w.tracked_item_id && String(w.tracked_item_id) !== String(itemId)
-                    ? `<a href="item.html?id=${Number(w.tracked_item_id)}">detay →</a>`
-                    : (w.is_current ? `<span class="x-tag">bu sayfa</span>` : "");
-                return `<div class="x-wear-card ${w.is_current ? "x-current" : ""}" style="--wc:${color}">
-                    <div class="x-wear-head"><i></i><b>${esc(w.short)}</b><span>${esc(w.wear)}</span></div>
-                    <strong>${w.current_price ? formatPrice(w.current_price) : "Fiyat yok"}</strong>
-                    <small>${w.premium_vs_cheapest_percent ? `En ucuzdan ${signed(w.premium_vs_cheapest_percent)} pahalı` : (w.current_price ? "En ucuz aşınma" : "")}</small>
-                    <small>Dönem: ${signed(w.period_change_percent)} · Günlük satış: ${w.avg_daily_volume_30d ?? "--"}</small>
-                    ${link}
-                </div>`;
-            }).join("") : `<p class="x-muted">Bu skin için Steam'de aşınma fiyatı bulunamadı.</p>`;
+            const cheapest = ipText("en ucuz", "cheapest");
+            cards.innerHTML = wears.length ? `
+                <table class="sp-table x-wear-table">
+                    <thead><tr>
+                        <th>${ipText("Aşınma", "Wear")}</th>
+                        <th>${ipText("Fiyat", "Price")}</th>
+                        <th>${ipText("En ucuza göre", "Vs. cheapest")}</th>
+                        <th>${ipText("Dönem", "Period")}</th>
+                        <th>${ipText("Günlük satış", "Sales a day")}</th>
+                    </tr></thead>
+                    <tbody>${wears.map(w => {
+                        const name = `<b>${esc(w.short)}</b> <span>${esc(w.wear)}</span>`;
+                        const other = w.tracked_item_id && String(w.tracked_item_id) !== String(itemId);
+                        const change = Number(w.period_change_percent);
+                        return `<tr class="${w.is_current ? "is-used" : ""}">
+                            <th scope="row"><i class="sp-swatch" style="background:${wearColor(w.short)}"></i>${other
+                                ? `<a href="item.html?id=${Number(w.tracked_item_id)}">${name}</a>` : name}</th>
+                            <td>${w.current_price ? formatPrice(w.current_price) : ipText("fiyat yok", "no price")}</td>
+                            <td>${w.premium_vs_cheapest_percent ? signed(w.premium_vs_cheapest_percent) : w.current_price ? cheapest : "–"}</td>
+                            <td class="${change > 0 ? "positive" : change < 0 ? "negative" : ""}">${w.period_change_percent == null ? "–" : signed(w.period_change_percent)}</td>
+                            <td>${w.avg_daily_volume_30d ?? "–"}</td>
+                        </tr>`;
+                    }).join("")}</tbody>
+                </table>` : `<p class="x-muted">Bu skin için Steam'de aşınma fiyatı bulunamadı.</p>`;
         }
 
         // Kısmi sorunlar grafiğin üstünü örtmesin: altında yazılır.
@@ -204,7 +212,7 @@
         setChartMessage("wearMessage", !drawable
             ? ipText("Bu skin için aşınma fiyatı bulunamadı.", "No wear prices were found for this skin.")
             : typeof Chart === "undefined"
-                ? ipText("Grafik çizilemedi; fiyatlar yukarıdaki kartlarda.", "The chart could not be drawn; prices are in the cards above.")
+                ? ipText("Grafik çizilemedi; fiyatlar yukarıdaki tabloda.", "The chart could not be drawn; prices are in the table above.")
                 : "");
 
         drawWearChart(wears, data.has_history);
@@ -285,13 +293,12 @@
                         label: "Güncel fiyat",
                         data: priced.map(w => w.current_price * rate),
                         backgroundColor: priced.map(w => wearColor(w.short)),
-                        borderRadius: 6
+                        borderRadius: 0
                     }]
                 },
                 options: baseOptions(false)
             });
             makeChartReadable(wearChart);
-            document.getElementById("wearLegend").textContent = "";
             renderEventList("wearEvents", null);
             return;
         }
@@ -322,7 +329,6 @@
         });
         wearChart.$eventDates = allDates;
         makeChartReadable(wearChart);
-        renderChartLegend("wearLegend", wearChart);
 
         renderEventList("wearEvents", allDates);
     }

@@ -31,7 +31,7 @@ def test_ids_used_by_scripts_exist_in_page():
     assert len(ids) == len(set(ids))
     for needed in ("itemProblem", "itemProblemForm", "itemProblemList", "mainForecastBody", "forecastRange",
                    "priceChartSummary", "priceChartNote", "priceChartLegend", "returnsSummary",
-                   "forecastChartSummary", "wearLegend", "wearNote", "wearAxisNote", "signalSource",
+                   "forecastChartSummary", "wearCards", "wearNote", "wearAxisNote", "signalSource",
                    "analysisPeriod", "itemChange", "itemChange30", "itemChange365", "itemPriceLabel"):
         assert needed in ids, needed
 

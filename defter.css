@@ -765,3 +765,162 @@ html[data-theme="light"] .pr-note-actions .pr-save { background: var(--t-yellow-
     #tradeupPanel .terminal-section-heading > div:first-child { flex: 1 1 0; }
     #tradeupPanel .terminal-section-heading > .ma-head-right { flex: 0 0 auto; }
 }
+
+/* =========================================================
+   KURALIN DIŞINDA KALANLAR (25 Ara 2026)
+   Kutu ızgaraları satıra, sarı sayılar düz yazıya döndü. Sarı: açık
+   sekme, sayfanın ana düğmesi, grafikteki asıl çizgi.
+========================================================= */
+
+/* Tek tablo kalıbı: karşılaştırma, aşınma, denenen modeller */
+.sp-table { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+.sp-table th, .sp-table td { padding: 9px 0 9px 14px; border: 0; border-bottom: 1px solid var(--t-border); text-align: right; background: none; color: var(--t-text); font-weight: 400; white-space: nowrap; }
+.sp-table thead th { padding-top: 4px; padding-bottom: 6px; border-bottom-color: var(--t-border-2); color: var(--t-muted); font-size: 12px; letter-spacing: 0; text-transform: none; }
+.sp-table tr > :first-child { padding-left: 0; text-align: left; white-space: normal; }
+.sp-table tbody th { font-weight: 500; }
+.sp-table tbody th span, .sp-table tbody th small { color: var(--t-muted); font-size: 12.5px; font-weight: 400; }
+.sp-table .is-used th, .sp-table .is-used td { font-weight: 600; }
+.sp-table td.positive { color: var(--t-green); }
+.sp-table td.negative { color: var(--t-red); }
+.sp-table a { color: inherit; text-decoration-color: var(--t-border-2); text-underline-offset: 4px; }
+.sp-table a:hover { text-decoration-color: currentColor; }
+.sp-swatch { display: inline-block; width: 14px; height: 3px; margin-right: 9px; vertical-align: middle; }
+.sp-swatch-first { background: #f5c518; }
+.sp-swatch-second { background: #e9edf2; }
+html[data-theme="light"] .sp-swatch-first { background: #8a6a00; }
+html[data-theme="light"] .sp-swatch-second { background: #2b3038; }
+
+/* Karşılaştırma ve geçmiş: skin seçilmeden grafik başlığı da görünmez */
+#comparisonCards.comparison-cards { display: block; margin: 4px 0 24px; overflow-x: auto; }
+#comparisonCards:empty, .comparison-message:empty, #accuracyMessage:empty { display: none; }
+.comparison-chart-container.sp-chart-empty, .price-history-chart-container:has(.sp-chart-empty) { display: none !important; }
+.acc-models h3 { margin: 26px 0 8px; font-size: 16px; font-weight: 600; }
+.acc-models .sp-table tbody th span { color: inherit; font-size: inherit; font-weight: inherit; }
+.acc-models .ma-note { margin-top: 10px; }
+#predictionAccuracySection .stats-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0 16px; }
+@media (max-width: 760px) { #predictionAccuracySection .stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* Skin sayfası: göstergeler çerçevesiz, sayılar düz renk */
+.detail-page .indicator-grid { gap: 0 24px !important; border-top: 1px solid var(--t-border); }
+.detail-page .indicator-card { border: 0 !important; padding: 10px 0 16px !important; min-height: 0 !important; }
+.detail-page .indicator-card strong { font-size: 19px !important; }
+.detail-stats.lt-stat-strip { border-radius: 0 !important; padding: 0 !important; }
+.detail-page .lt-stat-strip .detail-stat-card { padding: 10px 0 14px !important; border-right: 0 !important; border-left: 0 !important; }
+.detail-page .lt-stat-strip { display: grid !important; gap: 0 24px !important; }
+.detail-page .detail-stat-card > strong { color: var(--t-text) !important; }
+.detail-page .skin-specs-grid { display: block !important; max-width: 720px; border-top: 1px solid var(--t-border); }
+.detail-page .skin-spec-card { display: grid !important; grid-template-columns: 170px minmax(0, 1fr); gap: 16px; align-items: baseline; border: 0 !important; border-bottom: 1px solid var(--t-border) !important; padding: 11px 0 !important; min-height: 0 !important; }
+.detail-page .skin-spec-card strong { font-size: 14px !important; font-weight: 500 !important; }
+.detail-page .data-disclaimer { background: none !important; border: 0 !important; border-radius: 0 !important; padding: 16px 0 0 !important; max-width: 72ch; }
+.disclaimer-icon, .forecast-warning > span { display: none !important; }
+#signalNeedle { box-shadow: none !important; }
+.ip-link, .kl-link, .yy-link, .pr-chip-add { color: var(--t-text) !important; }
+.ip-link, .yy-link { text-decoration: underline; text-decoration-color: var(--t-border-2); text-underline-offset: 4px; }
+.pr-text { border-radius: 4px !important; }
+
+/* Tahminin geçmiş karnesi (#forecastExplain): çerçeveli kutu yerine tek satır */
+.fx-score { background: none !important; }
+
+/* Olay listesi */
+.x-event-list li i { display: none; }
+.x-event-date { min-width: 172px; font-variant-numeric: tabular-nums; }
+
+/* E-sporcular: takım ve değer düz yazı, nadirlik düz çizgi */
+.pr-team-rank { color: var(--t-muted) !important; font-weight: 500 !important; letter-spacing: 0 !important; }
+.pr-team-value b, .pr-card-value b { color: var(--t-text) !important; }
+.pr-thumb { border-radius: 0 !important; }
+.pr-teams { gap: 0 20px !important; }
+.pr-team { border-width: 0 0 2px !important; border-color: transparent !important; border-radius: 0 !important; padding: 8px 0 !important; }
+.pr-team:hover { border-bottom-color: var(--t-border-2) !important; }
+.pr-team.active { background: none !important; border-bottom-color: var(--t-yellow-2) !important; }
+.pr-live { color: var(--t-muted) !important; }
+.pr-live::before { display: none !important; }
+
+/* Trade-up koleksiyon fiyatları: 50 sarı çerçeve yan yana durmasın */
+.terminal-main .tu-wp { border-color: var(--t-border) !important; }
+.terminal-main .tu-wp:hover:not(:disabled) { border-color: var(--t-text) !important; }
+
+/* Alarmlar: Telegram satırı da altındaki bildirim satırı gibi */
+.tg-strip { background: none !important; border: 0 !important; border-top: 1px solid var(--t-border) !important; border-radius: 0 !important; margin: 4px 0 0 !important; padding: 12px 0 !important; }
+.tg-btn { background: none !important; border: 1px solid var(--t-border-2) !important; color: var(--t-text) !important; font-weight: 500 !important; }
+.tg-btn:hover { border-color: var(--t-text) !important; }
+.tg-btn .tg-ic { color: #2a9fd8; }
+.tg-examples code { background: none !important; border: 0 !important; padding: 0 !important; font: inherit; color: var(--t-text); }
+.terminal-main .empty-state { border: 0 !important; background: none !important; text-align: left !important; padding: 10px 0 !important; justify-content: flex-start !important; }
+.catalog-count strong, #catalogCount { color: var(--t-text) !important; }
+
+/* Genel Bakış */
+.ov-side .kl-card:has(> .pr-card-body > .kl-empty:only-child) { display: none !important; }
+.ov-side .kl-mini-title, .pr-presets-label, .positive-label, .negative-label, .terminal-main .data-label { letter-spacing: 0 !important; }
+.ov-breadth-bar, .ov-breadth-bar *, .ws-pulse i, .vt-comp-bar, .vt-comp-bar i, .lo-bar, .lo-bar i { border-radius: 0 !important; }
+.ma-tracked { color: var(--t-muted) !important; }
+
+/* Tanıtım sayfası: üst düğmeler sitenin geri kalanıyla aynı köşede */
+.i-theme { border-radius: 4px !important; }
+
+@media (max-width: 760px) {
+    .sp-table { font-size: 13px; }
+    .sp-table th, .sp-table td { padding-left: 10px; }
+    .x-wear-table tbody th span { display: none; }
+    .sp-table thead th { white-space: normal; vertical-align: bottom; }
+    .cmp-table :is(th, td):nth-child(5), .cmp-table :is(th, td):nth-child(6) { display: none; }
+    .detail-page .indicator-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+    .detail-page .skin-spec-card { grid-template-columns: 120px minmax(0, 1fr); }
+    .x-event-date { min-width: 0; }
+    .pr-teams { display: flex !important; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+    .pr-team { flex: 0 0 auto; }
+}
+
+/* ---------- Asistan penceresi ---------- */
+
+/* Cevap baloncuk değil, düz metin; soru ince zeminli tek satır */
+.ai-fab { border-radius: 4px !important; }
+.ai-panel { border-radius: 4px !important; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.4) !important; background: var(--t-bg) !important; }
+html[data-theme="light"] .ai-panel { box-shadow: 0 12px 32px rgba(15, 23, 42, 0.16) !important; }
+.ai-head { background: none !important; padding: 10px 8px 10px 16px !important; }
+.ai-head strong { color: var(--t-text) !important; font-size: 15px; font-weight: 600; letter-spacing: 0 !important; }
+.ai-mode { border: 0 !important; padding: 0 !important; color: var(--t-muted) !important; font-weight: 400 !important; font-size: 12px !important; }
+.ai-mode-off { color: var(--t-red) !important; }
+.ai-icon-btn { border: 0 !important; border-radius: 4px !important; display: inline-grid; place-items: center; }
+.ai-icon-btn svg, .ai-form button svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.ai-context { padding: 7px 16px !important; }
+.ai-log { padding: 16px !important; gap: 18px !important; }
+.ai-msg { border-radius: 0 !important; font-size: 14px !important; }
+.ai-msg strong { color: var(--t-text) !important; font-weight: 600; }
+.ai-assistant { max-width: 100% !important; align-self: stretch !important; padding: 0 !important; border: 0 !important; background: none !important; }
+.ai-assistant.ai-error { padding-left: 0 !important; }
+.ai-user { max-width: 85% !important; padding: 7px 11px !important; background: var(--t-panel-2) !important; border-radius: 4px !important; }
+.ai-user, .ai-msg.ai-user p, html[data-theme="light"] .ai-user strong { color: var(--t-text) !important; }
+.ai-chips { flex-wrap: wrap; overflow-x: visible !important; border-top: 0 !important; padding: 4px 16px 10px !important; gap: 0 18px !important; }
+.ai-chip { border: 0 !important; border-radius: 0 !important; padding: 5px 0 !important; font-size: 13px !important; text-decoration: underline; text-decoration-color: var(--t-border-2); text-underline-offset: 4px; }
+.ai-chip:hover:not(:disabled) { color: var(--t-text) !important; text-decoration-color: currentColor; }
+.ai-form { padding: 10px 16px !important; }
+.ai-form textarea { border-radius: 4px !important; background: var(--t-panel-2) !important; }
+.ai-form textarea:focus, .ai-form textarea:focus-visible { outline: 0 !important; box-shadow: none !important; border-color: var(--t-yellow-2) !important; }
+.ai-form button { border-radius: 4px !important; display: grid; place-items: center; }
+.ai-foot, .ai-consent-link { padding-left: 16px !important; padding-right: 16px !important; font-size: 11.5px !important; }
+.ai-card, .ai-btn, .ai-consent-btn { border-radius: 4px !important; }
+@media (max-width: 480px) {
+    .ai-chips { flex-wrap: nowrap; overflow-x: auto !important; scrollbar-width: none; }
+    .ai-panel { border: 0 !important; box-shadow: none !important; }
+}
+
+/* Takvim: tarih adın altında, kalan süre sağda (renkli nokta kalktı, iki sütun yeter) */
+.kl-ev { grid-template-columns: minmax(0, 1fr) auto; }
+.kl-ev .kl-row-main { min-width: 0; }
+
+/* Takip tablosu dar ekranda son sütunu kesmesin */
+@media (min-width: 1181px) and (max-width: 1480px) {
+    .ov-board th, .ov-board td { padding-left: 6px !important; padding-right: 6px !important; }
+}
+
+/* 11 takım seçeneği iki eşit sıra; onuncu takım tek başına alta düşmesin */
+@media (min-width: 761px) {
+    .pr-teams { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+}
+
+/* Tahmin grafiği kutunun içinde kutu olmasın */
+.terminal-main .prediction-chart-container { background: none !important; border: 0 !important; border-radius: 0 !important; }
+
+/* Kasa verisi gelmediyse öne çıkanların yeri boş kalmasın */
+.cs-highlights[hidden] { display: none !important; }

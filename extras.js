@@ -304,9 +304,15 @@
             chart.$eventHits = [];
             ctx.save();
 
+            // Nötr bant + üstte kısa ad. Yer yoksa ad yazılmaz, ince işaret kalır.
+            const ink = light ? "#5b6067" : "#9a9fa7";
+            let labelEnd = -Infinity;
+            ctx.font = "11px 'IBM Plex Sans', sans-serif";
+            ctx.textAlign = "left";
+            ctx.textBaseline = "top";
+
             events.forEach(event => {
-                const type = (typeof MARKET_EVENT_TYPES !== "undefined" && MARKET_EVENT_TYPES[event.type]) ||
-                    { color: "#f5c518", short: "•" };
+                const type = (typeof MARKET_EVENT_TYPES !== "undefined" && MARKET_EVENT_TYPES[event.type]) || {};
                 const startIndex = indexForDate(dates, event.date < dates[0] ? dates[0] : event.date);
                 if (startIndex < 0) return;
                 const x1 = x.getPixelForValue(startIndex);
@@ -316,37 +322,29 @@
                     const endDay = event.end > dates[dates.length - 1] ? dates[dates.length - 1] : event.end;
                     const endIndex = indexForDate(dates, endDay);
                     if (endIndex >= 0) {
-                        const x2 = x.getPixelForValue(endIndex);
-                        // Endeks grafiğinde dolgu zaten renkli: bant daha silik.
-                        const soft = chart.canvas?.id === "marketIndexChart";
-                        ctx.fillStyle = type.color + (soft ? (light ? "0d" : "0c") : (light ? "22" : "1f"));
-                        ctx.fillRect(x1, area.top, Math.max(x2 - x1, 2), area.bottom - area.top);
+                        ctx.fillStyle = light ? "rgba(20, 24, 30, 0.045)" : "rgba(255, 255, 255, 0.035)";
+                        ctx.fillRect(x1, area.top, Math.max(x.getPixelForValue(endIndex) - x1, 2), area.bottom - area.top);
                     }
                 }
 
-                ctx.strokeStyle = type.color;
-                ctx.globalAlpha = 0.75;
+                ctx.strokeStyle = ink;
+                ctx.globalAlpha = 0.6;
                 ctx.lineWidth = 1;
-                ctx.setLineDash([4, 4]);
                 ctx.beginPath();
-                ctx.moveTo(x1, area.top + 14);
-                ctx.lineTo(x1, area.bottom);
+                ctx.moveTo(Math.round(x1) + 0.5, area.top);
+                ctx.lineTo(Math.round(x1) + 0.5, area.top + 14);
                 ctx.stroke();
-                ctx.setLineDash([]);
                 ctx.globalAlpha = 1;
 
-                // Üstte küçük rozet.
-                ctx.fillStyle = type.color;
-                ctx.beginPath();
-                ctx.arc(x1, area.top + 7, 7, 0, Math.PI * 2);
-                ctx.fill();
-                ctx.fillStyle = "#0b0d10";
-                ctx.font = "bold 9px Segoe UI, Arial, sans-serif";
-                ctx.textAlign = "center";
-                ctx.textBaseline = "middle";
-                ctx.fillText(type.short, x1, area.top + 7.5);
-
-                chart.$eventHits.push({ x: x1, y: area.top + 7, event });
+                const label = (document.documentElement.lang === "en" ? type.en : type.label) || "";
+                const width = ctx.measureText(label).width;
+                const fits = x1 >= labelEnd + 6 && x1 + 5 + width <= area.right;
+                if (fits) {
+                    ctx.fillStyle = ink;
+                    ctx.fillText(label, x1 + 5, area.top + 1);
+                    labelEnd = x1 + 5 + width;
+                }
+                chart.$eventHits.push({ x1: x1 - 6, x2: x1 + (fits ? 5 + width : 6), event });
             });
 
             ctx.restore();
@@ -355,9 +353,10 @@
             if (!chart.$eventHits || !EVENT_CHART_IDS.has(chart.canvas?.id)) return;
             const e = args.event;
             if (e.type !== "mousemove" && e.type !== "click") return;
-            const hit = chart.$eventHits.find(h => Math.abs(h.x - e.x) < 9 && Math.abs(h.y - e.y) < 10);
+            const hit = e.y <= chart.chartArea.top + 16
+                && chart.$eventHits.find(h => e.x >= h.x1 && e.x <= h.x2);
             chart.canvas.title = hit
-                ? `${hit.event.date}${hit.event.end ? " → " + hit.event.end : ""} · ${hit.event.title}`
+                ? `${hit.event.title}, ${eventDateText(hit.event)}`
                 : "";
         }
     };
@@ -373,24 +372,16 @@
         }
         const list = eventsInRange(dates[0], dates[dates.length - 1]).slice().reverse();
         box.innerHTML = eventToggleHTML(containerId) + (list.length
-            ? `<ul class="x-event-list">${list.map(event => {
-                const type = MARKET_EVENT_TYPES[event.type] || { color: "#f5c518", short: "•", label: "" };
-                return `<li><i style="background:${type.color}">${esc(type.short)}</i>
-                    <span class="x-event-date">${esc(event.date)}${event.end ? " → " + esc(event.end) : ""}</span>
-                    <span>${esc(event.title)}</span></li>`;
-            }).join("")}</ul>`
+            ? `<ul class="x-event-list">${list.map(event =>
+                `<li><span class="x-event-date">${esc(eventDateText(event))}</span>
+                    <span>${esc(event.title)}</span></li>`).join("")}</ul>`
             : `<p class="x-muted">Bu dönemde kayıtlı olay yok. Daha uzun bir dönem seç (1Y / TÜMÜ).</p>`);
     };
 
     function eventToggleHTML(containerId) {
-        const legend = typeof MARKET_EVENT_TYPES !== "undefined"
-            ? Object.values(MARKET_EVENT_TYPES).map(t =>
-                `<span class="x-event-legend"><i style="background:${t.color}">${esc(t.short)}</i>${esc(t.label)}</span>`).join("")
-            : "";
         return `<div class="x-event-head">
             <label class="x-switch"><input type="checkbox" ${eventsEnabled() ? "checked" : ""}
-                onchange="cs2SetEvents(this.checked, '${containerId}')"> Olay işaretleri</label>
-            <div class="x-event-legends">${legend}</div>
+                onchange="cs2SetEvents(this.checked, '${containerId}')"> Olayları grafikte göster</label>
         </div>`;
     }
 

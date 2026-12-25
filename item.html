@@ -78,8 +78,8 @@
             </div>
         </a>
         <nav class="main-nav">
-            <a href="market.html">Genel Bakış</a>
-            <a class="active" aria-current="page">Skin Detayı</a>
+            <a href="market.html">Genel bakış</a>
+            <a class="active" aria-current="page">Skin detayı</a>
         </nav>
     </header>
 
@@ -165,11 +165,11 @@
         </section>
 
         <nav class="lt-tabs" id="detailTabs" role="tablist">
-            <button type="button" role="tab" id="tab-genel" aria-controls="pane-genel" data-tab="genel" class="active">Genel Bakış</button>
+            <button type="button" role="tab" id="tab-genel" aria-controls="pane-genel" data-tab="genel" class="active">Genel bakış</button>
             <button type="button" role="tab" id="tab-analiz" aria-controls="pane-analiz" data-tab="analiz">Analiz</button>
             <button type="button" role="tab" id="tab-tahmin" aria-controls="pane-tahmin" data-tab="tahmin">Tahmin</button>
             <button type="button" role="tab" id="tab-asinma" aria-controls="pane-asinma" data-tab="asinma">Aşınma</button>
-            <button type="button" role="tab" id="tab-bilgi" aria-controls="pane-bilgi" data-tab="bilgi">Skin Bilgisi</button>
+            <button type="button" role="tab" id="tab-bilgi" aria-controls="pane-bilgi" data-tab="bilgi">Skin bilgisi</button>
         </nav>
 
         <div class="lt-pane active" data-pane="genel" id="pane-genel" role="tabpanel" aria-labelledby="tab-genel">
@@ -289,7 +289,7 @@
     <div class="chart-heading">
         <div>
             <span class="detail-eyebrow">PİYASA GÖSTERGELERİ</span>
-            <h2>Gelişmiş Analiz</h2>
+            <h2>Göstergeler</h2>
             <p>Steam geçmişi ve sitenin kendi kayıtlarından hesaplanan göstergeler</p>
         </div>
         <span class="trend-badge" id="indTrendBadge">--</span>
@@ -314,7 +314,7 @@
         <div class="indicator-card"><span>1 YIL</span><strong id="indChange365d">--</strong></div>
     </div>
 
-    <div class="indicator-group-title">Trend ve momentum</div>
+    <div class="indicator-group-title">Ortalamalar ve RSI</div>
     <div class="indicator-grid">
         <div class="indicator-card">
             <span>7 GÜN ORT.</span><strong id="indSma7">--</strong>
@@ -512,8 +512,7 @@
     <div class="chart-heading">
         <div>
             <span class="detail-eyebrow">AŞINMA KARŞILAŞTIRMASI</span>
-            <h2 id="wearTitle">Aynı skin, farklı aşınma</h2>
-            <p>Factory New'dan Battle-Scarred'a tüm aşınma fiyatları tek grafikte</p>
+            <h2>Aşınmaya göre fiyat</h2>
         </div>
         <div class="chart-buttons" id="wearButtons">
             <button data-wear-days="90">90D</button>
@@ -522,8 +521,7 @@
             <button data-wear-days="9999">TÜMÜ</button>
         </div>
     </div>
-    <div class="x-wear-cards" id="wearCards"></div>
-    <div class="ip-legend" id="wearLegend" data-no-i18n></div>
+    <div id="wearCards" data-no-i18n></div>
     <div class="chart-container x-wear-chart">
         <canvas id="wearCompareChart"></canvas>
         <p id="wearMessage" class="chart-message">Aşınma fiyatları yükleniyor... (ilk seferde Steam'den 5 istek atıldığı için 20-30 sn sürebilir)</p>

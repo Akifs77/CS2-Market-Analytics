@@ -238,7 +238,6 @@ window.SPPageUrl = function () {
     const RECENT_KEY = "cs2RecentViews";
     const SKIN_FAV_KEY = "cs2SkinFavorites";
     const ITEM_FAV_KEY = "cs2MarketFavorites";
-    const TIPS_KEY = "cs2TipsSeen";
 
     // ---------- yardımcılar ----------
 
@@ -867,7 +866,6 @@ window.SPPageUrl = function () {
             const list = $("klEvents");
             if (!list) return;
             const evs = typeof MARKET_EVENTS !== "undefined" ? MARKET_EVENTS : [];
-            const types = typeof MARKET_EVENT_TYPES !== "undefined" ? MARKET_EVENT_TYPES : {};
             if (!evs.length) { list.innerHTML = `<li class="kl-empty">${esc(T("Etkinlik yok."))}</li>`; return; }
             const today = new Date(); today.setHours(0, 0, 0, 0);
             const day = 86400000;
@@ -880,22 +878,10 @@ window.SPPageUrl = function () {
                 if (e.s <= today && e.f >= today) when = `<em class="kl-live">${esc(T("Devam ediyor"))}</em>`;
                 else if (e.s > today) when = esc(T(`${Math.round((e.s - today) / day)} gün sonra`));
                 else when = esc(T(`${Math.round((today - e.f) / day)} gün önce`));
-                const ty = types[e.type] || {};
-                return `<li class="kl-ev" style="--ec:${esc(ty.color || "var(--t-yellow)")}">
-                    <span class="kl-ev-dot"></span>
-                    <span class="kl-row-main"><b>${esc(e.title)}</b><small>${esc(e.date)}${e.end ? " → " + esc(e.end) : ""}</small></span>
+                return `<li class="kl-ev">
+                    <span class="kl-row-main"><b>${esc(e.title)}</b><small>${esc(eventDateText(e))}</small></span>
                     <span class="kl-ev-when">${when}</span></li>`;
             }).join("");
-        }
-
-        // --- ipuçları ---
-        function setupTips() {
-            const box = $("klTips");
-            if (!box) return;
-            if (!load(TIPS_KEY, false)) box.hidden = false;
-            const close = () => { box.hidden = true; save(TIPS_KEY, true); };
-            $("klTipsOk")?.addEventListener("click", close);
-            $("klTipsClose")?.addEventListener("click", close);
         }
 
         // --- hızlı işlemler ---
@@ -965,7 +951,6 @@ window.SPPageUrl = function () {
         addCsvButton(document.querySelector("#casesPanel .ma-table"), "cs2-kasalar", "#casesPanel");
 
         // --- başlat ---
-        setupTips();
         renderRecent();
         renderEvents();
         loadItems();

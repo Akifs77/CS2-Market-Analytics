@@ -4,6 +4,13 @@ Notable changes to SkinPulse, newest first. The project has no version numbers y
 
 Önemli değişiklikler, en yeni en üstte. Henüz sürüm numarası olmadığı için kayıtlar tarihe göre gruplanır.
 
+## 2026-12-25
+
+- Quieter design in every tab: comparison, wear and indicators are tables instead of cards, and charts share one plain style. / Bütün sekmelerde daha sade tasarım: karşılaştırma, aşınma ve göstergeler kart yerine tablo, grafikler tek ve sade biçimde.
+- The forecast chart also shows the last 30 days of real prices; forecast accuracy lists the tested models. / Tahmin grafiği son 30 günün gerçek fiyatını da gösterir; tahmin isabeti denenen modelleri listeler.
+- Shorter, plainer interface text and readable dates in both languages. / İki dilde daha kısa, daha sade metinler ve okunur tarihler.
+- Removed sidebar cards that repeated other parts of the page (tips, quick actions, top movers). / Sayfanın başka yerini tekrarlayan yan kartlar kaldırıldı (ipuçları, hızlı işlemler, yükselen ve düşen).
+
 ## 2026-12-23
 
 - Price alerts and the manual inventory work with every skin, not only the tracked ones. / Fiyat alarmı ve elle girilen envanter yalnızca takip edilenlerle değil, bütün skinlerle çalışır.

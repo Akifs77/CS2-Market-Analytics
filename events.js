@@ -58,10 +58,20 @@ const MARKET_EVENTS = [
     { date: "2027-11-22", end: "2027-12-12", type: "major", title: "Perfect World Shanghai Major 2027" }
 ];
 
+// Grafikte olayın üstünde duran kısa ad.
 const MARKET_EVENT_TYPES = {
-    case:   { label: "Kasa / Operasyon", short: "K", color: "#4aa3ff" },
-    update: { label: "Güncelleme",       short: "G", color: "#b07cff" },
-    major:  { label: "Major",            short: "M", color: "#19c37d" },
-    sale:   { label: "Steam indirimi",   short: "S", color: "#ff9f1c" },
-    market: { label: "Piyasa olayı",     short: "!", color: "#f0474f" }
+    case:   { label: "Kasa",       en: "Case" },
+    update: { label: "Güncelleme", en: "Update" },
+    major:  { label: "Major",      en: "Major" },
+    sale:   { label: "İndirim",    en: "Sale" },
+    market: { label: "Piyasa",     en: "Market" }
 };
+
+// "17 Ara 2026 – 4 Oca 2027"; yıl aynıysa bir kez yazılır.
+function eventDateText(event) {
+    const locale = document.documentElement.lang === "en" ? "en-GB" : "tr-TR";
+    const day = (key, year) => new Date(`${key}T00:00:00Z`).toLocaleDateString(locale,
+        { day: "numeric", month: "short", ...(year ? { year: "numeric" } : {}), timeZone: "UTC" });
+    if (!event.end) return day(event.date, true);
+    return `${day(event.date, event.date.slice(0, 4) !== event.end.slice(0, 4))} – ${day(event.end, true)}`;
+}

@@ -12,12 +12,8 @@
                           "Pick two skins and press Compare; performance lines appear here."],
         priceHistoryChart: ["Bir skin seç; geçmiş fiyat grafiği burada çıkar.",
                             "Pick a skin; its price history chart appears here."],
-        predictionChart: ["Skin ve süre seçip Tahmin oluştur'a bas; tahmin ve %90 aralığı burada çizilir.",
-                          "Pick a skin and horizon, then press Create forecast; the forecast and 90% band are drawn here."],
-        accuracyChart: ["Bir skin seçip doğruluğu analiz et; geçmiş tahminler gerçek fiyatla burada karşılaştırılır.",
-                        "Pick a skin and analyze accuracy; past forecasts are compared with real prices here."],
-        directionAccuracyChart: ["Yön isabeti, doğruluk analizinden sonra burada görünür.",
-                                 "Direction hit rate appears here after the accuracy analysis."]
+        predictionChart: ["Skin ve süre seç; son 30 günün fiyatı ve tahmin aralığı burada çizilir.",
+                          "Pick a skin and a period; the last 30 days and the forecast range are drawn here."]
     };
 
     function slotOf(canvas) { return canvas && canvas.parentElement; }
@@ -62,7 +58,7 @@
 
     // Skin seçilmeden önce bütün kutuları "--" olan özet satırı gizlenir; ilk değerle açılır.
     function hideEmptyGroups() {
-        document.querySelectorAll(".price-history-stats, .prediction-stats, #predictionAccuracySection .stats-grid, #predictionAccuracySection .lt-more").forEach(function (group) {
+        document.querySelectorAll(".price-history-stats, .prediction-stats, #predictionAccuracySection .stats-grid").forEach(function (group) {
             var values = group.querySelectorAll("p, strong");
             var empty = values.length > 0 && Array.prototype.every.call(values, function (el) {
                 return PH.test(el.textContent);

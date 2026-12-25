@@ -252,7 +252,7 @@
         type: "button",
         "aria-label": "CS2 AI asistanını aç",
         title: "CS2 AI: tahminleri ve skinleri açıklar"
-    }, `<span class="ai-fab-icon">AI</span><span class="ai-fab-text">CS2 AI</span>`);
+    }, `<span class="ai-fab-icon">AI</span><span class="ai-fab-text">${esc(L("Soru sor", "Ask"))}</span>`);
 
     const panel = el("section", {
         class: "ai-panel",
@@ -267,8 +267,8 @@
                 <span class="ai-mode" id="aiMode">...</span>
             </div>
             <div class="ai-head-actions">
-                <button type="button" class="ai-icon-btn" id="aiClear" title="Sohbeti temizle" aria-label="Sohbeti temizle">⟲</button>
-                <button type="button" class="ai-icon-btn" id="aiClose" title="Kapat" aria-label="Kapat">✕</button>
+                <button type="button" class="ai-icon-btn" id="aiClear" title="Sohbeti temizle" aria-label="Sohbeti temizle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6.5 7l1 13h9l1-13"/></svg></button>
+                <button type="button" class="ai-icon-btn" id="aiClose" title="Kapat" aria-label="Kapat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
             </div>
         </header>
         <div class="ai-context" id="aiContext"></div>
@@ -280,7 +280,7 @@
             <textarea id="aiInput" rows="1" maxlength="1000" enterkeyhint="send"
                 aria-label="${esc(L("Sorunu yaz", "Type your question"))}"
                 placeholder="Soru sor ya da skin adı yaz..." title="Enter: gönder, Shift+Enter: yeni satır"></textarea>
-            <button type="submit" id="aiSend" aria-label="Gönder">➤</button>
+            <button type="submit" id="aiSend" aria-label="Gönder"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button>
         </form>
         <footer class="ai-foot">Geçmiş verilere dayalı yorumdur, yatırım tavsiyesi değildir. Fiyatlar USD.</footer>
         <button type="button" class="ai-consent-link" id="aiConsentLink" data-no-i18n hidden></button>

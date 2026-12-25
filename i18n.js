@@ -311,7 +311,20 @@
         if (!parent || skipped(parent)) return;
         let r = translate(v);
         if (shouldSoften(r)) r = soften(r);
+        r = readableDates(r);
         if (r !== v) node.nodeValue = r;
+    }
+
+    // Sunucudan gelen "2026-12-17 → 2027-01-04" ekranda "17 Ara 2026 – 4 Oca 2027" olur.
+    const ISO_RANGE_RE = /\b(20\d\d-\d\d-\d\d)(?:\s*→\s*(20\d\d-\d\d-\d\d))?(?![\d-])/g;
+    function readableDates(s) {
+        if (!/20\d\d-\d\d-\d\d/.test(s)) return s;
+        const day = iso => {
+            const date = new Date(iso + "T00:00:00Z");
+            return isNaN(date) ? iso : date.toLocaleDateString(lang === "tr" ? "tr-TR" : "en-GB",
+                { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+        };
+        return s.replace(ISO_RANGE_RE, (_, from, to) => to ? `${day(from)} – ${day(to)}` : day(from));
     }
 
     function translateAttrs(el) {
@@ -516,6 +529,7 @@
         lang,
         locale: lang === "tr" ? "tr-TR" : "en-US",
         t: translate,
+        dates: readableDates,
         set: setLang,
         // Biçimli: I18N.f("{n} gözlem", {n: 5})
         f(template, values) { return translate(fill(template, values || {})); },

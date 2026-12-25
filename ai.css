@@ -402,7 +402,7 @@ html[data-theme="light"] .ai-user strong { color: #111; }
     /* Yukarı düğmesi, ana ekran çizgisi olan telefonlarda da AI düğmesinin üstünde kalsın */
     html .kl-totop { bottom: max(70px, calc(env(safe-area-inset-bottom) + 52px)); }
 
-    /* "CS2 AI" yerine kısa "AI" etiketi */
+    /* Dar ekranda kısa etiket */
     .ai-fab {
         right: max(12px, env(safe-area-inset-right));
         bottom: max(12px, env(safe-area-inset-bottom));
@@ -412,7 +412,8 @@ html[data-theme="light"] .ai-user strong { color: #111; }
     }
     .ai-fab .ai-fab-icon { display: none; }
     .ai-fab .ai-fab-text { display: block; font-size: 0; }
-    .ai-fab .ai-fab-text::before { content: "AI"; font-size: 15px; font-weight: 700; }
+    .ai-fab .ai-fab-text::before { content: "Sor"; font-size: 14px; font-weight: 600; }
+    html[lang="en"] .ai-fab .ai-fab-text::before { content: "Ask"; }
 
     .ai-icon-btn { width: 44px; height: 44px; }
     .ai-chip { min-height: 44px; padding: 6px 14px; }

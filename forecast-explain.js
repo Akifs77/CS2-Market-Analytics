@@ -98,7 +98,10 @@
         }
     };
 
-    const TYPE_ICON = { major: "M", case: "K", update: "G", sale: "S", market: "!" };
+    // "2026-12-17" -> "17 Ara 2026" (i18n.js yoksa olduğu gibi kalır)
+    function readable(text) {
+        return window.I18N && window.I18N.dates ? window.I18N.dates(String(text || "")) : String(text || "");
+    }
 
     function esc(value) {
         return String(value === null || value === undefined ? "" : value)
@@ -136,7 +139,7 @@
     }
 
     function dateRange(e) {
-        return e.end && e.end !== e.date ? `${e.date} – ${e.end}` : e.date;
+        return readable(e.end && e.end !== e.date ? `${e.date} → ${e.end}` : e.date);
     }
 
     function pctPlain(v, en, digits) {
@@ -200,7 +203,7 @@
                 <table class="fx-table fx-scen">
                     <thead><tr><th>${esc(L.scenDays)}</th><th>${esc(L.scenLow)}</th><th>${esc(L.scenExp)}</th><th>${esc(L.scenHigh)}</th></tr></thead>
                     <tbody>${sc.map(r => `<tr>
-                        <td><b>${esc(fill(L.days, r.days))}</b><small>${esc(r.date)}</small></td>
+                        <td><b>${esc(fill(L.days, r.days))}</b><small>${esc(readable(r.date))}</small></td>
                         <td class="fx-num">${money(r.low)}<small class="${cls(r.low_percent)}">${pct(r.low_percent)}</small></td>
                         <td class="fx-num">${money(r.expected)}<small class="${cls(r.expected_percent)}">${pct(r.expected_percent)}</small></td>
                         <td class="fx-num">${money(r.high)}<small class="${cls(r.high_percent)}">${pct(r.high_percent)}</small></td>
@@ -227,13 +230,13 @@
             ];
             html += `<h4>${esc(L.record)}</h4>
                 <div class="fx-acc">${chips.map(c => `<div><span>${esc(c[0])}</span><b>${esc(c[1])}</b>${c[2] ? `<small>${esc(c[2])}</small>` : ""}</div>`).join("")}</div>
-                <small class="fx-muted">${esc(fill(L.accTest, acc.test_points))} · ${esc(acc.test_start || "")} – ${esc(acc.test_end || "")}</small>`;
+                <small class="fx-muted">${esc(fill(L.accTest, acc.test_points))} · ${esc(readable(`${acc.test_start || ""} → ${acc.test_end || ""}`))}</small>`;
         }
         if (rec.length) {
             html += `<div class="fx-scroll"><table class="fx-table fx-rec">
                 <thead><tr><th>${esc(L.recMade)}</th><th>${esc(L.recThen)}</th><th>${esc(L.recPred)}</th><th>${esc(L.recAct)}</th><th>${esc(L.recErr)}</th><th>${esc(L.recDir)}</th></tr></thead>
                 <tbody>${rec.map(r => `<tr>
-                    <td>${esc(r.made_on)}<small>→ ${esc(r.target_date)}</small></td>
+                    <td>${esc(readable(r.made_on))}<small>→ ${esc(readable(r.target_date))}</small></td>
                     <td class="fx-num">${money(r.price_then)}</td>
                     <td class="fx-num">${money(r.predicted)}</td>
                     <td class="fx-num">${money(r.actual)}</td>
@@ -261,7 +264,7 @@
             const src = (d.sources || []).map(x => `${x.label} (${fill(L.days, x.days)})`).join(" + ");
             const rows = [
                 [L.dSource, src || "—"],
-                [L.dRange, `${d.first_date} – ${d.last_date}`],
+                [L.dRange, readable(`${d.first_date} → ${d.last_date}`)],
                 [L.dDays, `${d.recorded_days} / ${d.calendar_days}`],
                 [L.dUsed, d.used_days ? fill(L.dUsedVal, d.used_days) : "—"],
                 [L.dFilled, d.filled_percent_last_year === null || d.filled_percent_last_year === undefined ? "—" : pctPlain(d.filled_percent_last_year, en)],
@@ -295,7 +298,7 @@
 
         const drivers = (ex.drivers || []).map(d => `
             <tr>
-                <td><b>${esc(d.name)}</b>${d.type ? ` <span class="fx-type fx-type-${esc(d.type)}">${esc(TYPE_ICON[d.type] || "•")}</span>` : ""}
+                <td><b>${esc(d.name)}</b>
                     <small>${esc(d.note || "")}</small>
                     <small class="fx-src">${esc(L.src[d.source] || d.source || "")}</small></td>
                 <td class="fx-num ${cls(d.effect_percent)}">${pct(d.effect_percent)}</td>
@@ -312,7 +315,7 @@
         let eventsHtml;
         if (upcoming.length) {
             eventsHtml = `<ul class="fx-events">${upcoming.map(e => `
-                <li><span class="fx-type fx-type-${esc(e.type)}">${esc(TYPE_ICON[e.type] || "•")}</span>
+                <li>
                     <div><b>${esc(e.title)}</b> ${eventWhen(e, L)}
                         <small>${esc(e.type_label)} · ${esc(dateRange(e))}${e.approx ? " · " + esc(L.approx) : ""}</small>
                         ${e.reason ? `<small>${esc(e.reason)}</small>` : ""}</div>
@@ -322,7 +325,7 @@
             eventsHtml = `<p class="fx-muted">${esc(L.noEvents)}</p>` + (next.length ? `
                 <small class="fx-muted">${esc(L.nextOnly)}:</small>
                 <ul class="fx-events fx-events-sm">${next.map(e => `
-                    <li><span class="fx-type fx-type-${esc(e.type)}">${esc(TYPE_ICON[e.type] || "•")}</span>
+                    <li>
                         <div><b>${esc(e.title)}</b> ${eventWhen(e, L)}<small>${esc(e.type_label)} · ${esc(dateRange(e))}</small></div></li>`).join("")}</ul>` : "");
         }
         if (ex.band_widening_percent > 0) {
@@ -333,7 +336,7 @@
         const histHtml = hist.length ? `
             <h4>${esc(L.history)}</h4>
             <table class="fx-table fx-hist"><tbody>${hist.map(h => `
-                <tr><td><span class="fx-type fx-type-${esc(h.type)}">${esc(TYPE_ICON[h.type] || "•")}</span> ${esc(h.type_label)}
+                <tr><td> ${esc(h.type_label)}
                         <small>${esc(fill(L.times, h.n))} · ${h.examples.map(x => `${esc(x.title)} ${pct(x.percent)}`).join(" · ")}</small></td>
                     <td class="fx-num ${cls(h.avg_percent)}">${esc(L.avg)} ${pct(h.avg_percent)}</td></tr>`).join("")}
             </tbody></table>
