@@ -291,8 +291,10 @@ def get_market_overview(days: int = 30):
             partial = True
 
         anchor_price = window[0][1] if window else None
+        # Dönem başı fiyatı ayda bir iki satıştan geliyorsa yüzde yanıltır: gösterilmez.
+        few_sales = bool(window) and analysis.thin_anchor(series, window[0][0])
         change = None
-        if anchor_price:
+        if anchor_price and not few_sales:
             change = (last_price - anchor_price) / anchor_price * 100
 
         prices = [p for _, p in window]
@@ -362,11 +364,12 @@ def get_market_overview(days: int = 30):
             "stale": stale,
             "partial": partial,
             "data_gap": gap,
+            "few_sales": few_sales,
             "history_days": len(series),
             "sparkline": spark,
         })
 
-        if not stale and not gap and regular[0][0] <= window_start:
+        if not stale and not gap and not few_sales and regular[0][0] <= window_start:
             index_members.append(regular)
             member_days.update(observed)
 
