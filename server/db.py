@@ -4,6 +4,7 @@ from fastapi import HTTPException
 from contextlib import contextmanager
 from datetime import date
 import sqlite3
+import time
 
 import analysis
 import steam_history
@@ -29,6 +30,18 @@ def get_connection():
         raise
     finally:
         conn.close()
+
+
+def write_in_chunks(sql: str, rows: list, size: int = 1000, pause: float = 0.05) -> None:
+    """Büyük tabloyu parça parça yazar; her parça ayrı işlemdir.
+
+    Yazma kilidi tektir: ücretsiz sunucunun yavaş işlemcisinde 16 bin satırlık tek işlem
+    15 saniyeyi aşıyor, o sırada bir şey kaydetmek isteyen ziyaretçi hata alıyordu."""
+    for start in range(0, len(rows), size):
+        if start:
+            time.sleep(pause)              # bekleyen yazmalar araya girebilsin
+        with get_connection() as conn:
+            conn.executemany(sql, rows[start:start + size])
 
 
 # --------------------------------------------------

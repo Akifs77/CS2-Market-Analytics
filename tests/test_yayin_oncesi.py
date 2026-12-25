@@ -212,3 +212,31 @@ def test_old_index_in_memory_is_not_a_current_price(monkeypatch):
     assert sf._market_row("X") is None and skin_prices.fresh() is False
     monkeypatch.setitem(market_all._state, "loaded_at", now + "|x")
     assert sf._market_row("X")["price"] == 80.85 and skin_prices.fresh() is True
+
+
+def test_price_request_survives_a_long_database_write(client, monkeypatch):
+    """Açılışta uzun süren tablo yazması sırasında fiyat isteği 500 veriyordu (25.12.2026)."""
+    import sqlite3
+    from datetime import datetime, timezone
+    from server import config, pricing
+    from server.db import get_connection
+    from server.routes import items as items_route
+    now = datetime.now(timezone.utc).isoformat()
+    with get_connection() as conn:
+        ids = [conn.execute("INSERT INTO items (name, price, change, wear) VALUES (?, 5, '', 'FT')",
+                            (name,)).lastrowid for name in ("Kilit | Hazır", "Kilit | Yeni")]
+        conn.execute("INSERT INTO steam_cache (item_id, fetched_at, lowest_price, median_price) "
+                     "VALUES (?, ?, '$5.00', '$5.00')", (ids[0], now))
+    pricing.save_daily_price(ids[0], 5.0, now)
+    monkeypatch.setattr(items_route, "get_steam_price", lambda name: {"lowest_price": "$7.00"})
+    monkeypatch.setattr(config, "SQLITE_TIMEOUT_SECONDS", 0.1)
+    writer = sqlite3.connect(config.DB_PATH, isolation_level=None)
+    writer.execute("BEGIN IMMEDIATE")
+    try:
+        ready, new = (client.get(f"/items/{i}/steam-price") for i in ids)
+    finally:
+        writer.execute("ROLLBACK")
+        writer.close()
+    assert (ready.status_code, ready.json()["lowest_price"]) == (200, "$5.00")
+    assert (new.status_code, new.json()["source"]) == (200, "database_fallback")
+    assert client.get(f"/items/{ids[1]}/steam-price").json()["lowest_price"] == "$7.00"

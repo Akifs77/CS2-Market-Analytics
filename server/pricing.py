@@ -190,7 +190,7 @@ def save_daily_price(
     with get_connection() as conn:
 
         existing = conn.execute("""
-            SELECT id, source FROM price_history
+            SELECT id, source, price, recorded_at FROM price_history
             WHERE item_id = ?
               AND substr(recorded_at, 1, 10) = ?
             ORDER BY recorded_at DESC, id DESC
@@ -200,6 +200,11 @@ def save_daily_price(
         if existing:
 
             if source and not existing["source"]:
+                return
+
+            # Önbellekten okunan fiyat zaten yazılıdır: okuyan istek yazma kilidi beklemesin.
+            if (existing["recorded_at"], existing["price"], existing["source"]) == (
+                    record_time.isoformat(), price, source):
                 return
 
             conn.execute("""

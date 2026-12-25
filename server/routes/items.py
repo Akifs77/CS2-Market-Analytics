@@ -2,6 +2,7 @@
 
 from fastapi import APIRouter, HTTPException, BackgroundTasks
 from datetime import datetime, timezone, timedelta
+import sqlite3
 import requests
 
 import analysis
@@ -488,10 +489,27 @@ def steam_price(item_id: ItemId):
 
     # Hazır fiyat varsa sıraya girmeden döner. Yoksa aynı skini aynı anda isteyen
     # ziyaretçilerden biri Steam'e gider, diğerleri onun yazdığı fiyatı okur.
-    if get_cached_steam_price(item_id) is not None:
-        return _steam_price(item_id)
-    with one_fetch(f"item:{item_id}"):
-        return _steam_price(item_id)
+    try:
+        if get_cached_steam_price(item_id) is not None:
+            return _steam_price(item_id)
+        with one_fetch(f"item:{item_id}"):
+            return _steam_price(item_id)
+    except sqlite3.OperationalError as error:
+        # Veritabanı o an yazılıyor: sayfa hata yerine kayıtlı fiyatla açılsın.
+        print(f"[{item_id}] Fiyat kaydedilemedi: {error}")
+        return {
+            "success": True,
+            "item_id": item_id,
+            "market_hash_name": None,
+            "lowest_price": None,
+            "median_price": None,
+            "volume": None,
+            "cached": False,
+            "stale": True,
+            "source": "database_fallback",
+            "fetched_at": None,
+            "message": "Fiyat şu an yenileniyor. Kayıtlı fiyat gösteriliyor."
+        }
 
 
 def _steam_price(item_id: int):

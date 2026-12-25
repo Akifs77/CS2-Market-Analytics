@@ -37,7 +37,7 @@ import analysis
 import market_events
 import steam_history
 
-from .db import get_connection, load_item_series
+from .db import get_connection, load_item_series, write_in_chunks
 
 # --------------------------------------------------
 # AYARLAR
@@ -534,16 +534,17 @@ def _refresh_market_locked(force: bool) -> dict:
             if price and (not catalog or row["base_name"] in catalog):
                 snaps.append((row["market_hash_name"], today, round(price, 2), row["h24_vol"]))
 
+        # Parça parça yazılır (kilit kısa sürsün). Dizin ancak en sonda, damga değişince kurulur.
+        write_in_chunks(f"""
+            INSERT OR REPLACE INTO market_items ({MARKET_ITEM_COLUMNS})
+            VALUES ({", ".join(["?"] * 23)})
+        """, rows)
+        write_in_chunks("""
+            INSERT OR REPLACE INTO market_snap_daily (market_hash_name, date, price, volume)
+            VALUES (?, ?, ?, ?)
+        """, snaps)
         with get_connection() as conn:
-            conn.execute("DELETE FROM market_items")
-            conn.executemany(f"""
-                INSERT OR REPLACE INTO market_items ({MARKET_ITEM_COLUMNS})
-                VALUES ({", ".join(["?"] * 23)})
-            """, rows)
-            conn.executemany("""
-                INSERT OR REPLACE INTO market_snap_daily (market_hash_name, date, price, volume)
-                VALUES (?, ?, ?, ?)
-            """, snaps)
+            conn.execute("DELETE FROM market_items WHERE updated_at IS NOT ?", (now_text,))
             cutoff = (datetime.now(timezone.utc).date() - timedelta(days=SNAPSHOT_KEEP_DAYS)).isoformat()
             conn.execute("DELETE FROM market_snap_daily WHERE date < ?", (cutoff,))
             _meta_set(conn, "market_fetched_at", now_text)
