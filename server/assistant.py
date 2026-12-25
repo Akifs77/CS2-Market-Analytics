@@ -1084,7 +1084,6 @@ def _rule_answer(ctx, message, lang, seen, rng) -> dict:
         eff = set(ai_engine.TOPIC_TAGS) | {"summary", "price"} if eff else {"summary"}
     max_n = 5 if eff == {"summary"} else 4 if "daily" in eff else 3
     text, keys, sugg = ai_engine.compose(facts, eff, seen_counts, lang, rng, max_n=max_n,
-                                         allow_closer=bool(message),
                                          forced={k for k in forced if any(f.key == k for f in facts)})
     if not text:
         # Sorulan konuda veri yok: söylenmemiş bir şey anlat
@@ -1220,33 +1219,18 @@ def case_answer(lang: str, seen_counts=None) -> dict | None:
         chunk = best[start:start + 5] or best[:5]
         avg_ratio = sum(r["ev_ratio"] for r in liquid) / len(liquid)
         lines = "\n".join(
-            f"- {r['market_hash_name']}: {usd(r['price'])} + {usd(key_price)} " + T("anahtar", "key")
-            + f" → EV {usd(r.get('ev'))} (" + T(f"%{r['ev_ratio'] * 100:.0f}", f"{r['ev_ratio'] * 100:.0f}%")
-            + (T(f", maliyeti çıkarma ihtimali %{r['profit_chance']:.0f}",
-                 f", {r['profit_chance']:.0f}% chance to beat the cost") if r.get("profit_chance") is not None else "")
-            + ")" for r in chunk)
-        verdict = (T("Ortalamada kasa açmak **zarar ettirir**", "On average opening cases **loses money**")
-                   if avg_ratio < 1 else T("Bazı kasalarda beklenen değer maliyetin üstünde",
-                                           "Some cases have an expected value above cost"))
-        parts.append(T(f"{verdict}: likit {len(liquid)} kasada açılış maliyetine göre ortalama %{avg_ratio * 100:.0f} geri dönüyor "
-                       f"(kasa + {usd(key_price)} anahtar). Beklenen değeri en iyi olanlar:\n{lines}",
-                       f"{verdict}: across {len(liquid)} liquid cases you get back {avg_ratio * 100:.0f}% of the opening cost "
-                       f"on average (case + {usd(key_price)} key). Best expected value:\n{lines}"))
+            f"- {r['market_hash_name']} ({usd(r['price'])}): " + T(f"ortalama geri dönüş %{r['ev_ratio'] * 100:.0f}", f"{r['ev_ratio'] * 100:.0f}% back on average")
+            + (T(f", maliyeti çıkarma ihtimali %{r['profit_chance']:.0f}", f", {r['profit_chance']:.0f}% chance to beat the cost") if r.get("profit_chance") is not None else "")
+            for r in chunk)
+        parts.append((T("**Hayır, ortalamada zarar ettirir:**", "**No, on average it loses money:**") if avg_ratio < 1 else T("**Bazı kasalarda ortalama getiri maliyetin üstünde:**", "**Some cases return more than they cost on average:**"))
+                     + T(f" düzenli satılan {len(liquid)} kasada harcanan her $100'ın ortalama {usd(avg_ratio * 100)} kadarı geri dönüyor ({usd(key_price)} anahtar dahil).",
+                         f" across {len(liquid)} regularly traded cases, every $100 spent returns {usd(avg_ratio * 100)} on average ({usd(key_price)} key included)."))
+        parts.append(T("Açmak için en az kötü olanlar:", "The least bad ones to open:") + "\n" + lines)
         facts.append("cases_ev")
-    if summ and summ.get("index_7d") is not None:
-        parts.append(T(f"Kasa piyasası (hacim ağırlıklı medyan) 7 günde {pc(summ['index_7d'], lang)}, "
-                       f"30 günde {pc(summ.get('index_30d'), lang)}.",
-                       f"The case market (volume-weighted median) moved {pc(summ['index_7d'], lang)} in 7 days "
-                       f"and {pc(summ.get('index_30d'), lang)} in 30 days."))
+    if summ and summ.get("index_7d") is not None and summ.get("index_30d") is not None:
+        parts.append(T(f"Skini doğrudan almak çoğu zaman daha ucuza gelir. Kasaların kendi fiyatı 7 günde {pc(summ['index_7d'], lang)}, 30 günde {pc(summ['index_30d'], lang)} değişti.",
+                       f"Buying the skin you want directly is usually cheaper. Case prices themselves moved {pc(summ['index_7d'], lang)} in 7 days and {pc(summ['index_30d'], lang)} in 30."))
         facts.append("cases_index")
-        g = summ.get("gainer")
-        if g and g.get("change_7d") is not None:
-            parts.append(T(f"Haftanın en çok yükselen kasası {g['market_hash_name']} ({pc(g['change_7d'], lang)}, {usd(g['price'])}).",
-                           f"Top weekly gainer among cases: {g['market_hash_name']} ({pc(g['change_7d'], lang)}, {usd(g['price'])})."))
-    parts.append(T("Kasa açmak kumar gibidir: kasayı tutmak (yatırım) ile açmak (şans) farklı şeyler. "
-                   "Ayrıntı için **Kasalar** sekmesi.",
-                   "Opening cases is gambling: holding a case (investment) and opening it (luck) are different things. "
-                   "See the **Cases** tab for details."))
     sugg = [T("En çok yükselen kasalar?", "Top gaining cases?"), T("Bugün piyasa nasıl?", "How's the market today?"),
             T("100 dolara ne alınır?", "What can I buy for $100?")]
     return {"text": "\n\n".join(parts), "facts": facts, "suggestions": sugg}
@@ -1281,9 +1265,15 @@ Görevin sitenin ürettiği analizleri ve tahminleri açıklamak, skinleri yorum
 
 Kurallar:
 - Cevap dili aşağıdaki CEVAP DİLİ satırında yazar; kullanıcı başka dilde yazsa bile o dilde cevap ver. \
-Samimi ama net yaz. Kapsamlı ol ama dağılma: genelde 6-12 cümle ya da kısa maddeler; önce net cevabı ver, \
-sonra destekleyen sayıları, en sonda tek cümlelik "Kısaca" özetini yaz. Kullanıcı "detaylı/kapsamlı" isterse \
-**kalın** küçük başlıklarla (Fiyat, Trend, Tahmin, Risk, Aşınma, Olaylar...) bölümlere ayır.
+Bilen bir arkadaş gibi sade ve doğrudan yaz. İlk cümle sorunun cevabı olsun, ardından onu destekleyen en önemli \
+2-4 sayı gelsin: genelde 3-6 cümle ya da en çok 5 kısa madde. Kullanıcı "detaylı/kapsamlı" isterse 6-8 maddeye çık, \
+her maddeyi **kalın** kısa bir etiketle (Fiyat, Tahmin, Risk, Aşınma...) başlat.
+- KALIP CÜMLE YOK: "Harika soru", "Verilere bakalım", "Genel tablo", "Kısaca", "Sonuç olarak", "Unutma ki", "Merak edersen sor" \
+gibi giriş, özet ve kapanışlar yazma; soruyu tekrar etme, sonunda başka soru önerme. Emoji, uzun tire ve ok işareti kullanma. \
+Her cümle yeni bir bilgi versin; söyleyecek sayın yoksa cümleyi yazma.
+- KARAR SORULARI ("kaça alayım", "satayım mı", "hangisini alayım"): veriden somut bir seviye ya da taraf söyle ve nedenini \
+yaz. Veri bir tarafı göstermiyorsa bunu açıkça söyle. Kullanıcının sorusundaki varsayım yanlışsa (ör. düşmemiş skin için \
+"neden düştü") önce onu düzelt.
 - SİTE VERİSİ'ndeki etiketler (model adı, trend, sinyal notları) Türkçe olabilir; İngilizce cevapta \
 bunları İngilizceye çevirerek kullan.
 - "Ne alabilirim?", "günün revaçta skini", "en ucuz bıçak" gibi serbest sorulara da veriden somut \
@@ -1307,7 +1297,7 @@ aşınma (wear) fiyatları, StatTrak/Souvenir primi, float aralığı (hangi aş
 nadirlik, koleksiyon/kasa, benzer fiyatlı alternatifler (peers), silah içindeki fiyat sırası (ranks), \
 arz (listings, supply_days) ve Steam-Skinport farkı var; soruyla ilgili olanları kullan.
 - TEKRARLAMA: sohbet geçmişinde zaten söylediğin bilgiyi ve cümle kalıbını tekrar etme; aynı soru \
-yeniden gelirse farklı bir açıdan, henüz söylemediğin verilerle cevap ver. Her cevaba aynı girişle başlama.
+yeniden gelirse farklı bir açıdan, henüz söylemediğin verilerle cevap ver. 
 - type "compare" ise iki skini (a, b) yan yana kıyasla; type "weapon" ise o silahın skinlerini (top_skins) yorumla. \
 type "market" ise all_market (Skinport'taki tüm piyasa: yükselen/düşen/en çok satılan) ve takip listesini (items) kullan.
 - GÜNLÜK SORULAR ("bugün", "dün", "son 24 saat", "today", "yesterday"): haftalık değil günlük veriyle cevap ver. \
@@ -1833,7 +1823,7 @@ def chat(message: str, item_id: int | None = None, history=None, mode: str = "au
 
     ans = rule_answer(ctx, message, lang, seen)
     text = ans["text"]
-    if message and ctx.get("type") == "market" and any(o in text for pair in ai_engine.OPENERS["fallback"] for o in pair):
+    if message and ctx.get("type") == "market" and any(o in text for o in ai_engine.OPENERS["fallback"]):
         # Soru anlaşılmadıysa ilgisiz piyasa özeti yerine bunu söyle ve yakın sorular öner
         ans = ai_cevap.unclear(message, lang)
         text = ans["text"]

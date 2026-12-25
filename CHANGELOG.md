@@ -4,6 +4,11 @@ Notable changes to SkinPulse, newest first. The project has no version numbers y
 
 Önemli değişiklikler, en yeni en üstte. Henüz sürüm numarası olmadığı için kayıtlar tarihe göre gruplanır.
 
+## 2026-12-25
+
+- The assistant answers first and explains after: buy, sell, hold, when, where, "is $20 a good price" and colour questions get their own answers from the data. / Asistan önce cevabı verir, sonra açıklar: al, sat, bekle, ne zaman, nerede, "20 dolara alınır mı" ve renk soruları veriye dayalı kendi cevabını alır.
+- Filler openings and closings removed from the assistant's answers; it remembers the skin in longer chats. / Asistanın kalıp giriş ve kapanış cümleleri kalktı; uzun sohbette konuşulan skini hatırlar.
+
 ## 2026-12-23
 
 - Price alerts and the manual inventory work with every skin, not only the tracked ones. / Fiyat alarmı ve elle girilen envanter yalnızca takip edilenlerle değil, bütün skinlerle çalışır.

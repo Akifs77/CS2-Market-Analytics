@@ -114,6 +114,31 @@ _TERMS = [
 TERMS = [(k, re.compile(r"(" + p + r")"), tr, en) for k, p, tr, en in _TERMS]
 
 
+# Fiyatı değil bir konuyu soran cümleler. Kalıp bütün soruyu arar; TERMS tek terimi arar.
+TOPICS = [
+    ("account_ban", re.compile(r"\bban\w* (yer|yedir|sebeb|olur)|(get|be) (vac )?banned (for|if)|\bvac\b.*skin|hesab\w* .*\bban"),
+     "**Hayır, skin alıp satmak ban sebebi değildir.** Risk iki yerden gelir: hile yüzünden VAC ban alan hesapta CS2 skinleri takas edilemez; sahte siteye giriş yaparsan da hesabını çaldırabilirsin. Steam şifreni yalnızca Steam'in kendi sayfasına yaz.",
+     "**No, buying or selling skins doesn't get you banned.** The risks are elsewhere: an account with a VAC ban for cheating can't trade its CS2 skins, and logging in to a fake site can get your account stolen. Only enter your Steam password on Steam's own page."),
+    ("applied", re.compile(r"(sticker|cikartma)\w* .*(takili|yapistir|deger\w* art|fiyat\w* art|etki)|(applied|worth more with) .*sticker|sticker\w* .*(add|affect|increase).*(value|price)|takili sticker"),
+     "**Çok az artırır.** Takılı sticker'ın kendi fiyatının çoğu zaman yalnızca küçük bir kısmı skine yansır; 2014 Katowice gibi eski ve pahalı sticker'larda pay büyüyebilir. Sitedeki fiyatlar sticker'sız satışları da takılı olanları da birlikte içerir.",
+     "**Only a little.** Usually just a small part of an applied sticker's own price carries over to the skin; old and expensive ones such as Katowice 2014 can add more. Prices on this site mix sales with and without stickers."),
+    ("sticker_hold", re.compile(r"(sticker|cikartma)\w* .*(yatirim|invest|birik|deger kazan|mantikli)|invest\w* .*sticker"),
+     "**Beklemeyi göze alıyorsan olabilir, garanti değil.** Turnuva sticker'ları satıştayken bol ve ucuzdur; Valve satışı kapatınca arz durur ve popüler olanlar aylar içinde yükselebilir. Çoğu sticker ise ucuz kalır ve satarken kesinti ödersin. Sticker fiyatlarını izlemiyorum; kapsülleri **Kasalar** sekmesinde bulabilirsin.",
+     "**Possibly, if you can wait, but nothing is guaranteed.** Tournament stickers are plentiful and cheap while on sale; once Valve closes sales the supply stops and popular ones may rise over months. Most stay cheap, and selling costs a fee. I don't track sticker prices; capsules are in the **Cases** tab."),
+    ("pattern", re.compile(r"(pattern|desen)\w* .*(onemli|fark eder|fiyat|deger|matter|price)|does pattern matter"),
+     "**Çoğu skinde önemsiz.** Case Hardened, Fade, Crimson Web, Marble Fade ve Doppler gibi skinlerde ise fiyatı kat kat değiştirebilir, çünkü renk dağılımını desen numarası belirler. Bu skinlerden birini alırken görseline bak, yalnızca ada göre fiyat karşılaştırma.",
+     "**On most skins it doesn't matter.** On Case Hardened, Fade, Crimson Web, Marble Fade and Doppler it can change the price many times over, because the pattern number decides the colours. Check the picture of those before buying instead of comparing by name."),
+    ("fade", re.compile(r"\bfade\b (nedir|ne demek|ne anlam)|what('?s| is| does) (a )?fade\b( mean)?$"),
+     "**Fade**, skinin üzerinde sarıdan pembeye ve mora geçen parlak renk kaplamasıdır. Renklerin silahı ne kadar kapladığı yüzdeyle söylenir; yüzde yükseldikçe fiyat artar.",
+     "**Fade** is a glossy finish that runs from yellow through pink to purple. How much of the weapon the colours cover is given as a percentage, and the price rises with it."),
+    ("ban", re.compile(r"(skin|kasa|cs2|case)\w* .*(yasak|kapat(il|ir)|illegal|\bbann?(ed|ing)?\b)|(yasak|illegal|\bbann?(ed|ing)?\b).*(skin|kasa|case)"),
+     "**Bunu kimse bilemez, ama risk sıfır değil.** Belçika gibi bazı ülkelerde kasa açmak zaten kısıtlı; skin alıp satmak ise serbest. Valve'ın bir kural değişikliği fiyatları bir günde sarsabilir: Ekim 2025'teki trade-up güncellemesi bıçak ve eldivenlerde bunu yaptı.",
+     "**Nobody can say, but the risk isn't zero.** Some countries, such as Belgium, already restrict opening cases, while trading skins is allowed. A rule change by Valve can shake prices in a day, as the October 2025 trade-up update did to knives and gloves."),
+    ("nocases", re.compile(r"(valve|kasa|case)\w* .*(kaldirir|kaldiril|kaldirsa|bitirir|durdurur|remove|stop|discontinu)"),
+     "**Kasa açılmazsa yeni skin gelmez;** var olanlar azaldıkça bu, fiyatı yukarı iten bir etkidir. Öte yandan ilgi ve güven de düşebilir, bu fiyatı aşağı çeker. Hangisinin ağır basacağını veriyle söyleyemem, çünkü böyle bir şey daha önce olmadı.",
+     "**Without case openings no new skins arrive;** a shrinking supply pushes prices up. Interest and trust could also fall, which pulls them down. The data can't say which would win, because it hasn't happened before."),
+]
+
 SAFETY = [
     ("api", re.compile(r"\bapi\b"),
      "**API dolandırıcılığında** Steam girişini sahte bir sitede yaparsın; saldırgan hesabına bir API anahtarı ekler, bekleyen takasını iptal edip aynı isimli sahte hesaptan yenisini gönderir. Korunmak için steamcommunity.com/dev/apikey sayfasında tanımadığın anahtar varsa kaldır, şifreni değiştir ve onaylamadan önce karşı hesabın seviyesini ve kayıt tarihini telefondaki onay ekranında karşılaştır.",
