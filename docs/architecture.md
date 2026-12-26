@@ -19,6 +19,10 @@ server/
   tasks.py               background price updater, history importer, alert watcher
   assistant.py           CS2 AI: context builder, Claude call, rule-based fallback
   ai_engine.py           CS2 AI rule engine: intent detection and answer building
+  ai_cevap.py            reads a question into a plan and writes the answer
+  ai_danisman.py         advice answers: when, where and whether to buy, sell or hold
+  ai_sozluk.py           glossary, safety and topic answers
+  ai_renk.py             skin colours for questions such as "blue AWP"
   nlu.py                 question understanding: typos, Turkish suffixes, skin nicknames
   skin_profile.py        per-skin facts used by the assistant
   i18n.py                English labels for the assistant's answers

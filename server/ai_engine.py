@@ -65,6 +65,8 @@ def pc(v, lang, signed=True, digits=1):
     if v is None:
         return "--"
     num = f"{abs(v):.{digits}f}"
+    if not float(num):
+        v = 0      # "-%0,0" yazma
     sign = ("+" if v > 0 else "-" if v < 0 else "") if signed else ("-" if v < 0 else "")
     return f"{sign}%{num}" if lang == "tr" else f"{sign}{num}%"
 
@@ -105,6 +107,13 @@ def dshort(iso, lang):
     en = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
     tr = ["Oca", "Şub", "Mar", "Nis", "May", "Haz", "Tem", "Ağu", "Eyl", "Eki", "Kas", "Ara"]
     return f"{d.day} {tr[d.month - 1]}" if lang == "tr" else f"{en[d.month - 1]} {d.day}"
+
+
+def day_name(iso, lang):
+    """'2027-01-04' -> TR '4 Ocak', EN 'Jan 4' (yılı yazılmaz)."""
+    if lang != "tr" or not re.match(r"\d{4}-\d\d-\d\d", str(iso)):
+        return dshort(iso, lang)
+    return f"{int(str(iso)[8:10])} {month_name(iso, 'tr').split()[0]}"
 
 
 @dataclass
@@ -463,8 +472,8 @@ def item_facts(ctx: dict, message: str, lang: str, rng: random.Random) -> list:
             ])
         if stale > 7:
             b.add("stale", {"price", "summary", "signal"}, 9, [
-                (f"⚠️ Dikkat: sitedeki son Steam fiyat kaydı {stale} gün önceye ait; Steam fiyatı o günden beri değişmiş olabilir.",
-                 f"⚠️ Heads up: the site's last Steam price record is {stale} days old; the Steam price may have moved since."),
+                (f"Dikkat: sitedeki son Steam fiyat kaydı {stale} gün önceye ait; Steam fiyatı o günden beri değişmiş olabilir.",
+                 f"Heads up: the site's last Steam price record is {stale} days old; the Steam price may have moved since."),
             ])
     elif sp.get("price"):
         ask, n = sp.get("min_price"), sp.get("listings")
@@ -782,7 +791,7 @@ def item_facts(ctx: dict, message: str, lang: str, rng: random.Random) -> list:
              f"Adding the pluses ({pro_txt}) and minuses ({con_txt}) gives **{label}** (score {sig.get('score')})."),
         ])
         if sig.get("caution"):
-            b.add("signal_caution", {"signal"}, 7, [(f"⚠️ {tx(sig['caution'], 'tr')}", f"⚠️ {tx(sig['caution'], 'en')}")])
+            b.add("signal_caution", {"signal"}, 7, [(f"{tx(sig['caution'], 'tr')}", f"{tx(sig['caution'], 'en')}")])
     elif sp.get("signal"):
         s = sp["signal"]
         notes = []
@@ -881,8 +890,8 @@ def item_facts(ctx: dict, message: str, lang: str, rng: random.Random) -> list:
                          f"The model errs {pc(gain, lang, signed=False)} less than assuming 'the price stays the same'; the forecast carries real information.")]
                 prio = 7
             else:
-                opts = [(f"⚠️ Model, 'fiyat aynı kalır' varsayımını geçemedi (fark {pc(gain, lang)}). Bu skinde tahmini zayıf kabul et.",
-                         f"⚠️ The model couldn't beat 'the price stays the same' (difference {pc(gain, lang)}). Treat the forecast as weak for this skin.")]
+                opts = [(f"Model, 'fiyat aynı kalır' varsayımını geçemedi (fark {pc(gain, lang)}). Bu skinde tahmini zayıf kabul et.",
+                         f"The model couldn't beat 'the price stays the same' (difference {pc(gain, lang)}). Treat the forecast as weak for this skin.")]
                 prio = 9
             b.add("bt_naive", {"reliability", "forecast"}, prio, opts)
         dacc = best.get("directional_accuracy_percent")
@@ -1169,8 +1178,8 @@ def item_facts(ctx: dict, message: str, lang: str, rng: random.Random) -> list:
         ev_tr = f" O sırada: {', '.join(ev)} (zaman yakınlığı; kesin neden değil)." if ev else " Yakınında kayıtlı bir olay yok; muhtemelen piyasa içi bir hareket."
         ev_en = f" Around then: {', '.join(ev)} (timing only; not proof of cause)." if ev else " No recorded event nearby; likely an internal market move."
         b.add("big_move", {"events", "history", "risk"}, 7, [
-            (f"Son bir yılın en sert haftası {biggest['week_ending']}: {pc(biggest['change_7d_percent'], lang)} ({usd(biggest['from_price'])} → {usd(biggest['to_price'])}).{ev_tr}",
-             f"The wildest week of the past year ended {biggest['week_ending']}: {pc(biggest['change_7d_percent'], lang)} ({usd(biggest['from_price'])} → {usd(biggest['to_price'])}).{ev_en}"),
+            (f"Son bir yılın en sert haftası {day_name(biggest['week_ending'], 'tr')} tarihinde bitti: {pc(biggest['change_7d_percent'], lang)} ({usd(biggest['from_price'])} iken {usd(biggest['to_price'])} oldu).{ev_tr}",
+             f"The wildest week of the past year ended {day_name(biggest['week_ending'], 'en')}: {pc(biggest['change_7d_percent'], lang)} (from {usd(biggest['from_price'])} to {usd(biggest['to_price'])}).{ev_en}"),
         ])
         others = [m for m in moves if m is not biggest]
         if others:
@@ -1189,13 +1198,13 @@ def item_facts(ctx: dict, message: str, lang: str, rng: random.Random) -> list:
         extra_tr = " Major dönemlerinde souvenir paketleri ve çıkartmalar piyasaya girer, ilgi artar; bazı skinlerde oynaklık yükselir." if is_major else ""
         extra_en = " During Majors souvenir packages and stickers hit the market and attention spikes; some skins get more volatile." if is_major else ""
         b.add("event_now", {"events", "summary", "timing"}, 6, [
-            (f"Şu an süren olay: **{tx(e['title'], 'tr')}** ({e['date']} – {e.get('end')}).{extra_tr}",
-             f"Ongoing right now: **{tx(e['title'], 'en')}** ({e['date']} – {e.get('end')}).{extra_en}"),
+            (f"Şu an süren olay: **{tx(e['title'], 'tr')}**, {day_name(e.get('end') or e['date'], 'tr')} tarihine kadar.{extra_tr}",
+             f"Ongoing right now: **{tx(e['title'], 'en')}**, until {day_name(e.get('end') or e['date'], 'en')}.{extra_en}"),
         ])
     elif upcoming:
         e = upcoming[0]
         b.add("event_next", {"events", "timing"}, 5, [
-            (f"Yaklaşan olay: {tx(e['title'], 'tr')} ({e['date']}).", f"Upcoming: {tx(e['title'], 'en')} ({e['date']})."),
+            (f"Yaklaşan olay: {tx(e['title'], 'tr')} ({day_name(e['date'], 'tr')}).", f"Upcoming: {tx(e['title'], 'en')} ({day_name(e['date'], 'en')})."),
         ])
 
     # 34-35) Envanter ve kâr hesabı ----------------------------------
@@ -1789,8 +1798,8 @@ def market_facts(ctx: dict, message: str, lang: str, rng: random.Random, seen_co
         ])
     elif ctx.get("upcoming_events"):
         e = ctx["upcoming_events"][0]
-        b.add("m_event", {"events"}, 5, [(f"Yaklaşan olay: {tx(e['title'], 'tr')} ({e['date']}).",
-                                          f"Upcoming: {tx(e['title'], 'en')} ({e['date']}).")])
+        b.add("m_event", {"events"}, 5, [(f"Yaklaşan olay: {tx(e['title'], 'tr')} ({day_name(e['date'], 'tr')}).",
+                                          f"Upcoming: {tx(e['title'], 'en')} ({day_name(e['date'], 'en')}).")])
 
     return b.facts
 
@@ -1862,36 +1871,11 @@ def weapon_facts(weapon: str, rows: list, lang: str, rng: random.Random, budget=
 # CEVAP OLUŞTURMA
 # --------------------------------------------------
 
+# Cevap doğrudan bilgiyle başlar. Yalnızca iki durumda giriş cümlesi vardır: soru anlaşılmadıysa ve
+# aynı konu ikinci kez sorulduysa (assistant.chat "fallback" metnine bakarak kısa cevaba geçer).
 OPENERS = {
-    "recommend": [("Sana birkaç aday çıkardım:", "Here are a few candidates for you:"), ("Verilere bakınca şunlar öne çıkıyor:", "Looking at the data, these stand out:"), ("", "")],
-    "trending": [("Bugün piyasada öne çıkanlar:", "Here's what's hot in the market today:"), ("Günün nabzı:", "Today's pulse:"), ("", "")],
-    "invest": [("Uzun vade için verilere bakalım:", "Let's look at the data with the long term in mind:"), ("", "")],
-    "cheapest": [("Ucuzdan başlayalım:", "Starting from the cheap end:"), ("", "")],
-    "priciest": [("Üst segmente bakalım:", "Let's look at the top end:"), ("", "")],
-    "fallback": [("Bunu tam anlayamadım, ama piyasada şu an öne çıkanlar şunlar:", "I didn't quite get that, but here's what stands out in the market right now:"),
-                 ("Bu soruyu tam karşılayan bir verim yok; yine de işine yarayabilecekler:", "I don't have data for exactly that, but this might help:")],
-    "forecast": [("Tahmin tarafına bakalım.", "Let's look at the forecast."), ("Kısaca ileriye dönük tablo:", "Here's the forward-looking picture:"), ("", "")],
-    "reliability": [("Tahmine ne kadar güvenebileceğine bakalım.", "Let's see how much to trust the forecast."), ("Dürüst cevap:", "Honest answer:"), ("", "")],
-    "signal": [("Rakamlar şunu söylüyor:", "Here's what the numbers say:"), ("Kesin al/sat demem ama veri şöyle:", "I won't say buy or sell outright, but the data says:"), ("", "")],
-    "risk": [("Risk tarafı:", "On the risk side:"), ("Dikkat etmen gerekenler:", "Things to watch out for:"), ("", "")],
-    "wear": [("Aşınma tarafında durum şöyle:", "Here's how the wears compare:"), ("", "")],
-    "events": [("Fiyatı oynatan şeylere bakınca:", "Looking at what moved the price:"), ("", "")],
-    "info": [("Skin kimliği:", "The skin's background:"), ("", "")],
-    "summary": [("", ""), ("Kısaca:", "In short:"), ("Genel tablo:", "The big picture:")],
-    "profit": [("Hesaplayalım:", "Let's do the math:"), ("", "")],
-    "stattrak": [("", ""), ("Varyant farkı:", "The variant gap:")],
-    "similar": [("", ""), ("Alternatiflere bakalım:", "Let's look at alternatives:")],
-    "liquidity": [("", ""), ("Alım-satım kolaylığı:", "How easy it is to trade:")],
-    "history": [("Geçmişe bakınca:", "Looking back:"), ("", "")],
-    "fee": [("", ""), ("Platform farkı:", "The platform gap:")],
-    "budget": [("", ""), ("Bütçene göre baktım:", "I checked against your budget:")],
-    "gainers": [("", "")], "losers": [("", "")], "traded": [("", "")],
-    "daily": [("Bugünün tablosu:", "Here's today's picture:"), ("Son 24 saate bakalım:", "Let's look at the last 24 hours:"), ("", "")],
-    "d_gainers": [("", "")], "d_losers": [("", "")], "d_traded": [("", "")],
-    "more": [("Bir de şunlar var:", "A few more things:"), ("Henüz söylemediklerim:", "Things I haven't mentioned yet:"), ("Ek olarak:", "On top of that:")],
-    "repeat": [("Bu konuda elimdeki veriyi az önce paylaştım; kısa bir hatırlatma ve henüz söylemediğim birkaç şey:",
-                "I've already shared what I have on this; a quick recap plus a few things I haven't mentioned:"),
-               ("Bunu konuşmuştuk. Özetini geçip yeni bir şey ekleyeyim:", "We covered this. Recap first, then something new:")],
+    "fallback": ("Bunu tam anlayamadım, ama piyasada şu an öne çıkanlar şunlar:", "I didn't quite get that, but here's what stands out in the market right now:"),
+    "repeat": ("Bunu az önce de söylemiştim; ek olarak:", "I covered this a moment ago; to add to it:"),
 }
 
 TOPIC_TAGS = ["daily", "forecast", "reliability", "signal", "risk", "wear", "stattrak", "events", "liquidity", "info", "similar", "history", "fee"]
@@ -1930,20 +1914,6 @@ SUGGEST_MARKET = {
     "traded": ("En çok satılan skinler", "Most traded skins"),
     "knives": ("Ucuz görünen bıçaklar", "Knives that look cheap"),
     "skin": ("AWP Asiimov hakkında ne düşünüyorsun?", "What do you think about the AWP Asiimov?"),
-}
-CLOSERS = [
-    ("İstersen {x} konusuna da bakabilirim.", "I can also look at {x} if you like."),
-    ("Merak edersen sor: {x}.", "Feel free to ask: {x}."),
-    ("Sıradaki soru için öneri: {x}", "Next question idea: {x}"),
-]
-TOPIC_NAMES = {
-    "daily": ("bugünkü fiyat hareketi", "today's price move"), "deep": ("detaylı analiz", "a full analysis"),
-    "forecast": ("tahmin", "the forecast"), "reliability": ("tahminin güvenilirliği", "forecast reliability"),
-    "signal": ("al/sat sinyali", "the buy/sell signal"), "risk": ("riskler", "the risks"),
-    "wear": ("aşınma fiyat farkları", "wear price gaps"), "stattrak": ("StatTrak primi", "the StatTrak premium"),
-    "events": ("fiyatı oynatan olaylar", "events that moved the price"), "liquidity": ("likidite", "liquidity"),
-    "info": ("kasa ve koleksiyon bilgisi", "case and collection info"), "similar": ("benzer alternatifler", "similar alternatives"),
-    "history": ("zirve ve dip geçmişi", "its price history"), "fee": ("Steam ve Skinport farkı", "the Steam vs Skinport gap"),
 }
 
 DISCLAIMER = {
@@ -2019,33 +1989,25 @@ def _choose(facts, intents, seen_counts, rng, max_n, forced=(), max_lists=2):
     return out, repeat
 
 
-def _join(chosen, rng, lang):
+def _join(chosen):
+    """Üç ve daha çok kısa bilgi madde olur; liste içerenler paragraf kalır."""
     texts = [f.text for f in chosen]
-    if not texts:
-        return ""
-    has_list = any(f.bullet for f in chosen)
-    style = rng.random()
-    if not has_list and len(texts) >= 3 and style < 0.45:
+    if len(texts) >= 3 and not any(f.bullet for f in chosen):
         return "\n".join(f"- {t}" for t in texts)
     return "\n\n".join(texts)
 
 
 def compose(facts, intents, seen_counts, lang, rng, *, max_n=4, suggest_map=None, page_kind="item",
-            allow_closer=True, forced=(), max_lists=2):
+            forced=(), max_lists=2):
     """Bilgilerden cevap metni + kullanılan anahtarlar + öneriler üretir."""
     chosen, repeat = _choose(facts, intents, seen_counts, rng, max_n, forced, max_lists)
     if not chosen:
         return None, [], []
 
     primary = primary_intent(intents) or ("more" if "more" in intents else "summary")
-    if primary not in OPENERS:
-        primary = "summary"
-    opener_key = "repeat" if repeat and primary != "more" else primary
-    opener = rng.choice(OPENERS.get(opener_key, OPENERS["summary"]))
-    opener = opener[1] if lang == "en" else opener[0]
-
-    body = _join(chosen, rng, lang)
-    text = (opener + "\n" + body) if opener else body
+    opener = OPENERS.get("repeat" if repeat and primary != "more" else primary)
+    body = _join(chosen)
+    text = (opener[1 if lang == "en" else 0] + "\n" + body) if opener else body
 
     used_tags = set()
     for k, n in seen_counts.items():
@@ -2055,19 +2017,12 @@ def compose(facts, intents, seen_counts, lang, rng, *, max_n=4, suggest_map=None
     for f in chosen:
         used_tags |= f.tags
 
-    # Kapanış: henüz konuşulmamış bir konu öner
+    # Öneri düğmeleri: henüz konuşulmamış konular
     suggest_map = suggest_map or SUGGEST_ITEM
     available_tags = set().union(*(f.tags for f in facts)) if facts else set()
     untouched = [t for t in suggest_map if t not in used_tags and t not in intents
                  and (t in available_tags or page_kind == "market")]
     rng.shuffle(untouched)
-    if allow_closer and untouched and page_kind == "item" and rng.random() < 0.7:
-        topic = untouched[0]
-        name = TOPIC_NAMES.get(topic)
-        if name:
-            c = rng.choice(CLOSERS)
-            x = name[1] if lang == "en" else name[0]
-            text += "\n\n" + (c[1] if lang == "en" else c[0]).replace("{x}", x)
     if len(untouched) < 3:
         rest = [t for t in suggest_map if t not in intents and t not in untouched]
         rng.shuffle(rest)
@@ -2133,10 +2088,7 @@ def deep_compose(facts, sections, seen_counts, lang, rng, *, max_lists=3, sugges
             keys += [f.key for f in picked]
     if not parts:
         return None, [], []
-    opener = rng.choice([("İşte detaylı analiz:", "Here's the full analysis:"),
-                         ("Her açıdan bakalım:", "Let's look at it from every angle:"),
-                         ("Kapsamlı tablo:", "The full picture:")])
-    text = (opener[1] if lang == "en" else opener[0]) + "\n\n" + "\n\n".join(parts)
+    text = "\n\n".join(parts)
     suggest_map = suggest_map or SUGGEST_ITEM
     rest = [t for t in suggest_map if t not in ("deep", "summary")]
     rng.shuffle(rest)

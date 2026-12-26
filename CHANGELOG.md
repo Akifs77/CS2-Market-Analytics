@@ -10,6 +10,8 @@ Notable changes to SkinPulse, newest first. The project has no version numbers y
 - The forecast chart also shows the last 30 days of real prices; forecast accuracy lists the tested models. / Tahmin grafiği son 30 günün gerçek fiyatını da gösterir; tahmin isabeti denenen modelleri listeler.
 - Shorter, plainer interface text and readable dates in both languages. / İki dilde daha kısa, daha sade metinler ve okunur tarihler.
 - Removed sidebar cards that repeated other parts of the page (tips, quick actions, top movers). / Sayfanın başka yerini tekrarlayan yan kartlar kaldırıldı (ipuçları, hızlı işlemler, yükselen ve düşen).
+- The assistant answers first and explains after: buy, sell, hold, when, where, "is $20 a good price" and colour questions get their own answers from the data. / Asistan önce cevabı verir, sonra açıklar: al, sat, bekle, ne zaman, nerede, "20 dolara alınır mı" ve renk soruları veriye dayalı kendi cevabını alır.
+- Filler openings and closings removed from the assistant's answers; it remembers the skin in longer chats. / Asistanın kalıp giriş ve kapanış cümleleri kalktı; uzun sohbette konuşulan skini hatırlar.
 
 ## 2026-12-23
 

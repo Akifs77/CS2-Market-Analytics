@@ -30,11 +30,11 @@ import market_events
 from . import ai_engine, nlu
 from .config import WEAR_ORDER, WEAR_SHORT
 from .db import get_connection
-from .i18n import tx
 
 usd = ai_engine.usd
 pc = ai_engine.pc
 cnt = ai_engine.cnt
+day_name = ai_engine.day_name
 fold = nlu.fold
 
 
@@ -152,94 +152,50 @@ def _find_containers(message: str):
     return scored
 
 
-KIND_TR = {"case": "kasa", "capsule": "kapsül", "souvenir": "hatıra paketi", "other": "konteyner"}
-KIND_EN = {"case": "case", "capsule": "capsule", "souvenir": "souvenir package", "other": "container"}
 SIGNAL_TR = {"cheap": "ucuz tarafta", "expensive": "pahalı tarafta", "neutral": "nötr"}
 SIGNAL_EN = {"cheap": "on the cheap side", "expensive": "on the expensive side", "neutral": "neutral"}
 
 
 def container_answer(row: dict, lang: str = "tr") -> dict:
+    """Tek kasa/kapsül: fiyat ve hareket, açmanın ortalama sonucu, en değerli parçalar."""
     T = _T(lang)
-    name = row["market_hash_name"]
-    kind = row.get("kind") or "other"
-    kind_w = KIND_EN.get(kind, "item") if lang == "en" else KIND_TR.get(kind, "eşya")
-    parts = []
-    price = row.get("price")
-    age = row.get("age_years")
-    age_txt = T(f", {age:g} yıllık", f", {age:g} years old") if age else ""
-    # Verisi olmayan dönemi "30 günde --" diye yazma, atla
-    known = [(row.get(k), w) for k, w in (("change_24h", T("24 saatte", "in 24h")), ("change_7d", T("7 günde", "in 7 days")),
-                                          ("change_30d", T("30 günde", "in 30 days"))) if row.get(k) is not None]
-    moves = (": " + ", ".join(T(f"{w} {pc(v, lang)}", f"{pc(v, lang)} {w}") for v, w in known)) if known else ""
+    name, kind, price = row["market_hash_name"], row.get("kind") or "other", row.get("price")
+    facts, parts = [f"cont:{name[:30]}"], []
     if price:
-        parts.append(T(
-            f"**{name}** ({kind_w}{age_txt}) Skinport'ta **{usd(price)}** civarında satılıyor{moves}.",
-            f"**{name}** ({kind_w}{age_txt}) sells for about **{usd(price)}** on Skinport{moves}."))
+        parts.append(T(f"**{name}** Skinport'ta **{usd(price)}**.", f"**{name}** is **{usd(price)}** on Skinport."))
     else:
-        parts.append(T(f"**{name}** için son dönemde satış verisi yok.",
-                       f"There is no recent sales data for **{name}**."))
-    v7, v30 = row.get("volume_7d") or 0, row.get("volume_30d") or 0
-    if v30:
-        liq = {"high": T("kolay satılır", "easy to sell"), "medium": T("orta likidite", "medium liquidity"),
-               "low": T("satması yavaş olabilir", "may be slow to sell")}.get(row.get("liquidity"), "")
-        n = row.get("listings")   # boşsa Skinport ilan bilgisini vermemiştir: "0 ilan" denmez
-        liq = f" ({liq})" if liq else ""
-        parts.append(T(f"Haftada {v7:,}, ayda {v30:,} satış" + (f"; {n:,} ilan var" if n else "") + f"{liq}.",
-                       f"{v7:,} sales a week, {v30:,} a month" + (f"; {n:,} listings" if n else "") + f"{liq}."))
-    sig = (row.get("signal") or {}).get("key")
-    fc = ((row.get("forecast") or {}).get("d30") or {})
-    if sig or fc.get("change") is not None:
-        conf = {"high": T("yüksek", "high"), "medium": T("orta", "medium"), "low": T("düşük", "low")}.get(
-            (row.get("forecast") or {}).get("confidence"), "")
-        line = T(f"Sinyal **{SIGNAL_TR.get(sig, 'nötr')}**", f"Signal: **{SIGNAL_EN.get(sig, 'neutral')}**")
-        if fc.get("change") is not None:
-            line += T(f"; satış trendi 30 gün için {pc(fc['change'], lang)} gösteriyor (→ {usd(fc.get('price'))}"
-                      + (f", güven {conf}" if conf else "") + ").",
-                      f"; the sales trend points to {pc(fc['change'], lang)} over 30 days (→ {usd(fc.get('price'))}"
-                      + (f", {conf} confidence" if conf else "") + ").")
-        else:
-            line += "."
-        parts.append(line)
-
-    facts = [f"cont:{name[:30]}"]
+        parts.append(T(f"**{name}** için son dönemde satış verisi yok.", f"There is no recent sales data for **{name}**."))
+    # Verisi olmayan dönemi "30 günde --" diye yazma, atla
+    bits = [f"{w} {pc(row[k], lang)}" for k, w in (("change_7d", T("7 günde", "7 days")), ("change_30d", T("30 günde", "30 days"))) if row.get(k) is not None]
+    v30, listed = row.get("volume_30d") or 0, row.get("listings")   # ilan boşsa Skinport bilgi vermemiştir: "0 ilan" denmez
+    sold = [x for x in (T(f"ayda {cnt(v30)} satış", f"{cnt(v30)} sales a month") if v30 else None, T(f"{cnt(listed)} ilan", f"{cnt(listed)} listings") if listed else None) if x]
+    line = "; ".join(", ".join(x) for x in (bits, sold) if x)
+    if line:
+        parts.append(line[0].upper() + line[1:] + ".")
     if kind == "case" and row.get("ev") is not None and price:
         from . import cases
         cost = price + cases.KEY_PRICE_USD
-        loss = row["ev"] - cost
-        parts.append(T(
-            f"Açarsan: {usd(price)} kasa + {usd(cases.KEY_PRICE_USD)} anahtar = **{usd(cost)}**; beklenen değer "
-            f"**{usd(row['ev'])}** (%{row['ev_ratio'] * 100:.0f}). Yani açılış başına ortalama "
-            f"{'+' if loss >= 0 else ''}{usd(loss)}"
-            + (f", maliyeti çıkarma ihtimali %{row['profit_chance']:.0f}." if row.get("profit_chance") is not None else "."),
-            f"Opening it: {usd(price)} case + {usd(cases.KEY_PRICE_USD)} key = **{usd(cost)}**; expected value "
-            f"**{usd(row['ev'])}** ({row['ev_ratio'] * 100:.0f}%). That's {'+' if loss >= 0 else ''}{usd(loss)} per "
-            "opening on average"
-            + (f", with a {row['profit_chance']:.0f}% chance to beat the cost." if row.get("profit_chance") is not None else ".")))
+        chance = row.get("profit_chance")
+        parts.append(T(f"**Açarsan:** anahtarla birlikte {usd(cost)} ödersin, ortalama {usd(row['ev'])} geri gelir (%{row['ev_ratio'] * 100:.0f})"
+                       + (f". Maliyeti çıkarma ihtimali %{chance:.0f}." if chance is not None else "."),
+                       f"**Opening it** costs {usd(cost)} with the key and returns {usd(row['ev'])} on average ({row['ev_ratio'] * 100:.0f}%)"
+                       + (f". The chance of beating the cost is {chance:.0f}%." if chance is not None else ".")))
         facts.append("cont_ev")
+        age = int(row.get("age_years") or 0)
+        old = age >= 4
+        parts.append(T("**Tutarsan:** kasa " + (f"{age} yıllık; " if age else "bir yaşından küçük; ") + ("eski kasaların arzı yavaşladığı için tutmaya daha uygundur." if old else "yeni sayılır ve hâlâ bol bulunur, fiyatın artması uzun sürebilir."),
+                       "**Holding it:** the case is " + (f"{age} years old; " if age > 1 else "about a year old or less; ") + ("supply of older cases slows, which suits holding better." if old else "that's fairly new and still plentiful, so a rise may take long.")) if row.get("age_years") else None)
     top = _top_drops(name)
     if top:
-        lines = ", ".join(f"{n} (~{usd(v)})" for n, v in top)
-        parts.append(T(f"İçinden çıkabilecek en değerli şeyler: {lines}.",
-                       f"Most valuable possible drops: {lines}."))
+        parts.append(T("En değerli parçaları: ", "Most valuable drops: ") + ", ".join(f"{n} (~{usd(v)})" for n, v in top) + ".")
         facts.append("cont_top")
-    # Tutmak mı açmak mı / olay etkisi
-    cat = "capsule" if kind == "capsule" else "case" if kind == "case" else "souvenir" if kind == "souvenir" else "other"
-    nxt = _next_event_for(cat, lang)
-    if kind == "case":
-        parts.append(T("Kasa **tutmak** (fiyatı yükselsin diye) ile **açmak** (şans) farklı şeyler: açılışta ortalama "
-                       "kayıp neredeyse her kasada var; tutmak için düşen kasalardan (artık drop olmayan) olanlar daha mantıklı.",
-                       "**Holding** a case (for price growth) and **opening** it (luck) are different: almost every case "
-                       "loses money on average when opened; for holding, discontinued cases make more sense."))
-    if nxt:
-        parts.append(nxt)
     alts = [a for a in row.get("_alternates") or [] if a.get("price")]
     if alts:
         parts.append(T("Adı buna uyan diğerleri: ", "Others matching that name: ")
-                       + ", ".join(f"{a['market_hash_name']} ({usd(a['price'])})" for a in alts[:4])
-                       + T(". Tam adını yazarsan ona bakarım.", ". Type the full name and I'll look at that one."))
-    sugg = [T("Kasa açmak mantıklı mı?", "Is opening cases worth it?"), T("En çok yükselen kasalar?", "Top gaining cases?"),
-            T("En ucuz kapsüller?", "Cheapest capsules?")]
-    return {"text": "\n\n".join(parts), "facts": facts, "suggestions": sugg}
+                     + ", ".join(f"{a['market_hash_name']} ({usd(a['price'])})" for a in alts[:4]) + ".")
+    sugg = [T("Kasa açmak mantıklı mı?", "Is opening cases worth it?"), T("Hangi kasa yatırımlık?", "Which case is worth holding?"),
+            T("En çok yükselen kasalar?", "Top gaining cases?")]
+    return {"text": "\n\n".join(x for x in parts if x), "facts": facts, "suggestions": sugg}
 
 
 def _top_drops(name: str, n: int = 3):
@@ -266,22 +222,6 @@ def _top_drops(name: str, n: int = 3):
         return []
     # Bıçak/eldiven gruplarını tek satırda topla: en değerli 3 farklı ad
     return sorted(vals.items(), key=lambda kv: -kv[1])[:n]
-
-
-def _next_event_for(category: str, lang: str):
-    T = _T(lang)
-    today = datetime.now(timezone.utc).date()
-    for ev in market_events.next_events(today, lang, limit=6):
-        prior = market_events.PRIORS.get(ev["type"], {}).get(category)
-        if prior is None or abs(prior) < 0.5:
-            continue
-        reasons = market_events.PRIOR_REASONS.get(ev["type"], {})
-        reason = reasons.get(category) or reasons.get("_") or ("", "")
-        when = (T("şu an sürüyor", "happening now") if ev["ongoing"] else
-                T(f"{ev['in_days']} gün sonra", f"in {ev['in_days']} days"))
-        return T(f"Yaklaşan olay: **{ev['title']}** ({when}). Bu tür eşyalarda varsayılan etki {pc(prior, lang)}: {reason[0]}",
-                 f"Upcoming: **{ev['title']}** ({when}). Default effect for this kind of item {pc(prior, lang)}: {reason[1]}")
-    return None
 
 
 def container_list_answer(message: str, intents: set, lang: str = "tr") -> dict | None:
@@ -346,6 +286,7 @@ def is_container_market_question(message: str, intents: set) -> bool:
 
 
 def container_market_answer(message: str, lang: str = "tr") -> dict | None:
+    """"Kasalar yükselir mi": beklenti, son hareket ve bu türün arz döngüsü."""
     T = _T(lang)
     folded = fold(message)
     kind = ("capsule" if re.search(r"(kapsul|capsule)", folded) else
@@ -356,40 +297,30 @@ def container_market_answer(message: str, lang: str = "tr") -> dict | None:
         return None
     from . import cases
     summ = cases.summary(pool)
-    name_tr = {"case": "Kasa", "capsule": "Kapsül", "souvenir": "Hatıra paketi"}[kind]
-    name_en = {"case": "Case", "capsule": "Capsule", "souvenir": "Souvenir package"}[kind]
-    parts = [T(f"{name_tr} piyasası ({summ['count']} ürün, hacim ağırlıklı medyan): 7 günde **{pc(summ.get('index_7d'), lang)}**, "
-               f"30 günde **{pc(summ.get('index_30d'), lang)}**. Trendi yukarı olan {summ['up']}, aşağı olan {summ['down']}, yatay {summ['flat']}.",
-               f"{name_en} market ({summ['count']} items, volume-weighted median): **{pc(summ.get('index_7d'), lang)}** in 7 days, "
-               f"**{pc(summ.get('index_30d'), lang)}** in 30 days. {summ['up']} trending up, {summ['down']} down, {summ['flat']} flat.")]
-    fcs = [((r.get("forecast") or {}).get("d30") or {}).get("change") for r in pool if (r.get("volume_30d") or 0) >= 30]
-    fcs = sorted(x for x in fcs if x is not None)
+    names = {"case": ("Kasalar", "Cases"), "capsule": ("Kapsüller", "Capsules"), "souvenir": ("Hatıra paketleri", "Souvenir packages")}[kind]
+    parts = []
+    fcs = sorted(x for x in (((r.get("forecast") or {}).get("d30") or {}).get("change") for r in pool if (r.get("volume_30d") or 0) >= 30) if x is not None)
     if fcs:
         med = fcs[len(fcs) // 2]
-        parts.append(T(f"Satış trendlerinden çıkan 30 günlük beklenti (likit {len(fcs)} üründe medyan): {pc(med, lang)}.",
-                       f"30-day outlook from the sales trends (median over {len(fcs)} liquid items): {pc(med, lang)}."))
-    g, l = summ.get("gainer"), summ.get("loser")
-    if g and g.get("change_7d") is not None:
-        parts.append(T(f"Haftanın en çok yükseleni {g['market_hash_name']} ({pc(g['change_7d'], lang)}, {usd(g['price'])})"
-                       + (f", en çok düşeni {l['market_hash_name']} ({pc(l['change_7d'], lang)})." if l and l.get("change_7d") is not None else "."),
-                       f"Top weekly gainer: {g['market_hash_name']} ({pc(g['change_7d'], lang)}, {usd(g['price'])})"
-                       + (f"; biggest loser {l['market_hash_name']} ({pc(l['change_7d'], lang)})." if l and l.get("change_7d") is not None else ".")))
+        way = T("yatay", "flat") if abs(med) < 1 else T("yukarı", "up") if med > 0 else T("aşağı", "down")
+        parts.append(T(f"Satış trendi {names[0].lower()} için önümüzdeki 30 günde **{way}** gösteriyor (medyan tahmin {pc(med, lang)}). Bu bir tahmin, kesin değil.",
+                       f"The sales trend points **{way}** for {names[1].lower()} over the next 30 days (median forecast {pc(med, lang)}). It's an estimate, not a certainty."))
+    if summ.get("index_7d") is not None and summ.get("index_30d") is not None:
+        line = T(f"{names[0]} 7 günde {pc(summ['index_7d'], lang)}, 30 günde {pc(summ['index_30d'], lang)}.", f"{names[1]} moved {pc(summ['index_7d'], lang)} in 7 days and {pc(summ['index_30d'], lang)} in 30.")
+        g = summ.get("gainer")
+        if g and g.get("change_7d") is not None:
+            line += T(f" Haftanın en çok yükseleni {g['market_hash_name']} ({pc(g['change_7d'], lang)}, {usd(g['price'])}).", f" The week's top gainer is {g['market_hash_name']} ({pc(g['change_7d'], lang)}, {usd(g['price'])}).")
+        parts.append(line)
     if kind == "capsule":
-        parts.append(T("Kapsüllerde bilinen döngü: Major kapsülleri satıştayken bol ve ucuzdur; Valve satışı kapatınca arz "
-                       "durur ve fiyatlar genelde aylar içinde yükselir. Bu yüzden 'ne zaman' sorusunun cevabı çoğunlukla "
-                       "'satış dönemi bittikten sonra'dır.",
-                       "The known capsule cycle: Major capsules are plentiful and cheap while on sale; once Valve stops selling them "
-                       "supply freezes and prices usually climb over the following months. So 'when' is mostly 'after the sale period'."))
+        parts.append(T("Major kapsülleri satıştayken bol ve ucuzdur. Valve satışı kapatınca arz durur; fiyat genelde sonraki aylarda yükselir.",
+                       "Major capsules are plentiful and cheap while on sale. Once Valve closes sales the supply stops, and prices usually rise in the following months."))
     elif kind == "case":
-        parts.append(T("Kasalarda: artık drop olmayan (rare drop havuzundan çıkan) kasalar arz azaldıkça değer kazanma eğilimindedir; "
-                       "aktif drop havuzundaki kasalar ise bol olduğu için genelde ucuz kalır.",
-                       "For cases: discontinued cases (out of the active drop pool) tend to gain as supply dries up; cases in the "
-                       "active drop pool stay plentiful and usually cheap."))
-    nxt = _next_event_for(kind if kind != "souvenir" else "souvenir", lang)
-    if nxt:
-        parts.append(nxt)
+        parts.append(T("Eski ve artık nadiren düşen kasaların arzı azaldığı için uzun vadede yükselme eğilimi var; bol düşen yeni kasalar ucuz kalır.",
+                       "Older cases that rarely drop lose supply and tend to rise over the long run; new ones that drop often stay cheap."))
+    if not parts:
+        return None
     return {"text": "\n\n".join(parts), "facts": [f"cont_market_{kind}"],
-            "suggestions": [T("En çok yükselen kasalar?", "Top gaining cases?"), T("En ucuz kapsüller?", "Cheapest capsules?"),
+            "suggestions": [T("Hangi kasa yatırımlık?", "Which case is worth holding?"), T("En çok yükselen kasalar?", "Top gaining cases?"),
                             T("Kasa açmak mantıklı mı?", "Is opening cases worth it?")]}
 
 
@@ -628,103 +559,57 @@ def _tracked_event_history():
     return out
 
 
+# Tür: (olayda ne olur, kısa ve doğrudan)
 EVENT_ADVICE = {
-    "sale": ("İndirim boyunca oyuncular oyun almak için skin sattığından arz artar; alıcı için genelde iyi bir dönemdir, "
-             "satıcı içinse indirim bitince satmak daha mantıklı olabilir. Etki küçük ve geçicidir; düşük hacimli skinlerde hiç görülmeyebilir.",
-             "During the sale players sell skins to buy games, so supply rises; it's usually a decent window for buyers, "
-             "while sellers may do better after it ends. The effect is small and temporary, and thin markets may not show it at all."),
-    "major": ("Major boyunca hatıra paketleri ve turnuva çıkartmaları bollaşır: souvenir skin, çıkartma ve kapsüller baskı altında kalır, "
-              "asıl yükseliş satış dönemi bittikten aylar sonra gelir. Silah skinlerinde ilgi artışıyla hafif talep görülür.",
-              "During a Major souvenir packages and tournament stickers flood in: souvenirs, stickers and capsules stay under pressure, "
-              "and the real rise comes months after the sale period ends. Weapon skins see slightly higher demand from the attention."),
-    "case": ("Yeni kasa/operasyon ilgiyi ve bütçeleri yeni skinlere çeker; eski kasalar ve aynı segmentteki skinler birkaç hafta "
-             "yumuşayabilir. Yeni kasanın kendisi ilk haftalarda pahalıdır, sonra hızla düşer.",
-             "A new case/operation pulls attention and budgets to the new skins; older cases and skins in the same segment can soften "
-             "for a few weeks. The new case itself is expensive at first and then drops fast."),
-    "update": ("Güncellemelerin yönü önceden bilinemez (ör. 2025 trade-up güncellemesi bıçak/eldiveni sert düşürdü); bu yüzden "
-               "model fiyatı kaydırmaz, belirsizlik aralığını genişletir. Büyük güncelleme söylentilerinde pozisyonu küçük tutmak daha güvenli.",
-               "The direction of updates can't be known in advance (e.g. the 2025 trade-up update crashed knives/gloves), so the model "
-               "doesn't shift the price, it widens the range. Keeping positions small around big-update rumours is safer."),
+    "sale": ("Steam indiriminde oyuncular oyun almak için skin satar, arz artar. Alıcı için genelde iyi, satıcı için zayıf bir dönemdir; etki küçük ve geçicidir.",
+             "During the sale players sell skins to buy games, so supply rises. It's usually good for buyers and weak for sellers; the effect is small and temporary."),
+    "major": ("Major sırasında hatıra paketleri, çıkartmalar ve kapsüller bollaşıp ucuzlar; asıl yükselişleri satış bittikten aylar sonra gelir. Silah skinlerinde ilgi hafif artar.",
+              "During a Major souvenir packages, stickers and capsules flood the market and get cheaper; their real rise comes months after sales close. Weapon skins get slightly more attention."),
+    "case": ("Yeni kasa parayı yeni skinlere çeker; eski kasalar ve benzer fiyatlı skinler birkaç hafta gevşeyebilir. Yeni kasanın kendisi ilk günlerde pahalıdır, sonra hızla ucuzlar.",
+             "A new case pulls money to the new skins, so older cases and similarly priced skins can soften for a few weeks. The new case itself starts expensive and drops fast."),
+    "update": ("Güncellemenin yönü önceden bilinemez: Ekim 2025'teki trade-up güncellemesi bıçak ve eldivenleri sert düşürdü. Söylenti döneminde büyük alım yapmak risklidir.",
+               "An update's direction can't be known in advance: the October 2025 trade-up update hit knives and gloves hard. Buying big on rumours is risky."),
 }
-CATS_FOR_EVENT = ["weapon", "knife_glove", "souvenir", "sticker", "capsule", "case"]
 
 
 def event_answer(kind: str, lang: str = "tr", ctx: dict | None = None) -> dict:
+    """İndirim, Major, kasa ve güncelleme: ne zaman, ne olur, geçmişte ölçülen etki."""
     T = _T(lang)
-    today = datetime.now(timezone.utc).date()
     parts = []
-    label = market_events.type_label(kind, lang)
-    upcoming = [e for e in market_events.next_events(today, lang, limit=12) if e["type"] == kind]
-    if upcoming:
-        e = upcoming[0]
-        end = f" – {e['end']}" if e.get("end") else ""
-        when = (T("**şu an sürüyor**", "**happening now**") if e["ongoing"] else
-                T(f"**{e['in_days']} gün sonra** başlıyor", f"starts **in {e['in_days']} days**"))
+    label = market_events.type_label(kind, lang).lower()
+    e = next((x for x in market_events.next_events(datetime.now(timezone.utc).date(), lang, limit=12) if x["type"] == kind), None)
+    if e:
+        start, end = day_name(e["date"], lang), day_name(e["end"], lang) if e.get("end") else None
+        year = "" if e["date"][:4] == str(datetime.now(timezone.utc).year) or e["date"][:4] in e["title"] else f" {e['date'][:4]}"
         approx = T(" (tarih yaklaşık)", " (approximate date)") if e.get("approx") else ""
-        parts.append(T(f"Sıradaki {label.lower()}: **{e['title']}** ({e['date']}{end}{approx}), {when}.",
-                       f"Next {label.lower()}: **{e['title']}** ({e['date']}{end}{approx}), {when}."))
+        if e["ongoing"]:
+            parts.append(T(f"**{e['title']}** şu an sürüyor" + (f", {end} tarihinde bitiyor" if end else "") + f"{approx}.",
+                           f"The **{e['title']}** is on now" + (f" and ends on {end}" if end else "") + f"{approx}."))
+        else:
+            parts.append(T(f"Sıradaki: **{e['title']}**, {start}{year} tarihinde başlıyor ({e['in_days']} gün sonra){approx}.",
+                           f"Next up: **{e['title']}**, starting {start}{year} (in {e['in_days']} days){approx}."))
     elif kind in ("case", "update"):
-        parts.append(T(f"Takvimde açıklanmış bir {label.lower()} yok; bunlar genelde önceden duyurulmadan gelir.",
-                       f"No {label.lower()} is announced on the calendar; these usually arrive without notice."))
-    adv = EVENT_ADVICE.get(kind)
-    if adv:
-        parts.append(T(adv[0], adv[1]))
-    if kind != "update":
-        cats = []
-        for cat in CATS_FOR_EVENT:
-            pr = market_events.PRIORS.get(kind, {}).get(cat)
-            if pr is None:
-                continue
-            cats.append(f"{market_events.category_label(cat, lang)} {pc(pr, lang)}")
-        if cats:
-            win = market_events.WINDOWS.get(kind, (0, 0))
-            parts.append(T(f"Sitenin tahmin modelinin bu olay için varsaydığı etki (olaydan {win[0]} gün önce → {win[1]} gün sonra): "
-                           + ", ".join(cats) + ".",
-                           f"The effect the site's forecast model assumes for this event ({win[0]} days before → {win[1]} days after): "
-                           + ", ".join(cats) + "."))
+        parts.append(T(f"Takvimde açıklanmış bir {label} yok; genelde önceden duyurulmaz.", f"No {label} is announced; they usually arrive without notice."))
+    if kind in EVENT_ADVICE:
+        parts.append(T(*EVENT_ADVICE[kind]))
     try:
         hist = (_tracked_event_history() or {}).get(kind)
     except Exception as error:
         print(f"Olay geçmişi ölçülemedi: {error}")
         hist = None
-    if hist and hist["per_item"]:
-        meas = [(t, sum(v) / len(v), len(v)) for t, v in hist["events"].items() if len(v) >= 2]
-        meas.sort(key=lambda x: x[0][0])
-        allv = [v for vals in hist["events"].values() for v in vals]
-        avg = sum(allv) / len(allv)
-        up = sum(1 for v in allv if v > 0)
-        ex = "; ".join(f"{(t[2] if lang == 'en' else t[1])}: {pc(m, lang)}" for t, m, _n in meas[-4:])
-        parts.append(T(f"Gerçek veri: takip edilen {len(hist['per_item'])} skinin Steam geçmişinde {len(allv)} ölçümde "
-                       f"(skinin normal eğilimi çıkarılmış) ortalama etki **{pc(avg, lang)}**; ölçümlerin {up}/{len(allv)} tanesinde yükseliş."
-                       + (f" Son örnekler: {ex}." if ex else ""),
-                       f"Real data: across {len(allv)} measurements in the Steam history of {len(hist['per_item'])} tracked skins "
-                       f"(with each skin's normal trend removed) the average effect was **{pc(avg, lang)}**; {up}/{len(allv)} were up."
-                       + (f" Recent examples: {ex}." if ex else "")))
-        prior_w = market_events.PRIORS.get(kind, {}).get("weapon")
-        if prior_w is not None and abs(avg) >= 0.5 and (avg > 0) != (prior_w > 0) and prior_w != 0:
-            parts.append(T("Yani yaygın beklentinin aksine, takip edilen skinlerde bu olay dönemi ortalamada "
-                           + ("düşüş değil hafif yükseliş" if avg > 0 else "yükseliş değil hafif düşüş") + " getirmiş. "
-                           "Ölçüm az sayıda skine dayandığı için model ikisini harmanlıyor.",
-                           "So, against the common expectation, this event period brought a "
-                           + ("slight rise rather than a drop" if avg > 0 else "slight drop rather than a rise")
-                           + " on average for the tracked skins. The sample is small, so the model blends both."))
+    values = [v for vals in hist["events"].values() for v in vals] if hist and hist["per_item"] else []
+    if len(values) >= 5:
+        avg, up = sum(values) / len(values), sum(v > 0 for v in values)
+        small = T("; bu, normal dalgalanmadan ayırt edilemeyecek kadar küçük", ", too small to tell from normal swings") if abs(avg) < 2 else ""
+        parts.append(T(f"Geçmişte ölçülen: takip ettiğim {len(hist['per_item'])} skinde bu dönemlerin ortalama etkisi {pc(avg, lang)} ({len(values)} ölçümün {up} tanesi artış){small}.",
+                       f"Measured so far: across the {len(hist['per_item'])} skins I track these periods averaged {pc(avg, lang)} ({up} of {len(values)} measurements were up){small}."))
     if ctx and ctx.get("type") == "item":
         cat = market_events.item_category(ctx.get("market_hash_name"))
-        pr = market_events.PRIORS.get(kind, {}).get(cat)
-        fc_events = (ctx.get("forecast_30d") or {}).get("events") or []
-        mine = [e for e in fc_events if e.get("type") == kind and abs(e.get("applied_percent") or 0) >= 0.05]
-        if mine:
-            e = dict(mine[0])
-            e["title"] = (e.get("title_en") or tx(e["title"], "en")) if lang == "en" else tx(e["title"], "tr")
-            parts.append(T(f"**{ctx.get('display_name')}** için: model {e['title']} etkisini {pc(e.get('applied_percent'), lang)} "
-                           f"olarak hesaba kattı ({'skinin kendi geçmişinden ölçüldü' if e.get('source') == 'measured' else 'genel varsayım + skinin geçmişi'}).",
-                           f"For **{ctx.get('display_name')}**: the model applies {pc(e.get('applied_percent'), lang)} for {e['title']} "
-                           f"({'measured from its own history' if e.get('source') == 'measured' else 'general assumption + its history'})."))
-        elif pr is not None:
-            parts.append(T(f"**{ctx.get('display_name')}** ({market_events.category_label(cat, lang).lower()}) için varsayılan etki {pc(pr, lang)}.",
-                           f"For **{ctx.get('display_name')}** ({market_events.category_label(cat, lang).lower()}) the default effect is {pc(pr, lang)}."))
-    parts.append(T("_Olay etkileri ortalama eğilimdir; tek bir skinde tersi de olabilir._",
-                   "_Event effects are average tendencies; a single skin can do the opposite._"))
+        prior = market_events.PRIORS.get(kind, {}).get(cat)
+        mine = next((x for x in (ctx.get("forecast_30d") or {}).get("events") or [] if x.get("type") == kind and abs(x.get("applied_percent") or 0) >= 0.05), None)
+        effect = mine["applied_percent"] if mine else prior
+        if effect is not None:
+            parts.append(T(f"**{ctx.get('display_name')}** tahmini bu olay için {pc(effect, lang)} etki varsayıyor.", f"The **{ctx.get('display_name')}** forecast assumes a {pc(effect, lang)} effect from it."))
     sugg = {"sale": [T("İndirimde ne alınır?", "What to buy during the sale?"), T("Hafta sonu fiyatlar düşer mi?", "Do prices drop on weekends?")],
             "major": [T("En ucuz kapsüller?", "Cheapest capsules?"), T("Steam indirimi etkiler mi?", "Does the Steam sale matter?")],
             "case": [T("En çok yükselen kasalar?", "Top gaining cases?"), T("Kasa açmak mantıklı mı?", "Is opening cases worth it?")],
@@ -797,34 +682,15 @@ def weekday_answer(lang: str = "tr") -> dict | None:
     st = _weekday_stats()
     if not st:
         return None
-    names = DAY_EN if lang == "en" else DAY_TR
-    ret, vol = st["ret"], st["vol"]
-    vol_mean = sum(vol) / 7 or 1
-    lines = [f"- {names[i]}: {pc(ret[i], lang, digits=2)}" + T(f" (hacim endeksi {vol[i] / vol_mean * 100:.0f})",
-                                                             f" (volume index {vol[i] / vol_mean * 100:.0f})")
-             for i in range(7)]
+    names, ret = DAY_EN if lang == "en" else DAY_TR, st["ret"]
     lo, hi = min(range(7), key=lambda i: ret[i]), max(range(7), key=lambda i: ret[i])
-    spread = ret[hi] - ret[lo]
-    weekend = (ret[5] + ret[6]) / 2
-    weekday = sum(ret[:5]) / 5
-    parts = [T(f"Takip edilen {st['items']} skinin son 2 yıllık Steam günlük medyanlarına göre güne göre ortalama değişim:\n",
-               f"Average daily change by weekday, from the last 2 years of Steam daily medians for {st['items']} tracked skins:\n")
-             + "\n".join(lines)]
-    if spread < 0.3:
-        parts.append(T(f"Fark çok küçük (en iyi ile en kötü gün arası {pc(spread, lang, signed=False, digits=2)}); günün seçimi "
-                       "fiyatı anlamlı değiştirmiyor. Asıl fark yaratan şey skinin kendi trendi ve olaylar (indirim, Major).",
-                       f"The gap is tiny ({pc(spread, lang, signed=False, digits=2)} between the best and worst day); picking a day "
-                       "doesn't change the price meaningfully. The skin's own trend and events (sales, Majors) matter far more."))
-    else:
-        parts.append(T(f"En zayıf gün **{names[lo]}** ({pc(ret[lo], lang, digits=2)}), en güçlüsü **{names[hi]}** "
-                       f"({pc(ret[hi], lang, digits=2)}). Alacaksan zayıf güne, satacaksan güçlü güne denk getirmek küçük bir avantaj sağlayabilir.",
-                       f"Weakest day: **{names[lo]}** ({pc(ret[lo], lang, digits=2)}), strongest: **{names[hi]}** "
-                       f"({pc(ret[hi], lang, digits=2)}). Buying on the weak day and selling on the strong one can give a small edge."))
-    parts.append(T("Hacim endeksi 100 = haftalık ortalama satış adedi.", "Volume index 100 = the weekly average number of sales."))
-    parts.append(T(f"Hafta sonu ortalaması {pc(weekend, lang, digits=2)}, hafta içi {pc(weekday, lang, digits=2)}.",
-                   f"Weekend average {pc(weekend, lang, digits=2)}, weekdays {pc(weekday, lang, digits=2)}."))
-    parts.append(T("_Az sayıda skine dayanır; tek bir skinde gün etkisi gürültüde kaybolabilir._",
-                   "_Based on a few skins; for a single skin the weekday effect can get lost in noise._"))
+    weekend, weekday, spread = (ret[5] + ret[6]) / 2, sum(ret[:5]) / 5, ret[hi] - ret[lo]
+    num = lambda x: pc(x, lang, digits=2)
+    lead = T(f"**Güne göre beklemeye değmez:** en zayıf gün {names[lo]} ({num(ret[lo])}), en güçlüsü {names[hi]} ({num(ret[hi])}); aradaki fark satış kesintisinin çok altında.",
+             f"**Not worth timing by the day:** the weakest is {names[lo]} ({num(ret[lo])}) and the strongest {names[hi]} ({num(ret[hi])}), a gap far below the selling fee.") if spread < 3 else \
+        T(f"En zayıf gün **{names[lo]}** ({num(ret[lo])}), en güçlüsü **{names[hi]}** ({num(ret[hi])}).", f"The weakest day is **{names[lo]}** ({num(ret[lo])}), the strongest **{names[hi]}** ({num(ret[hi])}).")
+    parts = [lead, T(f"Günlük ortalama değişim hafta sonu {num(weekend)}, hafta içi {num(weekday)}. Takip ettiğim {st['items']} skinin son 2 yıllık Steam fiyatlarından hesaplandı.",
+                     f"The average daily change is {num(weekend)} on weekends and {num(weekday)} on weekdays, from 2 years of Steam prices for the {st['items']} skins I track.")]
     return {"text": "\n\n".join(parts), "facts": ["weekday"],
             "suggestions": [T("Steam indirimi etkiler mi?", "Does the Steam sale matter?"),
                             T("Bugün piyasa nasıl?", "How's the market today?")]}

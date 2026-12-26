@@ -85,10 +85,10 @@ _SHORT_WEAR_RE = re.compile(r"\b(fn|mw|ft|ww|bs)(?:'?(?:si|sini|sinin|sine|sinde
 FLOATS = {"Factory New": (0.00, 0.07), "Minimal Wear": (0.07, 0.15), "Field-Tested": (0.15, 0.38),
           "Well-Worn": (0.38, 0.45), "Battle-Scarred": (0.45, 1.00)}
 
-_NORMAL_RE = re.compile(r"\b((stat ?trac?k\w*|st'?(si|li)?) (olmayan|olmasin|degil|haric)|(st|stattrak)'?(siz|suz)|"
-                        r"(non|without|not|no)[ -]?(stat ?trac?k|st)|normal (olan\w*|surum\w*|hal\w*|versiyon\w*|version|one)|"
+_NORMAL_RE = re.compile(r"\b((stat ?t?rac?k\w*|st'?(si|li)?) (olmayan|olmasin|degil|haric)|(st|stattrak)'?(siz|suz)|"
+                        r"(non|without|not|no)[ -]?(stat ?t?rac?k|st)|normal (olan\w*|surum\w*|hal\w*|versiyon\w*|version|one)|"
                         r"normali|normalinin|normalini|stattraksiz\w*)\b")
-_ST_RE = re.compile(r"\b(s?tat+ ?tra[ck]+\w*|startrek\w*|stattarck\w*|statrack?\w*|satttrak|st(?:'?(?:si|sini|sinin|li|lisi|ler|i|yi|nin|sine|de))?)\b")
+_ST_RE = re.compile(r"\b(s?tat+ ?tra[ck]+\w*|statrak\w*|startrek\w*|stattarck\w*|statrack?\w*|satttrak|st(?:'?(?:si|sini|sinin|li|lisi|ler|i|yi|nin|sine|de))?)\b")
 _SV_RE = re.compile(r"\b(souveni?r\w*|suvenir\w*|sovenir\w*|souvenier\w*|hatira\w*)\b")
 
 PHASE_RE = [
