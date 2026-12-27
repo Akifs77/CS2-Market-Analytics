@@ -183,6 +183,8 @@ PUBLIC_WRITE_PATHS = {
     "/push/sync",           # telefon bildirimi aboneliği (server/push.py)
     "/push/unsubscribe",
     "/push/test",
+    "/trade/check",         # takas hesabı (hiçbir şey kaydetmez, server/takas.py)
+    "/trade/parse",
     "/tradeup/calc",        # trade-up hesabı (hiçbir şey kaydetmez, server/tradeup.py)
 }
 

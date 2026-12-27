@@ -254,18 +254,22 @@ def _wear_weights(min_float, max_float):
     return weights
 
 
-def _variant_prices(base, info, variant):
-    """[(pay, fiyat)]: bir sürümün fiyatı bilinen aşınmaları; paylar toplamı 1."""
-    prices = {v["wear"]: v["price"] for v in base["variants"] if v["variant"] == variant and v.get("price")}
-    if not prices:
+def _variant_options(base, info, variant):
+    """[(pay, satır)]: bir sürümün fiyatı bilinen aşınmaları; paylar toplamı 1."""
+    priced = {v["wear"]: v for v in base["variants"] if v["variant"] == variant and v.get("price")}
+    if not priced:
         return []
-    if None in prices:          # aşınmasız (ör. vanilla bıçak)
-        return [(1.0, prices[None])]
+    if None in priced:          # aşınmasız (ör. vanilla bıçak)
+        return [(1.0, priced[None])]
     weights = _wear_weights(info.get("min_float"), info.get("max_float"))
-    pairs = [(w, prices[wear]) for wear, w in weights.items() if wear in prices] or \
-            [(1.0, p) for p in prices.values()]
+    pairs = [(w, priced[wear]) for wear, w in weights.items() if wear in priced] or \
+            [(1.0, v) for v in priced.values()]
     total = sum(w for w, _ in pairs)
-    return [(w / total, p) for w, p in pairs]
+    return [(w / total, v) for w, v in pairs]
+
+
+def _variant_prices(base, info, variant):
+    return [(w, v["price"]) for w, v in _variant_options(base, info, variant)]
 
 
 def _best_name(base, variant="normal"):
@@ -382,6 +386,46 @@ def opening_analysis(contains, rare, case_price):
         "items": sorted(items, key=lambda i: (TIER_ORDER.index(i["tier"]), -(i.get("value") or 0))),
         "rare_items": sorted(rare_items, key=lambda i: -(i.get("value") or 0)),
     }
+    return result
+
+
+def drop_table(name: str):
+    """Kasa açma simülatörünün zar tablosu: kasadan çıkabilecek her aşınma / StatTrak
+    seçeneğinin ihtimali ve fiyatı. Beklenen değer opening_analysis ile aynıdır."""
+    _load()
+    info = (_state.get("catalog") or {}).get(name)
+    case = (_state["by_name"] or {}).get(name)
+    if not info or info.get("kind") != "case":
+        return None
+    contains = json.loads(info.get("contains") or "[]")
+    rare = json.loads(info.get("rare") or "[]")
+    opening = opening_analysis(contains, rare, (case or {}).get("price"))
+    result = {"market_hash_name": name, "image": ma.sized_image(info.get("image")),
+              "cost": opening["cost"], "case_price": opening["case_price"], "key_price": KEY_PRICE_USD,
+              "expected_value": opening["expected_value"], "ready": opening["complete"], "tiers": []}
+    if not opening["complete"]:
+        return result
+
+    bases = ma._state.get("bases") or {}
+    catalog = ma._state.get("catalog") or {}
+    averages = {b["tier"]: b["avg"] for b in opening["breakdown"]}
+    for tier in TIER_ORDER:
+        entries = opening["rare_items"] if tier == "rare" else [i for i in opening["items"] if i["tier"] == tier]
+        items = []
+        for entry in entries:
+            base = bases.get(entry["name"]) or {"variants": []}
+            meta = catalog.get(entry["name"], {})
+            normal = _variant_options(base, meta, "normal")
+            stattrak = _variant_options(base, meta, "stattrak")
+            share = STATTRAK_SHARE if normal and stattrak else 1.0 if stattrak else 0.0
+            options = [[round((1 - share) * w, 6), v["price"], v["wear_short"], v["market_hash_name"], 0]
+                       for w, v in normal]
+            options += [[round(share * w, 6), v["price"], v["wear_short"], v["market_hash_name"], 1]
+                        for w, v in stattrak]
+            # Fiyatı bilinmeyen skin, beklenen değerdeki gibi nadirliğinin ortalaması sayılır.
+            items.append({"name": entry["name"], "image": entry.get("image"),
+                          "options": options or [[1.0, averages[tier], "", None, 0]]})
+        result["tiers"].append({"tier": tier, "odds": TIER_ODDS[tier], "items": items})
     return result
 
 

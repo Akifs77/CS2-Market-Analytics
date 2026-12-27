@@ -31,6 +31,16 @@ def case_detail(
     return data
 
 
+@router.get("/cases/drops")
+def case_drops(name: str = Query(..., min_length=2, max_length=200)):
+    """Kasa açma simülatörü: her sonucun ihtimali ve güncel fiyatı."""
+    cases.ensure_data()
+    data = cases.drop_table(name)
+    if data is None:
+        raise HTTPException(status_code=404, detail="Kasa bulunamadı.")
+    return data
+
+
 @router.get("/cases/status")
 def cases_status():
     return cases.status()

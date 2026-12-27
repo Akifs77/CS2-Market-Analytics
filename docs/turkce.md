@@ -14,6 +14,8 @@ Diğer özellikler: **Kasalar** sekmesi (kasa fiyatları ve kasa açmanın bekle
 
 **Trade-up** sekmesi kontratın olası sonuçlarını, ihtimallerini ve beklenen değerini hesaplar, o anki fiyatlarla kârlı görünen kontratları listeler. Keşfet sekmesindeki **loadout kurucu** girilen bütçeye sığan bıçak, eldiven, tüfek ve tabanca takımı önerir.
 
+**Takas** sekmesi iki tarafın güncel değerini karşılaştırır, **Kasa aç** sekmesi gerçek oranlarla kasa açmayı dener, **Renge göre** sekmesi seçilen renge ya da elindeki skine uyan skinleri bulur. Oyuna yeni skinler gelince renkleri eklemek için kendi bilgisayarında `python tools/make_colors.py` çalıştır (`pillow` ve `numpy` gerekir) ve `seed/renkler.json` dosyasını GitHub'a gönder.
+
 ## Telegram ve Discord botu
 
 Skin fiyatı sorma (`/fiyat ak redline ft`), fiyat alarmı (`/alarm awp asiimov ft 95`, `/alarm redline 1200 tl`) ve her gün piyasa özeti (ruh hali, en çok yükselen/düşen, en çok işlem gören; pazartesi haftanın skinleri). Kurulum:

@@ -4,6 +4,13 @@ Notable changes to SkinPulse, newest first. The project has no version numbers y
 
 Önemli değişiklikler, en yeni en üstte. Henüz sürüm numarası olmadığı için kayıtlar tarihe göre gruplanır.
 
+## 2026-12-27
+
+- Trade check: add or paste both sides of a trade and see who gains, what it looked like a week and a month ago, and which skins would even it out. Shareable link. / Takas hesabı: iki tarafı ekle ya da listeyi yapıştır; kimin kazandığını, bir hafta ve bir ay önceki farkı ve takası denkleştirecek skinleri gör. Bağlantıyla paylaşılır.
+- Case opening simulator with Valve's odds and today's prices, up to 1,000 cases at once, plus what 1,000 other people would end up with. / Valve oranları ve bugünkü fiyatlarla kasa açma simülatörü: tek seferde 1.000 kasaya kadar; aynısını 1.000 kişi yapsa ne olacağını da gösterir.
+- Find skins by colour, or the knives and gloves that match a skin you own; the loadout builder can keep to a colour. / Renge göre ya da elindeki skine uyan bıçak ve eldivenleri bul; loadout kurucu da tek renkte set kurabilir.
+- Loadout pictures are no longer cut off at the bottom. / Loadout resimleri alttan kesilmiyor.
+
 ## 2026-12-25
 
 - Quieter design in every tab: comparison, wear and indicators are tables instead of cards, and charts share one plain style. / Bütün sekmelerde daha sade tasarım: karşılaştırma, aşınma ve göstergeler kart yerine tablo, grafikler tek ve sade biçimde.

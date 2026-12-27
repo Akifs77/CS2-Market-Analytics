@@ -15,6 +15,7 @@
     const $ = (id) => document.getElementById(id);
     const T = (text) => (typeof window.t === "function" ? window.t(text) : text);
     const STORE = "cs2Loadout";
+    const L = (tr, english) => (en() ? english : tr);
     const en = () => (document.documentElement.lang || "").startsWith("en");
 
     let data = null;
@@ -66,7 +67,21 @@
             knife: $("loKnife").checked,
             gloves: $("loGloves").checked,
             stattrak: $("loSt").checked,
+            colour: $("loColour").value,
         };
+    }
+
+    // Renk listesi renk.js'ten gelir; "Renge göre" sekmesinden özel renk de atanabilir.
+    function setColour(value) {
+        const wanted = String(value || "").split(",").filter((h) => /^#[0-9a-f]{6}$/i.test(h)).slice(0, 3).join(",");
+        const select = $("loColour");
+        if (wanted && !Array.from(select.options).some((o) => o.value === wanted)) {
+            select.querySelector("[data-own]")?.remove();
+            const own = new Option(L("Seçtiğin renk", "Your colour"), wanted);
+            own.dataset.own = "1";
+            select.add(own);
+        }
+        select.value = wanted;
     }
 
     function restore() {
@@ -79,6 +94,7 @@
             $("loKnife").checked = s.knife !== false;
             $("loGloves").checked = s.gloves !== false;
             $("loSt").checked = Boolean(s.stattrak);
+            setColour(s.colour);
         } catch (e) { /* bozuk kayıt */ }
     }
 
@@ -142,6 +158,7 @@
             budget: String(s.budget), side: s.side, wear: s.wear,
             knife: String(s.knife), gloves: String(s.gloves), stattrak: String(s.stattrak),
         });
+        s.colour.split(",").filter(Boolean).forEach((h) => qs.append("hex", h));
         try {
             const res = await fetch(`${API_URL}/loadout?${qs}`);
             if (!res.ok) throw new Error(res.status);
@@ -166,7 +183,7 @@
         paintBudget();
         build();
     }));
-    ["loSide", "loWear", "loKnife", "loGloves", "loSt"].forEach((id) => $(id).addEventListener("change", build));
+    ["loSide", "loWear", "loKnife", "loGloves", "loSt", "loColour"].forEach((id) => $(id).addEventListener("change", build));
 
     $("loGrid").addEventListener("change", (e) => {
         const sel = e.target.closest("select[data-slot]");
@@ -187,6 +204,15 @@
     document.addEventListener("cs2:currency", () => { paintBudget(); render(); });
     $("loTotal").setAttribute("role", "status");
     paintBudget();
+
+    (window.SPColours || []).forEach((c) => $("loColour").add(new Option(L(c.tr, c.en), c.hex)));
+    window.Loadout = {
+        withColours(hexes) {
+            start();
+            setColour(hexes.join(","));
+            build();
+        },
+    };
 
     // Sekme ilk açıldığında kur (sayfa açılışını yavaşlatmasın).
     let started = false;

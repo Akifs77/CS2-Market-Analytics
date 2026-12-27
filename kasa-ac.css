@@ -1,0 +1,69 @@
+/* SKINPULSE - KASA AÇMA SİMÜLATÖRÜ (kasa-ac.css) */
+
+.ka-bar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 24px; margin-bottom: 16px; }
+.ka-pick { display: flex; flex-direction: column; gap: 5px; font-size: 13px; color: var(--t-muted); }
+.ka-pick select { min-width: 260px; height: var(--sp-ctl, 40px); padding: 0 10px; background: var(--t-panel-2); color: var(--t-text); border: 1px solid var(--t-border-2); border-radius: 4px; font: 500 15px var(--t-font, inherit); }
+.ka-cost { flex: 1 1 320px; margin: 0; align-self: center; padding-top: 18px; color: var(--t-muted); font-size: 14px; }
+.ka-cost b { color: var(--t-text); font-weight: 600; font-variant-numeric: tabular-nums; }
+.ka-bar .tu-check { height: var(--sp-ctl, 40px); }
+
+.ka-reel { position: relative; height: 148px; overflow: hidden; border-block: 1px solid var(--t-border-2); background: var(--t-panel-2); }
+.ka-reel::after { content: ""; position: absolute; inset: 0 auto 0 50%; width: 2px; margin-left: -1px; background: var(--t-yellow-2); }
+.ka-strip { position: absolute; inset: 0 auto 0 0; display: flex; will-change: transform; }
+.ka-tile { flex: 0 0 auto; width: 150px; height: 100%; box-sizing: border-box; padding: 10px 8px 8px; display: flex; flex-direction: column; align-items: center; justify-content: space-between; border-right: 1px solid var(--t-border); border-bottom: 4px solid var(--rc); }
+.ka-tile img { width: 118px; height: 88px; object-fit: contain; }
+.ka-tile small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--t-muted); }
+.ka-tile.won { background: var(--t-bg); }
+.ka-tile.won small { color: var(--t-text); }
+.terminal-main .ka-last { min-height: 27px; margin: 14px 0 !important; font-size: 18px !important; font-variant-numeric: tabular-nums; color: var(--t-text); }
+
+.ka-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 26px; }
+.terminal-main .ka-actions button { height: var(--sp-ctl, 40px) !important; min-height: 0; padding: 0 18px !important; border-radius: 4px !important; font: 500 14px var(--t-font, inherit) !important; text-transform: none !important; letter-spacing: 0 !important; background: none !important; color: var(--t-text) !important; border: 1px solid var(--t-border-2) !important; box-shadow: none !important; cursor: pointer; }
+.terminal-main .ka-actions button:hover:not(:disabled) { border-color: var(--t-text) !important; }
+.terminal-main .ka-actions .ka-main { background: var(--t-yellow-2) !important; border-color: var(--t-yellow-2) !important; color: #17140a !important; font-weight: 600 !important; }
+
+.ka-totals { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0 20px; margin: 0; border-top: 1px solid var(--t-border); }
+.ka-totals div { padding: 12px 0; }
+.ka-totals dt { font-size: 13px; color: var(--t-muted); }
+.ka-totals dd { margin: 3px 0 0; font-size: 21px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--t-text); }
+.ka-totals dd.ma-up { color: var(--t-green); }
+.ka-totals dd.ma-down { color: var(--t-red); }
+.ka-chart { position: relative; height: 260px; margin: 8px 0 26px; }
+.ka-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 36px; }
+.ka-panel h3 { margin: 0 0 8px; font-size: 16px; font-weight: 600; }
+.ka-best { list-style: none; margin: 0; padding: 0; }
+.ka-best li { display: grid; grid-template-columns: 52px minmax(0, 1fr) auto; gap: 12px; align-items: center; min-height: 46px; border-bottom: 1px solid var(--t-border); }
+.ka-best img { width: 52px; height: 39px; object-fit: contain; }
+.ka-best b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.terminal-main .ka-best button { min-height: 40px !important; padding: 0 !important; text-align: left; font: 400 14px var(--t-font, inherit) !important; text-transform: none !important; letter-spacing: 0 !important; background: none !important; border: 0 !important; box-shadow: none !important; color: var(--t-text) !important; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.terminal-main .ka-best button:hover { text-decoration: underline; text-underline-offset: 4px; }
+.ka-best button::before, .ka-dot { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 8px; background: var(--rc); vertical-align: 1px; }
+
+.ka-crowd { margin-top: 34px; padding-top: 22px; border-top: 1px solid var(--t-border-2); }
+.ka-crowd-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; }
+.ka-crowd-head h3 { margin: 0; }
+#kaCrowdText { max-width: 78ch; margin: 10px 0 16px; color: var(--t-muted); font-size: 14px; line-height: 1.55; }
+#kaCrowdText b { color: var(--t-text); font-weight: 600; }
+.ka-hist { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 6px; }
+.ka-hist div { height: 170px; display: flex; flex-direction: column; justify-content: flex-end; text-align: center; }
+.ka-hist i { display: block; min-height: 1px; background: var(--t-border-2); }
+.ka-hist .win i { background: var(--t-green); }
+.ka-hist b { font-size: 13px; font-weight: 500; font-variant-numeric: tabular-nums; margin-bottom: 4px; }
+.ka-hist small { margin-top: 6px; color: var(--t-muted); white-space: nowrap; }
+.terminal-main .ka-axis { margin: 10px 0 0 !important; color: var(--t-muted); font-size: 13px; }
+
+@media (max-width: 760px) {
+    .ka-pick, .ka-pick select { width: 100%; min-width: 0; }
+    .ka-pick select { height: 44px; }
+    .ka-cost { padding-top: 0; }
+    .ka-reel { height: 122px; }
+    .ka-tile { width: 116px; }
+    .ka-tile img { width: 92px; height: 69px; }
+    .terminal-main .ka-actions button { height: 44px !important; flex: 1 1 40%; }
+    .terminal-main .ka-actions .ka-main { flex-basis: 100%; }
+    .ka-totals { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .ka-totals div:last-child { grid-column: 1 / -1; }
+    .ka-cols { grid-template-columns: minmax(0, 1fr); gap: 26px; }
+    .ka-hist { gap: 3px; }
+    .ka-hist small span { display: none; }
+}

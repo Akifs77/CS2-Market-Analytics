@@ -50,3 +50,4 @@ desktop.ini
 
 # Kurulumda üretilen sıkıştırılmış kopyalar (tools/hazirla.py)
 .hazir/
+tools/.renk-onbellek/

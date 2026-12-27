@@ -37,6 +37,7 @@ server/
   accounts.py            user accounts and device sync (Postgres or SQLite)
   push.py                Web Push notifications (VAPID)
   tradeup.py, loadout.py trade-up contracts, loadout by budget
+  takas.py, renk.py      trade check, skins by colour (palettes in seed/renkler.json)
   vitrin.py              heatmap, market mood, share cards
   static_cache.py        compressed and versioned pages, CSS bundle
   bots.py                Telegram and Discord bots: prices, alerts, daily summary
@@ -64,13 +65,14 @@ pratik.*                 targets/notes, since-last-visit, preset filters, compar
 vitrin.*                 market heatmap, market mood gauge, shareable skin card
 hesap.*                  sign in / create account panel and device sync (server/accounts.py)
 tradeup.*, loadout.*     Trade-up tab, loadout builder
+takas.*, kasa-ac.*, renk.*   Trade check, case opening simulator, skins by colour (skin-ara.js = shared search box)
 telegram.*               links to the Telegram bot
 pwa.*, sw.js, offline.html, manifest.webmanifest   installable app, offline page, notifications
 skin-picker.*            all-skins picker on Price History and Compare
 bg-pattern.*, endeks.css CS-themed backgrounds, index chart
 sp-ui.css, sp-intro.css  current visual layer on top of style.css / intro.css
 style.css, theme.css, extras.css
-tools/                   make_seed.py (seed database), make_bg.py (background patterns), make_vapid.py (push keys)
+tools/                   make_seed.py (seed database), make_bg.py (background patterns), make_vapid.py (push keys), make_colors.py (skin colours; rerun when new skins come out)
 ```
 
 ## Data sources

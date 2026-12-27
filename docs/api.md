@@ -29,7 +29,11 @@ Run the app locally and open `http://127.0.0.1:8000/docs` for the full interacti
 | GET | `/fx/usdtry` | USD/TRY rate |
 | GET | `/tradeup/search`, `/tradeup/ideas`, `/tradeup/collections`, `/tradeup/collection` | trade-up inputs, contracts that look profitable, collections |
 | POST | `/tradeup/calc` | outcomes and expected value of a contract |
-| GET | `/loadout` | loadout for a budget (`budget` = USD) |
+| POST | `/trade/check` | value of both sides of a trade, difference, warnings and skins that even it out |
+| POST | `/trade/parse` | turns a pasted list into skins (market names, Steam links, short names) |
+| GET | `/colours/skins` | skins by colour (`hex` up to 3 times) or matching another skin (`like` = name) |
+| GET | `/cases/drops` | every possible drop of a case with its chance and price (for the simulator) |
+| GET | `/loadout` | loadout for a budget (`budget` = USD; `hex` = keep to a colour) |
 | GET | `/market/card-image` | skin image for the share card |
 | GET | `/cases`, `/cases/detail` | all cases with analysis / one case with opening EV |
 | GET | `/pros` | pro players and their skins |

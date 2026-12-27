@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import math
 
-from . import market_all as ma
+from . import market_all as ma, renk
 
 SLOTS = {
     "knife":  {"label": "Bıçak",        "label_en": "Knife",        "weight": 40},
@@ -50,7 +50,7 @@ def _slot_of(row: dict) -> str | None:
     return None
 
 
-def _candidates(wear_filter: str, stattrak: bool) -> dict[str, list[dict]]:
+def _candidates(wear_filter: str, stattrak: bool, targets: list | None = None) -> dict[str, list[dict]]:
     ma._load_index()
     allowed = WEAR_FILTERS.get(wear_filter)
     out: dict[str, list[dict]] = {k: [] for k in SLOTS}
@@ -71,6 +71,13 @@ def _candidates(wear_filter: str, stattrak: bool) -> dict[str, list[dict]]:
         if allowed and row.get("wear") and row["wear"] not in allowed:
             continue
         out[slot].append(row)
+    if targets:
+        match = {r["base_name"]: renk.score(r["base_name"], targets) for rows in out.values() for r in rows}
+        for slot, rows in out.items():
+            fits = [dict(r, colour=match[r["base_name"]]) for r in rows if match[r["base_name"]] >= renk.MIN_SCORE]
+            # Bu renkte hiç seçenek yoksa yuva boş kalmasın: renge en yakın 6 seçenek.
+            out[slot] = fits or [dict(r, colour=match[r["base_name"]]) for r in
+                                 sorted(rows, key=lambda r: match[r["base_name"]], reverse=True)[:6]]
     for slot, rows in out.items():
         rows.sort(key=lambda r: r.get("importance") or 0, reverse=True)
         del rows[MAX_CANDIDATES:]
@@ -81,7 +88,8 @@ def _candidates(wear_filter: str, stattrak: bool) -> dict[str, list[dict]]:
 def _score(row: dict) -> float:
     # importance = log(hacim) + log(fiyat). Fiyata biraz daha ağırlık: bütçe büyüdükçe
     # gerçekten daha iyi (daha değerli) skinlere çıkılsın, para boşta kalmasın.
-    return (row.get("importance") or 0) + 1.4 * math.log10(1 + row["price"])
+    # Renk seçildiyse renge daha çok uyan skin öne geçer.
+    return (row.get("importance") or 0) + 1.4 * math.log10(1 + row["price"]) + 3 * row.get("colour", 0)
 
 
 def _brief(row: dict, slot: str) -> dict:
@@ -99,15 +107,17 @@ def _brief(row: dict, slot: str) -> dict:
         "rarity": row.get("rarity"),
         "rarity_color": row.get("rarity_color"),
         "score": round(_score(row), 3),
+        "match": round(row["colour"] * 100) if "colour" in row else None,
     }
 
 
 def build(budget: float, side: str = "both", knife: bool = True, gloves: bool = True,
-          wear: str = "any", stattrak: bool = False, exclude: set[str] | None = None) -> dict:
+          wear: str = "any", stattrak: bool = False, exclude: set[str] | None = None,
+          colours: list[str] | None = None) -> dict:
     if side not in SIDE_SLOTS:
         side = "both"
     slots = (["knife"] if knife else []) + (["gloves"] if gloves else []) + SIDE_SLOTS[side]
-    cands = _candidates(wear, stattrak)
+    cands = _candidates(wear, stattrak, renk.targets_from(colours or []))
     exclude = exclude or set()
     for slot in slots:
         cands[slot] = [r for r in cands[slot] if r["market_hash_name"] not in exclude]

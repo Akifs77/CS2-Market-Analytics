@@ -58,6 +58,9 @@
     <link rel="stylesheet" href="hesap.css">
     <link rel="stylesheet" href="tradeup.css">
     <link rel="stylesheet" href="loadout.css">
+    <link rel="stylesheet" href="takas.css">
+    <link rel="stylesheet" href="kasa-ac.css">
+    <link rel="stylesheet" href="renk.css">
     <link rel="stylesheet" href="defter.css">
     <link rel="stylesheet" href="alarm.css">
     <script src="i18n-dict.js"></script>
@@ -110,6 +113,9 @@
                 <button type="button" class="nav-tab" data-tab="cases" data-in="kasalar">Kasalar</button>
                 <button type="button" class="nav-tab" data-tab="tradeup" data-in="araclar">Trade-up</button>
                 <button type="button" class="nav-tab" data-tab="pros" data-in="araclar">E-sporcular</button>
+                <button type="button" class="nav-tab" data-tab="colours" data-in="skinler" data-en="By colour" data-no-i18n>Renge göre</button>
+                <button type="button" class="nav-tab" data-tab="caseopen" data-in="kasalar" data-en="Open cases" data-no-i18n>Kasa aç</button>
+                <button type="button" class="nav-tab" data-tab="trade" data-in="araclar" data-en="Trade check" data-no-i18n>Takas</button>
             </div>
         </nav>
     </header>
@@ -1414,6 +1420,11 @@
                             <option value="fn">Sadece factory new</option>
                         </select>
                     </label>
+                    <label><span data-en="Colour" data-no-i18n>Renk</span>
+                        <select id="loColour" data-no-i18n>
+                            <option value="" data-en="Any">Fark etmez</option>
+                        </select>
+                    </label>
                     <label class="tu-check"><input type="checkbox" id="loKnife" checked> Bıçak</label>
                     <label class="tu-check"><input type="checkbox" id="loGloves" checked> Eldiven</label>
                     <label class="tu-check"><input type="checkbox" id="loSt"> StatTrak</label>
@@ -1575,6 +1586,99 @@
             </section>
         </div>
 
+        <!-- TAKAS HESABI (takas.js) -->
+        <div class="tab-content" id="tab-trade">
+            <section class="market-section terminal-panel ma-panel tk-panel" id="tradePanel" data-no-i18n>
+                <div class="terminal-section-heading">
+                    <div><h2 data-en="Trade check">Takas hesabı</h2></div>
+                    <div class="ma-head-right">
+                        <button type="button" class="ma-btn-sm" id="tkShare" data-en="Copy link">Bağlantıyı kopyala</button>
+                        <button type="button" class="ma-btn-sm" id="tkSwap" data-en="Swap sides">Tarafları değiştir</button>
+                        <button type="button" class="ma-btn-sm" id="tkClear" data-en="Clear">Temizle</button>
+                    </div>
+                </div>
+                <p class="section-description" data-en="Add what you give and what you get. You see the difference at today's prices, and what would even it out. You can also paste a whole list.">Verdiklerini ve aldıklarını ekle; bugünkü fiyatlarla farkı ve takası neyin denkleştireceğini gör. Listeyi olduğu gibi de yapıştırabilirsin.</p>
+                <div class="tk-verdict" id="tkVerdict" role="status"></div>
+                <div class="tk-sides">
+                    <div class="tk-side" data-side="give"></div>
+                    <div class="tk-side" data-side="get"></div>
+                </div>
+                <div id="tkFill" class="tk-fill" hidden></div>
+                <p class="ma-note" data-en="Prices come from Skinport sales. Rare patterns, very low floats and applied stickers can be worth more: type your own price for those items. This page does not make trades and never asks for a trade link.">Fiyatlar Skinport satışlarından gelir. Nadir desen, çok düşük aşınma ve üstündeki çıkartmalar değeri artırabilir; o skinlere kendi fiyatını yaz. Bu sayfa takas yapmaz, takas bağlantını hiç istemez.</p>
+            </section>
+        </div>
+
+        <!-- KASA AÇMA SİMÜLATÖRÜ (kasa-ac.js) -->
+        <div class="tab-content" id="tab-caseopen">
+            <section class="market-section terminal-panel ma-panel ka-panel" id="caseOpenPanel" data-no-i18n>
+                <div class="terminal-section-heading">
+                    <div><h2 data-en="Case opening simulator">Kasa açma simülatörü</h2></div>
+                    <div class="ma-head-right"><button type="button" class="ma-btn-sm" id="kaReset" data-en="Start over">Baştan başla</button></div>
+                </div>
+                <p class="section-description" data-en="See what happens before you spend real money. Valve's published odds, today's prices, no real money.">Gerçek para harcamadan önce ne olacağını gör. Oranlar Valve'ın açıkladıkları, fiyatlar bugünkü; burada para harcanmaz.</p>
+                <div class="ka-bar">
+                    <label class="ka-pick"><span data-en="Case">Kasa</span><select id="kaCase"></select></label>
+                    <p class="ka-cost" id="kaCost"></p>
+                    <label class="tu-check"><input type="checkbox" id="kaFee"> <span data-en="Subtract Steam's sales fee">Steam satış kesintisini düş</span></label>
+                </div>
+                <div class="ka-reel" id="kaReel" aria-hidden="true"><div class="ka-strip" id="kaStrip"></div></div>
+                <p class="ka-last" id="kaLast" role="status"></p>
+                <div class="ka-actions" id="kaActions">
+                    <button type="button" class="ka-main" data-n="1" data-en="Open one">Bir kasa aç</button>
+                    <button type="button" data-n="10" data-en="Open 10">10 aç</button>
+                    <button type="button" data-n="100" data-en="Open 100">100 aç</button>
+                    <button type="button" data-n="1000" data-en="Open 1,000">1.000 aç</button>
+                </div>
+                <div id="kaResult" hidden>
+                    <dl class="ka-totals" id="kaTotals"></dl>
+                    <div class="ka-chart"><canvas id="kaChart"></canvas></div>
+                    <div class="ka-cols">
+                        <div><h3 data-en="Your best drops">En iyi çıkanlar</h3><div id="kaBest"></div></div>
+                        <div><h3 data-en="Luck by rarity">Nadirliğe göre şansın</h3><div id="kaLuck"></div></div>
+                    </div>
+                </div>
+                <div class="ka-crowd" id="kaCrowd">
+                    <div class="ka-crowd-head">
+                        <h3 data-en="What if 1,000 people did this?">1.000 kişi aynısını yapsa?</h3>
+                        <div class="tu-seg" id="kaCrowdN" role="radiogroup" aria-label="Kasa sayısı">
+                            <button type="button" role="radio" aria-checked="false" data-k="10">10</button><button type="button" role="radio" data-k="50" aria-checked="true">50</button><button type="button" role="radio" aria-checked="false" data-k="200">200</button><button type="button" role="radio" aria-checked="false" data-k="1000" data-en="1,000">1.000</button>
+                        </div>
+                    </div>
+                    <p id="kaCrowdText"></p>
+                    <div class="ka-hist" id="kaHist"></div>
+                    <p class="ka-axis" data-en="Share of the money spent that came back, in percent. The number above each bar is people.">Harcanan paranın yüzde kaçı geri döndü. Çubuğun üstündeki sayı kişi sayısıdır.</p>
+                </div>
+            </section>
+        </div>
+
+        <!-- RENGE GÖRE SKİN (renk.js) -->
+        <div class="tab-content" id="tab-colours">
+            <section class="market-section terminal-panel ma-panel rk-panel" id="colourPanel" data-no-i18n>
+                <div class="terminal-section-heading">
+                    <div><h2 data-en="Find skins by colour">Renge göre skin bul</h2></div>
+                </div>
+                <p class="section-description" data-en="Pick up to three colours, or start from a skin you own and see the knives and gloves that go with it.">En çok üç renk seç ya da elindeki bir skinden başla; ona uyan bıçak ve eldivenleri gör.</p>
+                <div class="rk-pick">
+                    <div class="rk-swatches" id="rkSwatches" role="group" aria-label="Renkler"></div>
+                    <label class="rk-own"><input type="color" id="rkOwn" value="#3f7fd6"><span data-en="Own colour">Kendi rengin</span></label>
+                    <div class="tu-add rk-like ma-search-host">
+                        <input type="search" id="rkLike" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="false" aria-controls="rkLikeList">
+                        <ul class="tu-results" id="rkLikeList" role="listbox" hidden></ul>
+                    </div>
+                </div>
+                <div class="rk-source" id="rkSource" hidden></div>
+                <div class="rk-filters">
+                    <div class="ma-wear-chips" id="rkCats"></div>
+                    <label><span data-en="Max price">En fazla</span> <input type="number" id="rkMax" min="0" step="1" inputmode="numeric"></label>
+                    <button type="button" class="ma-btn-sm" id="rkSet" data-en="Build a set in this colour">Bu renkte set kur</button>
+                    <span class="rk-count" id="rkCount" role="status"></span>
+                </div>
+                <div class="rk-grid" id="rkGrid"></div>
+                <button type="button" class="sp-show-more" id="rkMore" hidden data-en="Show more">Daha fazla göster</button>
+                <p class="ma-note" data-en="Colours are measured from the in-game picture of each skin, leaving out the unpainted parts of the weapon. Pattern-based skins such as Case Hardened can look different.">Renkler her skinin oyun görselinden ölçülür; silahın boyanmayan parçaları sayılmaz. Case Hardened gibi desene göre değişen skinler farklı görünebilir.</p>
+            </section>
+        </div>
+
         <!-- E-SPORCU ENVANTERLERİ (pros.js) -->
         <div class="tab-content" id="tab-pros">
             <section class="market-section terminal-panel ma-panel pr-panel" id="prosPanel">
@@ -1665,7 +1769,11 @@
     <script src="hesap.js"></script>
     <script src="telegram.js"></script>
     <script src="tradeup.js"></script>
+    <script src="skin-ara.js"></script>
+    <script src="renk.js"></script>
     <script src="loadout.js"></script>
+    <script src="takas.js"></script>
+    <script src="kasa-ac.js"></script>
 
 </body>
 </html>

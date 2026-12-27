@@ -329,6 +329,7 @@
                 window.MarketAll.openSkin(skin.dataset.skin);
                 return;
             }
+            if (event.target.closest("[data-case-sim]")) { const name = current; closeCase(); window.CaseSim?.open(name); return; }
             if (event.target.closest("[data-case-retry]")) { openCase(current); return; }
             if (event.target.closest("[data-deep-refresh]")) loadDeep(current, true);
             const tab = event.target.closest("[data-cs-tab]");
@@ -415,6 +416,7 @@
                     </table>
                 </div>
                 <p class="ma-muted cs-verdict">${esc(verdict)}</p>
+                ${window.CaseSim && ev !== null && ev !== undefined ? `<button type="button" class="ma-btn-sm" data-case-sim data-no-i18n>${esc(L("Bu kasayı simülatörde aç", "Open this case in the simulator"))}</button>` : ""}
             </div>`;
     }
 

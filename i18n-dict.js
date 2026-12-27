@@ -825,6 +825,17 @@ window.I18N_PAIRS = [
     ["Aradığın skin bir arama uzaklıkta.", "The skin you want is one search away."],
     ["Fiyat, geçmiş, tahmin ve alarm aynı ekranda.", "Price, history, forecast and alerts on one screen."],
 
+    /* ---------- Renge göre skin (renk.js) ---------- */
+    ["Kırmızı", "Red"],
+    ["Sarı / altın", "Yellow / gold"],
+    ["Yeşil", "Green"],
+    ["Renge göre skin", "Skins by colour"],
+    ["Skinine uyan bıçağı ve eldiveni bul.", "Find the knife and gloves that match your skin."],
+    ["Kasa açma simülatörü", "Case opening simulator"],
+    ["Gerçek oranlarla 1.000 kasa aç, para harcamadan sonucu gör.", "Open 1,000 cases at real odds without spending anything."],
+    ["Takas hesabı", "Trade check"],
+    ["Takasta kimin kazandığını ve farkı neyin kapatacağını gör.", "See who gains in a trade, and what evens it out."],
+
     /* ---------- Trade-up hesaplayıcı (tradeup.js) ---------- */
     ["Trade-up", "Trade-up"],
     ["Trade-up hesaplayıcı", "Trade-up calculator"],

@@ -1,0 +1,74 @@
+/* SKINPULSE - TAKAS HESABI (takas.css). Arama listesi tradeup.css'ten gelir. */
+
+.tk-verdict { margin: 6px 0 20px; min-height: 40px; }
+.terminal-main .tk-verdict h3 { margin: 0 0 4px !important; font-size: 30px !important; line-height: 1.15; font-weight: 600; letter-spacing: 0; font-variant-numeric: tabular-nums; color: var(--t-text); }
+.tk-verdict p { margin: 0 0 6px; color: var(--t-muted); font-size: 14px; line-height: 1.5; max-width: 78ch; }
+.terminal-main .tk-verdict.is-good h3 { color: var(--t-green); }
+.terminal-main .tk-verdict.is-bad h3 { color: var(--t-red); }
+.tk-verdict .tk-warn { color: var(--t-text); }
+/* İki tarafın payı: ortadaki çentik denk noktası */
+.tk-scale { position: relative; display: flex; gap: 2px; height: 6px; margin: 12px 0; }
+.tk-scale i { background: var(--t-border-2); }
+.tk-scale i + i { background: var(--t-text); }
+.tk-scale::after { content: ""; position: absolute; left: 50%; top: -4px; width: 2px; height: 14px; margin-left: -1px; background: var(--t-yellow-2); }
+
+.tk-sides { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 36px; align-items: start; }
+.tk-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px; }
+.tk-head h3, .tk-fill h3 { margin: 0; font-size: 16px; font-weight: 600; }
+.tk-total { font-size: 18px; font-variant-numeric: tabular-nums; color: var(--t-text); }
+
+.tk-paste { margin: 8px 0 0; }
+.tk-paste summary { cursor: pointer; font-size: 13px; color: var(--t-muted); padding: 6px 0; }
+.tk-paste textarea {
+    display: block; width: 100%; box-sizing: border-box; margin: 4px 0 8px; padding: 10px 12px; resize: vertical;
+    background: var(--t-panel-2); color: var(--t-text); border: 1px solid var(--t-border-2); border-radius: 4px; font: 400 14px/1.5 var(--t-font, inherit);
+}
+.tk-paste textarea:focus { outline: none; border-color: var(--t-yellow-2); }
+.terminal-main .tk-paste-msg { margin: 8px 0 0 !important; font-size: 13px; color: var(--t-muted); }
+.tk-paste-msg:empty { display: none; }
+
+.tk-list { list-style: none; margin: 10px 0 0; padding: 0; }
+.tk-list li { display: grid; grid-template-columns: 60px minmax(0, 1fr) 52px 92px 32px; gap: 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--t-border); }
+.terminal-main .tk-img { width: 60px; height: 45px; min-height: 0 !important; padding: 0 !important; border: 0 !important; background: none !important; box-shadow: none !important; display: grid; place-items: center; cursor: pointer; }
+.tk-img img { max-width: 100%; max-height: 45px; object-fit: contain; }
+.tk-name b { display: block; font-size: 14px; font-weight: 600; color: var(--t-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tk-name b::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 7px; background: var(--rc, transparent); vertical-align: 1px; }
+.tk-name small { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; color: var(--t-muted); margin-top: 3px; }
+.terminal-main .tk-name select { height: 28px !important; min-height: 0 !important; width: auto !important; padding: 0 4px; font: 400 12px var(--t-font, inherit); background: var(--t-panel-2); color: var(--t-text); border: 1px solid var(--t-border-2); border-radius: 4px; max-width: 110px; }
+.tk-list input {
+    width: 100%; height: 32px; box-sizing: border-box; padding: 0 8px; text-align: right;
+    background: var(--t-panel-2); color: var(--t-text); border: 1px solid var(--t-border-2); border-radius: 4px;
+    font: 500 14px var(--t-font, inherit); font-variant-numeric: tabular-nums; appearance: textfield; -moz-appearance: textfield;
+}
+.tk-list input::-webkit-inner-spin-button { display: none; }
+.tk-list input:focus { outline: none; border-color: var(--t-yellow-2); }
+.tk-list input.own { text-decoration: underline; text-underline-offset: 4px; }
+.terminal-main .tk-del { width: 32px; height: 32px; min-height: 0 !important; padding: 0 !important; border: 0 !important; background: none !important; box-shadow: none !important; color: var(--t-muted) !important; font-size: 18px !important; cursor: pointer; }
+.terminal-main .tk-del:hover { color: var(--t-red) !important; }
+.tk-panel .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+.tk-fill { margin: 26px 0 18px; }
+.tk-fill-list { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0 20px; margin-top: 8px; }
+.terminal-main .tk-fill-list button { display: flex; align-items: center; gap: 10px; min-width: 0; min-height: 56px !important; padding: 6px 0 !important; text-align: left; background: none !important; border: 0 !important; border-bottom: 1px solid var(--t-border) !important; border-radius: 0 !important; box-shadow: none !important; color: var(--t-text) !important; cursor: pointer; text-transform: none !important; letter-spacing: 0 !important; }
+.terminal-main .tk-fill-list button:hover { border-bottom-color: var(--t-text) !important; }
+.tk-fill-list img { width: 56px; height: 42px; object-fit: contain; flex: none; }
+.tk-fill-list span { min-width: 0; }
+.tk-fill-list b { display: block; font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tk-fill-list small { color: var(--t-muted); }
+
+@media (max-width: 1000px) {
+    .tk-sides { grid-template-columns: minmax(0, 1fr); gap: 28px; }
+    .tk-fill-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 560px) {
+    .terminal-main .tk-verdict h3 { font-size: 25px !important; }
+    .tk-list li { grid-template-columns: 48px minmax(0, 1fr) 40px; grid-template-areas: "img name del" "img qty price"; gap: 6px 10px; }
+    .terminal-main .tk-img { grid-area: img; width: 48px; align-self: start; }
+    .tk-name { grid-area: name; }
+    .terminal-main .tk-del { grid-area: del; width: 40px; height: 40px; }
+    .tk-qty { grid-area: qty; max-width: 76px; }
+    .tk-price { grid-area: price; width: 110px; justify-self: end; }
+    .tk-list input { height: 40px; font-size: 16px; }
+    .terminal-main .tk-name select { height: 36px !important; }
+    .tk-fill-list { grid-template-columns: minmax(0, 1fr); }
+}

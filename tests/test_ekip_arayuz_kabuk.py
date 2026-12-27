@@ -5,7 +5,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 PAGE = (ROOT / "market.html").read_text(encoding="utf-8")
 TABS = ["overview", "market", "inventory", "compare", "history", "forecast",
-        "alerts", "explorer", "cases", "tradeup", "pros"]
+        "alerts", "explorer", "cases", "tradeup", "pros", "colours", "caseopen", "trade"]
 
 
 def test_every_tab_is_kept_and_belongs_to_a_group():

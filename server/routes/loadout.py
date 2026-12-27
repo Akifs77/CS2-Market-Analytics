@@ -15,6 +15,7 @@ def loadout_build(
     gloves: bool = True,
     wear: str = Query("any", pattern="^(any|clean|fn|ft)$"),
     stattrak: bool = False,
+    hex: list[str] = Query(default=[], max_length=3),
 ):
     market_all.ensure_data(allow_fetch=False)
-    return loadout.build(budget, side=side, knife=knife, gloves=gloves, wear=wear, stattrak=stattrak)
+    return loadout.build(budget, side=side, knife=knife, gloves=gloves, wear=wear, stattrak=stattrak, colours=hex)
