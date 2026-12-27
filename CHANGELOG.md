@@ -6,6 +6,8 @@ Notable changes to SkinPulse, newest first. The project has no version numbers y
 
 ## 2026-12-27
 
+- The skin page shows the last known price at once, with its age, while the current one is being fetched. / Skin sayfası güncel fiyat gelene kadar son bilinen fiyatı, kaç saatlik olduğunu yazarak hemen gösterir.
+- The server uses less memory after each market refresh. / Sunucu her piyasa yenilemesinden sonra daha az bellek kullanır.
 - Trade check: add or paste both sides of a trade and see who gains, what it looked like a week and a month ago, and which skins would even it out. Shareable link. / Takas hesabı: iki tarafı ekle ya da listeyi yapıştır; kimin kazandığını, bir hafta ve bir ay önceki farkı ve takası denkleştirecek skinleri gör. Bağlantıyla paylaşılır.
 - Case opening simulator with Valve's odds and today's prices, up to 1,000 cases at once, plus what 1,000 other people would end up with. / Valve oranları ve bugünkü fiyatlarla kasa açma simülatörü: tek seferde 1.000 kasaya kadar; aynısını 1.000 kişi yapsa ne olacağını da gösterir.
 - Find skins by colour, or the knives and gloves that match a skin you own; the loadout builder can keep to a colour. / Renge göre ya da elindeki skine uyan bıçak ve eldivenleri bul; loadout kurucu da tek renkte set kurabilir.

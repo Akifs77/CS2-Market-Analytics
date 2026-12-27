@@ -21,11 +21,14 @@ Not: Skinport cevapları Brotli ile sıkıştırılmış gelir; Python'da
 from __future__ import annotations
 
 import copy
+import ctypes
 import functools
+import gc
 import math
 import re
 import sqlite3
 import statistics
+import sys
 import threading
 import time
 import unicodedata
@@ -419,7 +422,10 @@ def refresh_market(force: bool = False) -> dict:
     if not _lock.acquire(blocking=False):
         return {"refreshed": False, "loading": True}
     try:
-        return _refresh_market_locked(force)
+        result = _refresh_market_locked(force)
+        if result.get("refreshed"):
+            release_memory()        # Skinport cevapları (~30 MB metin) artık kullanılmıyor
+        return result
     finally:
         _lock.release()
 
@@ -1115,6 +1121,20 @@ def _memo(name, fn, *args):
     return value
 
 
+def release_memory() -> None:
+    """Yenilemede ayrılan belleği işletim sistemine geri verir (yalnızca Linux/glibc).
+
+    Skinport cevapları ve eski dizin silinse de glibc yeri elinde tutuyordu; ücretsiz
+    sunucuda (512 MB) kullanım her yenilemede büyüyüp ~460 MB'a varıyordu."""
+    gc.collect()
+    if not sys.platform.startswith("linux"):
+        return
+    try:
+        ctypes.CDLL("libc.so.6").malloc_trim(0)
+    except (OSError, AttributeError):      # musl gibi başka bir libc
+        pass
+
+
 _index_lock = threading.Lock()    # dizini aynı anda tek istek kursun
 
 
@@ -1135,6 +1155,7 @@ def _load_index(force: bool = False):
         stamp = _index_stamp()      # beklerken başkası kurmuş olabilir
         if force or _state["rows"] is None or _state["loaded_at"] != stamp:
             _build_index(stamp)
+            release_memory()        # eski dizin silindi
     finally:
         _index_lock.release()
 

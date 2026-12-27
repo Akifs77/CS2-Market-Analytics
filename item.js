@@ -581,6 +581,32 @@ function showItemHead(item) {
     if (image.src !== new URL(url, document.baseURI).href) image.src = url;
 }
 
+function itemPriceOf(item) {
+    return toNumber(item.lowest_price ?? item.steam_price ?? item.price);
+}
+
+// Sunucu uykudan yeni uyandıysa güncel fiyat 10-15 saniye sürebiliyor:
+// o gelene kadar son kayıtlı fiyat, yaşı belirtilerek gösterilir.
+function showLastKnownPrice(item) {
+    const price = itemPriceOf(item);
+    if (!(price > 0)) return;
+
+    setText("itemPrice", formatPrice(price));
+    updatePriceStatus(item);
+    if (item.price_is_stale === false) return;   // kayıt zaten güncel
+
+    // Kayıt gerçek fiyat da tahmin de olabilir: "Steam fiyatı" denmez.
+    setText("itemPriceLabel", ipText("Son bilinen fiyat", "Last known price"));
+    const statusElement = getElement("priceStatus");
+    if (statusElement) {
+        statusElement.textContent = ipText("Güncelleniyor", "Updating");
+        statusElement.className = "status-warning";
+    }
+    const age = item.price_updated_at ? ` (${ageText(item.price_updated_at)})` : "";
+    setText("priceMessage", ipText(`Son kayıtlı fiyat${age}. Güncel fiyat alınıyor.`,
+        `Last saved price${age}. Getting the current one.`));
+}
+
 async function loadItemDetails() {
     try {
         let item = await window.SP_ITEM;
@@ -588,6 +614,7 @@ async function loadItemDetails() {
         if (!item) return;   // "bulunamadı" ekranı gösteriliyor
 
         showItemHead(item);   // ad ve görsel, yavaş olan canlı fiyatı beklemesin
+        showLastKnownPrice(item);
 
         // Listedeki Steam fiyat bilgilerini de al
         try {
@@ -620,10 +647,7 @@ async function loadItemDetails() {
         }
 
         // Fiyat
-        const currentPrice = toNumber(
-            item.lowest_price ??
-            item.steam_price ??
-            item.price);
+        const currentPrice = itemPriceOf(item);
         const known = currentPrice > 0;   // 0 "fiyat yok" demektir; "$0.00" gösterme
 
         setText("itemPrice", known ? formatPrice(currentPrice) : "--");
