@@ -80,9 +80,11 @@ _groups_cache = {"key": None, "weapon": {}, "rarity": {}, "peer": {}, "coll": {}
 def _groups(st):
     """Sıralama / benzer skin / koleksiyon havuzları: veri yüklendiğinde bir kez
     gruplanır. Önceden her profil çağrısında 16 bin satır 3 kez taranıyordu."""
+    global _groups_cache
     key = (id(st.get("rows")), st.get("loaded_at"))
-    if _groups_cache["key"] == key:
-        return _groups_cache
+    groups = _groups_cache
+    if groups["key"] == key:
+        return groups
     weapon, rarity, peer, coll = {}, {}, {}, {}
     for r in st.get("rows") or []:
         if not r.get("price"):
@@ -94,8 +96,18 @@ def _groups(st):
     for name, cinfo in catalog.items():
         if cinfo.get("collection"):
             coll.setdefault(cinfo["collection"], []).append(name)
-    _groups_cache.update(key=key, weapon=weapon, rarity=rarity, peer=peer, coll=coll)
-    return _groups_cache
+    # Yeni sözlük: o an eskisini okuyan istek yarım kalmasın.
+    groups = _groups_cache = {"key": key, "weapon": weapon, "rarity": rarity, "peer": peer, "coll": coll}
+    return groups
+
+
+def _forget_groups() -> None:
+    """Fiyat tablosu yenilendi: gruplar eski satırları tutmasın."""
+    global _groups_cache
+    _groups_cache = {"key": None, "weapon": {}, "rarity": {}, "peer": {}, "coll": {}}
+
+
+market_all.on_new_index.append(_forget_groups)
 
 
 def _percentile(values, value):

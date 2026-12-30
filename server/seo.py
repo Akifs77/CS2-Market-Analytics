@@ -39,7 +39,7 @@ from datetime import date, datetime, timedelta, timezone
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse
 
-from . import site
+from . import market_all, site
 
 WEARS = ["Factory New", "Minimal Wear", "Field-Tested", "Well-Worn", "Battle-Scarred"]
 VARIANT_ORDER = {"normal": 0, "stattrak": 1, "souvenir": 2}
@@ -308,13 +308,16 @@ def _info(state: dict, base: dict) -> dict:
 
 def skin_index() -> dict:
     """slug -> base kaydı. market_all verisi değişince yeniden kurulur."""
+    global _index
     state = _load()
     stamp = state.get("loaded_at")
-    if _index["stamp"] == stamp and _index["by_slug"]:
-        return _index
+    index = _index
+    if index["stamp"] == stamp and index["by_slug"]:
+        return index
     with _lock:
-        if _index["stamp"] == stamp and _index["by_slug"]:
-            return _index
+        index = _index
+        if index["stamp"] == stamp and index["by_slug"]:
+            return index
         bases = state.get("bases") or {}
         by_slug, slug_of = {}, {}
         for name in sorted(bases):
@@ -336,9 +339,19 @@ def skin_index() -> dict:
             weapons = [(w, sorted(groups[cat][w], key=lambda s: by_slug[s]["base_name"]))
                        for w in sorted(groups[cat])]
             ordered.append((cat, weapons))
-        _index.update(stamp=stamp, by_slug=by_slug, slug_of=slug_of, groups=ordered)
+        # Yeni sözlük: o an eskisini okuyan istek yarım kalmasın.
+        index = _index = {"stamp": stamp, "by_slug": by_slug, "slug_of": slug_of, "groups": ordered}
         _pages.clear()
-        return _index
+        return index
+
+
+def _forget_index() -> None:
+    """Fiyat tablosu yenilendi: sayfa dizini eski satırları tutmasın."""
+    global _index
+    _index = {"stamp": None, "by_slug": {}, "slug_of": {}, "groups": []}
+
+
+market_all.on_new_index.append(_forget_index)
 
 
 def _variants(base: dict) -> list[dict]:

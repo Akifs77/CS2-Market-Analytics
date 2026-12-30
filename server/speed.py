@@ -148,6 +148,15 @@ def clear() -> None:
     _stamps.clear()
 
 
+def drop_expired() -> None:
+    """Süresi dolan cevapları atar; aynı adres bir daha istenmezse bellekte kalırlardı."""
+    now = time.monotonic()
+    with _lock:
+        for entries in _store.values():
+            for key in [k for k, hit in entries.items() if now >= hit[1]]:
+                del entries[key]
+
+
 def close() -> None:
     """Kapanışta izleme bağlantısını bırakır."""
     _watcher.close()

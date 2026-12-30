@@ -4,6 +4,10 @@ Notable changes to SkinPulse, newest first. The project has no version numbers y
 
 Önemli değişiklikler, en yeni en üstte. Henüz sürüm numarası olmadığı için kayıtlar tarihe göre gruplanır.
 
+## 2026-12-30
+
+- Old copies of the price table are dropped as soon as a new one arrives, so the server stays under its memory limit. / Yeni fiyat tablosu gelince eskisinin kopyaları hemen siliniyor; sunucu bellek sınırının altında kalıyor.
+
 ## 2026-12-27
 
 - The skin page shows the last known price at once, with its age, while the current one is being fetched. / Skin sayfası güncel fiyat gelene kadar son bilinen fiyatı, kaç saatlik olduğunu yazarak hemen gösterir.

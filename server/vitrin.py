@@ -233,6 +233,7 @@ _IMG_CACHE: "OrderedDict[str, tuple[bytes, str]]" = OrderedDict()
 _IMG_LOCK = threading.Lock()
 _IMG_MAX = 80
 _IMG_MAX_BYTES = 2_000_000
+_IMG_TOTAL_BYTES = 10_000_000       # hepsi birlikte
 ALLOWED_IMAGE_HOSTS = ("steamstatic.com", "steamcommunity.com", "steamcdn-a.akamaihd.net")
 
 
@@ -273,6 +274,6 @@ def card_image(url: str):
         raise ValueError("too_big")
     with _IMG_LOCK:
         _IMG_CACHE[url] = (body, ctype)
-        while len(_IMG_CACHE) > _IMG_MAX:
+        while len(_IMG_CACHE) > _IMG_MAX or sum(len(b) for b, _ in _IMG_CACHE.values()) > _IMG_TOTAL_BYTES:
             _IMG_CACHE.popitem(last=False)
     return body, ctype

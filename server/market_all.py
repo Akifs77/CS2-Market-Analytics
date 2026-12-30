@@ -40,6 +40,7 @@ import analysis
 import market_events
 import steam_history
 
+from . import speed
 from .db import get_connection, load_item_series, write_in_chunks
 
 # --------------------------------------------------
@@ -334,6 +335,17 @@ def refresh_catalog(force: bool = False) -> int:
     return len(rows)   # catalog_fetched_at değişti: _load_index dizini yeniden kurar
 
 
+# Skinport cevabında kullanılmayan alanlar: okunurken atılır, tablo bellekte daha az yer tutar.
+UNUSED_FIELDS = ("item_page", "market_page", "currency", "max_price", "mean_price", "median_price",
+                 "created_at", "updated_at")
+
+
+def _drop_unused(entry: dict) -> dict:
+    for field in UNUSED_FIELDS:
+        entry.pop(field, None)
+    return entry
+
+
 def _skinport_get(url: str):
     wait = SKINPORT_MIN_GAP_SECONDS - (time.time() - _state["last_skinport_call"])
     if wait > 0:
@@ -351,7 +363,7 @@ def _skinport_get(url: str):
         raise RuntimeError("Skinport Brotli sıkıştırması istiyor: 'pip install brotli' çalıştırın.")
     response.raise_for_status()
     try:
-        return response.json()
+        return response.json(object_hook=_drop_unused)
     except ValueError:
         if not brotli_available():
             raise RuntimeError("Skinport cevabı çözülemedi: 'pip install brotli' çalıştırın.")
@@ -1135,6 +1147,12 @@ def release_memory() -> None:
         pass
 
 
+# Dizinin satırlarını kendi önbelleğinde tutan modüller buraya bir işlev ekler; dizin
+# yenilenince çağrılır. Yoksa eski dizin (her biri 60-80 MB), o önbellek bir daha
+# kullanılana kadar bellekte kalıyor ve sunucu 512 MB sınırını aşıyordu.
+on_new_index: list = [lambda: _state.pop("memo", None), speed.drop_expired]
+
+
 _index_lock = threading.Lock()    # dizini aynı anda tek istek kursun
 
 
@@ -1155,6 +1173,8 @@ def _load_index(force: bool = False):
         stamp = _index_stamp()      # beklerken başkası kurmuş olabilir
         if force or _state["rows"] is None or _state["loaded_at"] != stamp:
             _build_index(stamp)
+            for forget in on_new_index:
+                forget()
             release_memory()        # eski dizin silindi
     finally:
         _index_lock.release()

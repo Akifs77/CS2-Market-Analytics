@@ -1,9 +1,11 @@
 """Veri çekme: yenilemeden sonra bellek geri verilir, skin sayfası son bilinen fiyatı hemen gösterir."""
 
+import gc
 import json
+import weakref
 from datetime import datetime, timedelta, timezone
 
-from server import market_all
+from server import market_all, seo, skin_profile, speed
 from tests.test_son_akislar import ROOT, needs_node, run_node
 
 
@@ -58,3 +60,52 @@ def test_fresh_and_missing_prices_are_not_marked_old():
     assert _show({"steam_price": "$12.50", "price": 9, "price_is_stale": False}) == {
         "itemPrice": "$12.5", "priceMessage": "normal", "status": "normal"}
     assert _show({"price": 0, "price_is_stale": True}) == {}
+
+
+class _Row(dict):
+    """Zayıf başvuruyla izlenebilen satır."""
+
+
+def _table(stamp):
+    row = _Row(market_hash_name="AK-47 | Redline (Field-Tested)", base_name="AK-47 | Redline", wear="Field-Tested",
+               variant="normal", weapon="AK-47", category="Rifles", rarity="Classified", price=10.0)
+    base = {"base_name": row["base_name"], "tokens": [], "variants": [row]}
+    market_all._state.update(rows=[row], by_name={row["market_hash_name"]: row}, bases={row["base_name"]: base},
+                             catalog={}, loaded_at=stamp)
+    return weakref.ref(row)
+
+
+def test_old_price_table_is_not_kept_by_caches(client, monkeypatch):
+    for key in ("rows", "by_name", "bases", "catalog", "loaded_at"):
+        monkeypatch.setitem(market_all._state, key, market_all._state.get(key))
+    monkeypatch.setattr(market_all, "_build_index", _table)
+    monkeypatch.setattr(market_all, "_index_stamp", lambda: "1")
+    monkeypatch.setitem(market_all._state, "rows", None)
+    market_all._load_index()
+    old = weakref.ref(market_all._state["rows"][0])
+
+    skin_profile._groups(market_all._state)        # asistan sorusu
+    seo.skin_index()                               # /skin sayfası
+    market_all._memo("deneme", lambda: list(market_all._state["rows"]))
+    assert old() is not None
+
+    monkeypatch.setattr(market_all, "_index_stamp", lambda: "2")
+    market_all._load_index()
+    gc.collect()
+    assert old() is None
+    assert seo.skin_index()["by_slug"]             # yeni tabloyla yeniden kurulur
+    seo._forget_index()
+    skin_profile._forget_groups()
+
+
+def test_expired_answers_are_dropped():
+    speed.remember("deneme", "eski", 1, lambda: "x", ttl=-1)
+    speed.remember("deneme", "yeni", 1, lambda: "y", ttl=60)
+    speed.drop_expired()
+    assert list(speed._store.pop("deneme")) == ["yeni"]
+
+
+def test_unused_skinport_fields_are_dropped():
+    text = '[{"market_hash_name": "A", "item_page": "https://x", "min_price": 2, "last_7_days": {"median": 3}}]'
+    assert json.loads(text, object_hook=market_all._drop_unused) == [
+        {"market_hash_name": "A", "min_price": 2, "last_7_days": {"median": 3}}]
