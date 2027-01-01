@@ -126,6 +126,13 @@ async def update_prices(item_ids: list[int]) -> list[int]:
     return pending
 
 
+def _warm_overview() -> None:
+    """Pazar sayfasının açılışındaki iki ağır cevabı yeni fiyatlarla hazırlar."""
+    from .routes import analytics, forecast
+    forecast.get_all_signals.warm()
+    analytics.get_market_overview.warm(days=30)
+
+
 async def automatic_price_updater():
 
     print("Otomatik fiyat takip sistemi hazır.")
@@ -139,6 +146,7 @@ async def automatic_price_updater():
             with get_connection() as conn:
                 ids = [row["id"] for row in conn.execute("SELECT id FROM items ORDER BY id")]
             await update_prices(ids)
+            await asyncio.to_thread(_warm_overview)     # ziyaretçi yeni hesabı beklemesin
 
         except asyncio.CancelledError:
             print("Otomatik fiyat takip sistemi durduruldu.")

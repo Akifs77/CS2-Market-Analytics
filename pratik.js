@@ -296,7 +296,7 @@
         if (!tray.length) { trayEl.innerHTML = ""; return; }
         trayEl.innerHTML = `
             <span class="pr-tray-label">⇄ ${esc(T("Karşılaştır"))}</span>
-            ${tray.map(x => `<span class="pr-tray-chip">${x.image ? `<img src="${esc(x.image)}" alt="" onerror="this.remove()">` : ""}<b data-no-i18n>${esc(shortName(x.label))}</b>${wearOf(x.label) ? `<small>${esc(WEAR_SHORT[wearOf(x.label)] || "")}</small>` : ""}<button type="button" data-pr-rm="${esc(x.ref)}" title="${esc(T("Çıkar"))}">×</button></span>`).join("")}
+            ${tray.map(x => `<span class="pr-tray-chip">${x.image ? `<img src="${esc(smallSkinImage(x.image))}" alt="" onerror="this.remove()">` : ""}<b data-no-i18n>${esc(shortName(x.label))}</b>${wearOf(x.label) ? `<small>${esc(WEAR_SHORT[wearOf(x.label)] || "")}</small>` : ""}<button type="button" data-pr-rm="${esc(x.ref)}" title="${esc(T("Çıkar"))}">×</button></span>`).join("")}
             ${tray.length < 2 ? `<span class="pr-tray-hint">${esc(T("bir skin daha ekle"))}</span>` : ""}
             <button type="button" class="kl-btn pr-tray-go" ${tray.length < 2 ? "disabled" : ""}>${esc(T("Karşılaştır"))} →</button>
             <button type="button" class="pr-tray-clear" title="${esc(T("Temizle"))}">✕</button>`;
@@ -400,7 +400,7 @@
             </div>
             <ul class="kl-list">${rows.slice(0, 6).map(r => `
                 <li class="kl-row kl-row-sm" data-pr-open="${esc(r.name)}" tabindex="0" role="button" style="--rc:${esc(r.info.rarity_color || "transparent")}">
-                    <span class="kl-thumb">${r.info.image ? `<img src="${esc(r.info.image)}" alt="" loading="lazy" onerror="this.remove()">` : ""}</span>
+                    <span class="kl-thumb">${r.info.image ? `<img src="${esc(smallSkinImage(r.info.image))}" alt="" loading="lazy" onerror="this.remove()">` : ""}</span>
                     <span class="kl-row-main"><b data-no-i18n>${esc(shortName(r.name))}</b><small data-no-i18n>${esc(money(r.old))} → ${esc(money(r.now))}</small></span>
                     <span class="kl-row-end"><b class="${pctClass(r.d)}">${pct(r.d)}</b></span>
                 </li>`).join("")}</ul>
@@ -434,7 +434,7 @@
             const progress = st ? Math.max(4, Math.min(100, 100 - st.gap * 4)) : 0;
             return `
                 <li class="kl-row pr-target-row ${st && st.hit ? "hit" : ""}" data-pr-open="${esc(n)}" tabindex="0" role="button" style="--rc:${esc(info.rarity_color || "transparent")}">
-                    <span class="kl-thumb">${info.image ? `<img src="${esc(info.image)}" alt="" loading="lazy" onerror="this.remove()">` : ""}</span>
+                    <span class="kl-thumb">${info.image ? `<img src="${esc(smallSkinImage(info.image))}" alt="" loading="lazy" onerror="this.remove()">` : ""}</span>
                     <span class="kl-row-main">
                         <b data-no-i18n>${esc(shortName(n))}</b>
                         <small>${goal ? `<span data-no-i18n>${esc(goal)}</span>` : ""}${note.note ? `${goal ? " · " : ""}<span data-no-i18n>${esc(cutText(note.note, 40))}${cutText(note.note, 40) !== String(note.note) ? "…" : ""}</span>` : ""}</small>

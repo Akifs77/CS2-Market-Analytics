@@ -622,6 +622,7 @@ html[data-theme="light"] .pr-note-actions .pr-save { background: var(--t-yellow-
 .ws-pulse:empty:has(+ .ws-list[aria-busy="true"]) { display: flex !important; min-height: 68px; }
 .ws-list[aria-busy="true"] ~ .ws-strip { min-height: 276px; }
 @media (min-width: 1001px) { .site-header .sp-groups { margin-right: auto; } }
+.ov-side-right:not(:has(#vtMood))::before { content: ""; display: block; flex: none; height: 439px; }   /* ruh hali kartı betikle gelir */
 .vt-wait .vt-readings { min-height: 61px; }
 .vt-wait .vt-comps { min-height: 227px; }
 .vt-wait .vt-mood-note { min-height: 32px; }

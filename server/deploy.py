@@ -528,15 +528,17 @@ def install_static(app: FastAPI) -> None:
         return site.page_response(root / "index.html", "index.html", request)
 
     @app.get("/" + static_cache.BUNDLE_NAME, include_in_schema=False)
-    def css_bundle(request: Request):
+    @app.get("/" + static_cache.JS_BUNDLE_NAME, include_in_schema=False)
+    def file_bundle(request: Request):
         names = static_cache.parse_bundle_names(request.query_params.get("f"))
-        entry = static_cache.bundle_entry(root, names)
+        suffix = request.url.path[request.url.path.rfind("."):]      # .css ya da .js
+        entry = static_cache.bundle_entry(root, names) if names and names[0].endswith(suffix) else None
         if entry is None:
             return _not_found(request)
         version = request.query_params.get("v")
         current = static_cache.bundle_version(root, names)
         cache = "public, max-age=31536000, immutable" if version and version == current else "public, max-age=300"
-        return static_cache.respond(request, entry, "text/css; charset=utf-8", cache)
+        return static_cache.respond(request, entry, static_cache.MEDIA_TYPES[suffix], cache)
 
     @app.get("/{name:path}", include_in_schema=False)
     def frontend_file(name: str, request: Request):

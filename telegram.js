@@ -67,14 +67,8 @@
                 <li><code>/gunluk</code> <span>${esc(T("her gün 10:00'da özet"))}</span></li>
             </ul>`;
         card.appendChild(linkButton(BOT, T("Telegram'da aç"), "tg-btn"));
-        // Piyasa ruh hali kartının hemen altına (yoksa en üste)
-        const place = () => {
-            const mood = document.getElementById("vtMood");
-            if (mood && mood.parentNode === right) mood.insertAdjacentElement("afterend", card);
-            else right.insertBefore(card, right.firstChild);
-        };
-        if (document.getElementById("vtMood")) place();
-        else setTimeout(place, 600);
+        // En alta: bot bilgisi sonradan gelir, üstteki kartları aşağı itmesin.
+        right.appendChild(card);
     }
 
     // ---------- Alarmlar sekmesi şeridi ----------

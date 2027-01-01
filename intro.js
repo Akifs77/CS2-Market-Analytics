@@ -164,7 +164,7 @@
                     ? `${money(r.price_min)} – ${money(r.price_max)}` : money(r.price);
                 const chg = r.change_7d;
                 return `<li role="none"><a role="option" tabindex="-1" id="ivRes${i}" aria-selected="false" href="${esc(skinUrl(r))}">
-                    <span class="iv-res-img">${img ? `<img src="${esc(img)}" alt="" loading="lazy">` : ""}</span>
+                    <span class="iv-res-img">${img ? `<img src="${esc(smallSkinImage(img))}" alt="" loading="lazy">` : ""}</span>
                     <span class="iv-res-name" data-no-i18n>${esc(r.base_name || r.market_hash_name)}
                         <small style="--rc:${rarityColor(r.rarity_color)}">${esc(r.rarity || "")}</small></span>
                     <span class="iv-res-price">${range}</span>
@@ -258,7 +258,7 @@
             // İlk satır büyük gösterilir (.iv-b-top); çizgi rengi skinin nadirliğidir.
             const top = i === 0;
             return `<li${top ? ' class="iv-b-top"' : ""} style="--rc:${rarityColor(r.rarity_color)}"><a href="${esc(skinUrl(r))}">
-                <span class="iv-b-img">${img ? `<img src="${esc(img)}" alt="" ${top ? 'fetchpriority="high" width="256" height="192"' : 'loading="lazy" width="64" height="48"'}>` : ""}</span>
+                <span class="iv-b-img">${img ? `<img src="${esc(top ? img : smallSkinImage(img))}" alt="" ${top ? 'fetchpriority="high" width="256" height="192"' : 'loading="lazy" width="64" height="48"'}>` : ""}</span>
                 <span class="iv-b-name" data-no-i18n>${st}${esc(r.base_name)}${wear}</span>
                 <span class="iv-b-price">${money(r.price)}${extra}</span>
                 <span class="iv-b-chg ${trendClass(r.change_7d)}">${pct(r.change_7d)}${top ? ` <small>${esc(T("7 gün"))}</small>` : ""}</span>

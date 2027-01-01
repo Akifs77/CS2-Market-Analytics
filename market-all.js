@@ -307,7 +307,7 @@
                 search.items.push({ type: "tracked", id: item.id });
                 const image = typeof getSkinImage === "function" ? getSkinImage(item) : item.image_url;
                 html += `<button type="button" class="ma-dd-item" data-index="${search.items.length - 1}">
-                    <span class="ma-dd-img">${image ? `<img src="${esc(image)}" alt="" loading="lazy">` : ""}</span>
+                    <span class="ma-dd-img">${image ? `<img src="${esc(smallSkinImage(image))}" alt="" loading="lazy">` : ""}</span>
                     <span class="ma-dd-main"><span class="ma-dd-name" data-no-i18n>${highlight(item.market_hash_name || item.name, query)}</span>
                     <span class="ma-dd-sub">${esc(T("Takipte"))} · ${esc(T("detay sayfası"))}</span></span>
                     <span class="ma-dd-price">${money(item.price)}</span></button>`;
@@ -328,7 +328,7 @@
                 ).join("");
                 const variant = r.variant && r.variant !== "normal" ? `<span class="ma-tag">${esc(VARIANT_LABEL[r.variant])}</span>` : "";
                 html += `<button type="button" class="ma-dd-item" data-index="${search.items.length - 1}" style="--rarity:${esc(r.rarity_color || "#555")}">
-                    <span class="ma-dd-img">${r.image ? `<img src="${esc(r.image)}" alt="" loading="lazy">` : ""}</span>
+                    <span class="ma-dd-img">${r.image ? `<img src="${esc(smallSkinImage(r.image))}" alt="" loading="lazy">` : ""}</span>
                     <span class="ma-dd-main">
                         <span class="ma-dd-name" data-no-i18n>${variant}${highlight(r.base_name, query)}</span>
                         <span class="ma-dd-sub"><span data-no-i18n>${esc(r.weapon || "")}${r.rarity ? " · " + esc(r.rarity) : ""}</span>${r.tracked_id ? ` · <b>${esc(T("Takipte"))}</b>` : ""}</span>
@@ -879,7 +879,7 @@
             body.innerHTML = rows.map(r => `
                 <tr data-name="${esc(r.market_hash_name)}" style="--rarity:${esc(r.rarity_color || "#555")}">
                     <td class="ma-c-name"><div class="ma-skin">
-                        <span class="ma-thumb">${r.image ? `<img src="${esc(r.image)}" alt="" loading="lazy">` : ""}</span>
+                        <span class="ma-thumb">${r.image ? `<img src="${esc(smallSkinImage(r.image))}" alt="" loading="lazy">` : ""}</span>
                         <span class="ma-skin-text">
                             <b data-no-i18n>${r.variant !== "normal" ? `<span class="ma-tag">${esc(VARIANT_LABEL[r.variant])}</span>` : ""}<a class="ma-link" href="${esc(skinPage(r.base_name))}" title="${esc(r.base_name)}">${esc(r.base_name)}</a></b>
                             <small data-no-i18n>${esc(r.wear || "")}${r.weapon ? `<span class="ma-d"> · ${esc(r.weapon)}</span>` : ""}${phoneSub(r)}</small>
@@ -1358,7 +1358,7 @@
         if (!rows || !rows.length) return `<li class="ma-muted">—</li>`;
         return rows.map(r => `
             <li data-name="${esc(r.market_hash_name)}" title="${esc(r.market_hash_name)}" style="--rarity:${esc(r.rarity_color || "#555")}">
-                <span class="ma-thumb ma-thumb-sm">${r.image ? `<img src="${esc(r.image)}" alt="" loading="lazy">` : ""}</span>
+                <span class="ma-thumb ma-thumb-sm">${r.image ? `<img src="${esc(smallSkinImage(r.image))}" alt="" loading="lazy">` : ""}</span>
                 <span class="ma-mv-name" data-no-i18n>${r.variant === "stattrak" ? "ST " : ""}<a class="ma-link" href="${esc(skinPage(r.base_name))}">${esc(r.base_name)}</a> <small>${esc(r.wear_short || "")}</small></span>
                 <span class="ma-mv-val">${valueKey === "volume"
                     ? `${num(r.volume_30d)}<small> ${esc(T("satış"))}</small>`
@@ -1571,7 +1571,7 @@
         const showFc = c.forecast_30d !== null && c.forecast_30d !== undefined && c.forecast_conf !== "low";
         return `
             <div role="button" tabindex="0" class="ws-row" data-name="${esc(c.market_hash_name)}">
-                <span class="ws-row-img">${c.image ? `<img src="${esc(c.image)}" alt="" loading="lazy" decoding="async" width="64" height="48">` : ""}</span>
+                <span class="ws-row-img">${c.image ? `<img src="${esc(smallSkinImage(c.image))}" alt="" loading="lazy" decoding="async" width="64" height="48">` : ""}</span>
                 <span class="ws-row-name"><b data-no-i18n>${esc(c.base_name)} <small>${esc(c.wear_short || "")}</small></b>
                     <span>${esc(label)} · ${esc(weeklyReason(c))}</span></span>
                 <span class="ws-row-spark">${sparkSvg(c.spark, null, true)}</span>
@@ -1591,7 +1591,7 @@
         return `
             <div role="button" tabindex="0" class="ws-chip" data-name="${esc(c.market_hash_name)}" style="--rarity:${esc(c.rarity_color || "#555")}">
                 <span class="ws-chip-rank">${index + 1}</span>
-                <span class="ma-thumb ma-thumb-sm">${c.image ? `<img src="${esc(c.image)}" alt="" loading="lazy" decoding="async">` : ""}</span>
+                <span class="ma-thumb ma-thumb-sm">${c.image ? `<img src="${esc(smallSkinImage(c.image))}" alt="" loading="lazy" decoding="async">` : ""}</span>
                 <span class="ws-chip-text"><span data-no-i18n>${esc(c.base_name)} <small>${esc(c.wear_short || "")}</small></span>
                 <small>${money(c.price)} · <span class="${pctClass(c.change_7d)}">${pct(c.change_7d)}</span></small></span>
                 <span class="ws-chip-spark">${sparkSvg(c.spark, null, true)}</span>

@@ -9,6 +9,10 @@ kendiliğinden geçersiz olur.
 Aynı anda gelen aynı istekler tek hesap yapar (remember): ilk gelen hesaplar,
 diğerleri onun sonucunu bekler. Her uç noktanın kendi üst sınırı vardır; dolunca
 en uzun süredir kullanılmayan cevap atılır (bellek şişmez).
+
+Eskiyi göster, arkada tazele (stale): fiyat güncelleyici yarım dakikada bir yeni
+kayıt yazdığı için "veri değişti" neredeyse her ziyarette doğruydu. Yayındaki
+sitede ziyaretçi son cevabı hemen alır, yenisi arkada hesaplanır.
 """
 
 from __future__ import annotations
@@ -19,6 +23,7 @@ import threading
 import time
 from collections import OrderedDict
 from concurrent.futures import Future
+from datetime import datetime, timezone
 
 from . import config
 from .db import get_connection
@@ -27,8 +32,10 @@ DEFAULT_TTL = 120
 DEFAULT_MAX_ENTRIES = 64
 
 _lock = threading.Lock()
-_store: dict[str, OrderedDict] = {}     # uç nokta -> {anahtar: (damga, bitiş zamanı, değer)}
+_store: dict[str, OrderedDict] = {}     # uç nokta -> {anahtar: (damga, bitiş, değer, hesaplandığı an)}
 _running: dict[tuple, Future] = {}      # şu an hesaplananlar
+_refreshing: set = set()                # arkada tazelenenler
+_stale: dict[str, float] = {}           # uç nokta -> eski cevap en fazla kaç saniye gösterilir
 
 _MISSING = object()
 
@@ -124,6 +131,18 @@ def item_stamp(item_id: int) -> tuple | None:
     return _stamp_once(("item", item_id), lambda: _build_item_stamp(item_id))
 
 
+def remember_item(space: str, item_id: int, options: tuple, compute, ttl: float = 3600,
+                  max_entries: int = DEFAULT_MAX_ENTRIES):
+    """Tek skine bağlı cevap: yalnızca O skinin fiyatı (ya da gün) değişince hesaplanır.
+
+    Damga hesaptan önce alınır; olmayan skinde compute'un kendi 404'ü döner."""
+    stamp = item_stamp(item_id)
+    if stamp is None:
+        return compute()
+    day = datetime.now(timezone.utc).date().isoformat()
+    return remember(space, (item_id, *options), (day, stamp), compute, ttl, max_entries)
+
+
 def _build_item_stamp(item_id: int) -> tuple | None:
     with get_connection() as conn:
         item = conn.execute("SELECT name FROM items WHERE id = ?", (item_id,)).fetchone()
@@ -152,8 +171,9 @@ def drop_expired() -> None:
     """Süresi dolan cevapları atar; aynı adres bir daha istenmezse bellekte kalırlardı."""
     now = time.monotonic()
     with _lock:
-        for entries in _store.values():
-            for key in [k for k, hit in entries.items() if now >= hit[1]]:
+        for space, entries in _store.items():
+            for key in [k for k, hit in entries.items()
+                        if now >= max(hit[1], hit[3] + _stale.get(space, 0))]:
                 del entries[key]
 
 
@@ -177,6 +197,34 @@ def peek(space: str, key, stamp):
     with _lock:
         value = _lookup(space, key, stamp)
     return None if value is _MISSING else value
+
+
+def _recent(space: str, key, max_age: float):
+    """Verisi değişmiş ama en fazla max_age saniye önce hesaplanmış cevap."""
+    with _lock:
+        hit = (_store.get(space) or {}).get(key)
+        if hit is None or time.monotonic() - hit[3] > max_age:
+            return _MISSING
+        return hit[2]
+
+
+def _refresh(space, key, stamp, compute, ttl, max_entries) -> None:
+    """Cevabı arkada tazeler; aynısı zaten hesaplanıyorsa bir şey yapmaz."""
+    with _lock:
+        if (space, key) in _refreshing:
+            return
+        _refreshing.add((space, key))
+
+    def work():
+        try:
+            remember(space, key, stamp, compute, ttl, max_entries)
+        except Exception as error:
+            print(f"Arka planda tazeleme hatası ({space}): {error}")
+        finally:
+            with _lock:
+                _refreshing.discard((space, key))
+
+    threading.Thread(target=work, name="tazele", daemon=True).start()
 
 
 def remember(space: str, key, stamp, compute, ttl: float = DEFAULT_TTL,
@@ -203,7 +251,8 @@ def remember(space: str, key, stamp, compute, ttl: float = DEFAULT_TTL,
         raise
     with _lock:
         entries = _store.setdefault(space, OrderedDict())
-        entries[key] = (stamp, time.monotonic() + ttl, value)
+        now = time.monotonic()
+        entries[key] = (stamp, now + ttl, value, now)
         entries.move_to_end(key)
         while len(entries) > max_entries:
             entries.popitem(last=False)
@@ -212,21 +261,49 @@ def remember(space: str, key, stamp, compute, ttl: float = DEFAULT_TTL,
     return value
 
 
-def cached(ttl: int = DEFAULT_TTL, max_entries: int = DEFAULT_MAX_ENTRIES):
+def cached(ttl: int = DEFAULT_TTL, max_entries: int = DEFAULT_MAX_ENTRIES, stale: float = 0):
     """Uç nokta fonksiyonunu (argümanlar + veri parmak izi) ile önbellekler.
+
+    stale: yayındaki sitede, veri değişmiş olsa da bu kadar saniyeden yeni cevap
+    hemen verilir ve arkada tazelenir. Kendi bilgisayarında hep güncel cevap döner.
 
     Dönen değer paylaşılır: çağıran onu değiştirmemeli (FastAPI sadece
     JSON'a çevirir, değiştirmez)."""
 
     def decorator(func):
         space = f"{func.__module__}.{func.__qualname__}"
+        if stale:
+            _stale[space] = stale
 
         @functools.wraps(func)
         def wrapper(*args, **kwargs):
             key = (args, tuple(sorted(kwargs.items())))
-            return remember(space, key, data_stamp(), lambda: func(*args, **kwargs),
-                            ttl=ttl, max_entries=max_entries)
+            stamp = data_stamp()
 
+            def compute():
+                return func(*args, **kwargs)
+
+            if stale and _public():
+                value = peek(space, key, stamp)
+                if value is not None:
+                    return value
+                value = _recent(space, key, stale)
+                if value is not _MISSING:
+                    _refresh(space, key, stamp, compute, ttl, max_entries)
+                    return value
+            return remember(space, key, stamp, compute, ttl=ttl, max_entries=max_entries)
+
+        def warm(*args, **kwargs):
+            """Cevabı şimdi günceller (ziyaretçi beklemesin diye arka plan işleri çağırır)."""
+            return remember(space, (args, tuple(sorted(kwargs.items()))), data_stamp(),
+                            lambda: func(*args, **kwargs), ttl=ttl, max_entries=max_entries)
+
+        wrapper.warm = warm
         return wrapper
 
     return decorator
+
+
+def _public() -> bool:
+    from . import deploy
+    return bool(deploy.PUBLIC_MODE)

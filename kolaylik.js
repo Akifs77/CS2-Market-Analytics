@@ -579,7 +579,7 @@ window.SPPageUrl = function () {
         function favRow({ kind, key, name, sub, price, change, image, color }) {
             return `
                 <li class="kl-row" data-kl-open="${esc(kind)}" data-key="${esc(key)}" style="--rc:${esc(color || "transparent")}" tabindex="0" role="button">
-                    <span class="kl-thumb">${image ? `<img src="${esc(image)}" alt="" loading="lazy" onerror="this.remove()">` : ""}</span>
+                    <span class="kl-thumb">${image ? `<img src="${esc(smallSkinImage(image))}" alt="" loading="lazy" onerror="this.remove()">` : ""}</span>
                     <span class="kl-row-main"><b data-no-i18n>${esc(name)}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</span>
                     <span class="kl-row-end"><b>${money(price)}</b><small class="${pctClass(change)}">${pct(change)}</small></span>
                     <button type="button" class="kl-star on" data-kl-unfav="${esc(kind)}" data-key="${esc(key)}" title="${esc(T("Favorilerden çıkar"))}">★</button>
@@ -641,7 +641,7 @@ window.SPPageUrl = function () {
             }
             list.innerHTML = rec.map(r => `
                 <li class="kl-row kl-row-sm" data-kl-open="${esc(r.type)}" data-key="${esc(r.type === "item" ? r.id : r.name)}" tabindex="0" role="button" style="--rc:${esc(r.color || "transparent")}">
-                    <span class="kl-thumb">${r.image ? `<img src="${esc(r.image)}" alt="" loading="lazy" onerror="this.remove()">` : ""}</span>
+                    <span class="kl-thumb">${r.image ? `<img src="${esc(smallSkinImage(r.image))}" alt="" loading="lazy" onerror="this.remove()">` : ""}</span>
                     <span class="kl-row-main"><b data-no-i18n>${esc(r.name)}</b><small>${esc(ago(r.at))}</small></span>
                     <span class="kl-row-end">${r.price != null ? `<b>${money(r.price)}</b>` : ""}</span>
                 </li>`).join("");

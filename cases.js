@@ -285,7 +285,7 @@
         body.innerHTML = rows.map(r => `
             <tr data-case="${esc(r.market_hash_name)}" tabindex="0">
                 <td class="ma-c-name"><div class="ma-skin">
-                    <span class="ma-thumb cs-thumb">${r.image ? `<img src="${esc(r.image)}" alt="" loading="lazy">` : ""}</span>
+                    <span class="ma-thumb cs-thumb">${r.image ? `<img src="${esc(smallSkinImage(r.image))}" alt="" loading="lazy">` : ""}</span>
                     <span class="ma-skin-text">
                         <b data-no-i18n>${esc(r.market_hash_name)}</b>
                         <small><span class="ma-d">${esc(T(KIND_LABEL[r.kind] || ""))}${yearOf(r) ? ` · <span data-no-i18n>${esc(yearOf(r))}</span>` : ""}${r.listings ? ` · ${num(r.listings)} ${esc(T("ilan"))}` : ""}</span><span class="ma-m">${num(r.volume_30d)} ${L("satış", "sales")}${r.kind === "case" && r.ev_ratio != null ? ` · ${esc(L("açma değeri", "opening value"))} %${Math.round(r.ev_ratio * 100)}` : ""}</span></small>

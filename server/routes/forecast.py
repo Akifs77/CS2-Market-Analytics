@@ -198,13 +198,19 @@ def history_import_status():
 # ---------- 6) Al/sat sinyali ----------
 
 
+def _signal(item_id: int) -> dict:
+    """Skin sayfası ve /signals aynı hesabı paylaşır; fiyatı değişmeyen skin yeniden hesaplanmaz."""
+    return speed.remember_item("signal", item_id, (),
+                               lambda: analysis.signal(load_item_series(item_id)[1], 30))
+
+
 @router.get("/items/{item_id}/signal")
 async def get_item_signal(request: Request, item_id: ItemId):
-    return await _answer(request, "signal", item_id, (), lambda item, series: analysis.signal(series, 30))
+    return await _answer(request, "signal", item_id, (), lambda item, series: _signal(item_id))
 
 
 @router.get("/signals")
-@speed.cached()
+@speed.cached(stale=20 * 60)
 def get_all_signals():
     """Tüm takip edilen skinlerin sinyal etiketleri (Market Watch rozetleri için)."""
     with get_connection() as conn:
@@ -212,8 +218,7 @@ def get_all_signals():
     result = {}
     for item_id in ids:
         try:
-            _, series = load_item_series(item_id)
-            sig = analysis.signal(series, 30)
+            sig = _signal(item_id)
             result[item_id] = {
                 "label": sig["label"], "label_key": sig["label_key"], "score": sig["score"],
             }

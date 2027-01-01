@@ -1,7 +1,9 @@
 """Skin listesi, ekleme/silme, fiyat geçmişi ve Steam fiyatı uç noktaları."""
 
-from fastapi import APIRouter, HTTPException, BackgroundTasks
+from fastapi import APIRouter, HTTPException, BackgroundTasks, Request
+from fastapi.responses import JSONResponse, Response
 from datetime import datetime, timezone, timedelta
+import gzip
 import sqlite3
 import requests
 
@@ -389,13 +391,24 @@ def delete_item(item_id: ItemId):
 
 
 @router.get("/items/{item_id}/history")
-@speed.cached()
-def get_price_history(item_id: ItemId):
+def get_price_history(request: Request, item_id: ItemId):
     """Grafik için birleşik günlük seri (Steam geçmişi + canlı kayıtlar).
 
     source='estimate': Skinport'tan hesaplanan gün, grafikte ayrı çizilir.
     in_series=False: yalnızca grafikte görünür, değişim ve ortalama hesaplarına girmez."""
 
+    # Binlerce nokta sıkıştırılmış JSON olarak saklanır: her istekte yeniden
+    # çevrilip sıkıştırılmaz, bellekte de az yer tutar.
+    packed = speed.remember_item(
+        "history", item_id, (),
+        lambda: gzip.compress(JSONResponse(_price_history(item_id)).body, compresslevel=6, mtime=0))
+    headers = {"Vary": "Accept-Encoding"}
+    if "gzip" in request.headers.get("accept-encoding", "").lower():
+        return Response(packed, media_type="application/json", headers={**headers, "Content-Encoding": "gzip"})
+    return Response(gzip.decompress(packed), media_type="application/json", headers=headers)
+
+
+def _price_history(item_id: int) -> list[dict]:
     _, series = load_item_series(item_id)
     estimates = estimate_days(item_id)
     used = {point["date"].isoformat() for point in series}
@@ -426,14 +439,15 @@ def get_item_analytics(item_id: ItemId, days: int = 30):
             detail="Gün aralığı 1 ile 10000 arasında olmalı."
         )
 
-    item, series = load_item_series(item_id)
-    result = analysis.compute_metrics(series, days)
+    def compute():
+        item, series = load_item_series(item_id)
+        return {
+            "item_id": item_id,
+            "item_name": item["name"],
+            **analysis.compute_metrics(series, days)
+        }
 
-    return {
-        "item_id": item_id,
-        "item_name": item["name"],
-        **result
-    }
+    return speed.remember_item("analytics", item_id, (days,), compute)
 
 
 @router.post("/items/{item_id}/history")

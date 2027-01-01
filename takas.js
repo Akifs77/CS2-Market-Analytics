@@ -129,7 +129,7 @@
         const change = item.change_7d == null ? "" : `<span class="${item.change_7d > 0 ? "ma-up" : item.change_7d < 0 ? "ma-down" : ""}">${pct(item.change_7d)}</span> <span>${L("7 gün", "7 days")}</span>`;
         const show = (usd) => (usd == null ? "" : String(+(usd * rate()).toFixed(2)));
         return `<li data-i="${i}">
-            <button type="button" class="tk-img" data-open="${esc(item.name)}" aria-label="${esc(item.name)}">${img ? `<img src="${esc(img)}" alt="" loading="lazy">` : ""}</button>
+            <button type="button" class="tk-img" data-open="${esc(item.name)}" aria-label="${esc(item.name)}">${img ? `<img src="${esc(smallSkinImage(img))}" alt="" loading="lazy">` : ""}</button>
             <div class="tk-name"><b style="--rc:${okColor(item.rarity_color)}">${item.variant === "stattrak" ? "StatTrak™ " : item.variant === "souvenir" ? "Souvenir " : ""}${esc(item.base_name)}</b>
                 <small>${wears}${phases}${change}</small></div>
             <label class="tk-qty"><span class="sr-only">${L("Adet", "Quantity")}</span><input type="number" min="1" max="100" value="${item.qty}" data-qty inputmode="numeric"></label>

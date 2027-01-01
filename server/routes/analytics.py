@@ -213,7 +213,7 @@ def _downsample(points, limit):
 
 
 @router.get("/analytics/overview", dependencies=[Depends(deploy.limited(90))])
-@speed.cached(max_entries=12)     # uzun dönem cevabı büyüktür (3650 gün)
+@speed.cached(max_entries=12, stale=20 * 60)     # uzun dönem cevabı büyüktür (3650 gün)
 def get_market_overview(days: int = 30):
 
     if days < 2 or days > 3650:

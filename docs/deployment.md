@@ -62,6 +62,7 @@ The Telegram and Discord variables are in [bots.md](bots.md).
 | `CS2_PUSH_DISABLED` | off | `1` = turn push notifications off |
 | `CS2_SYNC_MAX_BYTES` | 524288 | Largest synced data per account |
 | `CS2_NO_CSS_BUNDLE` | off | `1` = serve the CSS files separately (debugging) |
+| `CS2_NO_JS_BUNDLE` | off | `1` = serve the script files separately (debugging) |
 | `CS2_INDEXNOW_KEY` | – | IndexNow key (8-128 letters/digits). Serves `/<key>.txt` and submits all page URLs to Bing/Yandex once at startup |
 
 ## Search engines and AI search

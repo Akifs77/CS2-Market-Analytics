@@ -35,7 +35,7 @@ def test_no_compression_left_for_the_first_visitor(ready, monkeypatch):
                 continue
             seen.add(url)
             assert client.get(url, headers={"accept-encoding": "gzip"}).status_code == 200, url
-    assert len(seen) > 30 and any("sp-bundle" in u for u in seen)
+    assert len(seen) > 20 and any("sp-bundle.css" in u for u in seen) and any("sp-bundle.js" in u for u in seen)
     assert [n for n in late if n >= 512] == []
 
 

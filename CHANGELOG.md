@@ -4,6 +4,12 @@ Notable changes to SkinPulse, newest first. The project has no version numbers y
 
 Önemli değişiklikler, en yeni en üstte. Henüz sürüm numarası olmadığı için kayıtlar tarihe göre gruplanır.
 
+## 2027-01-01
+
+- Pages open faster: the market page sends about half as many requests, list pictures are three to nine times smaller, and the server does less than half the work per visit. / Sayfalar daha hızlı açılıyor: pazar sayfası yaklaşık yarısı kadar istek gönderiyor, listedeki resimler üç ile dokuz kat daha küçük, sunucu her ziyarette yarısından az iş yapıyor.
+- Signals, price history and the market overview no longer make visitors wait for a recalculation; a new price only recalculates that skin. / Sinyaller, fiyat geçmişi ve piyasa özeti ziyaretçiyi yeniden hesap için bekletmiyor; yeni fiyat yalnızca o skini yeniden hesaplatıyor.
+- The market and skin pages no longer jump while they load. / Pazar ve skin sayfaları açılırken kaymıyor.
+
 ## 2026-12-30
 
 - Old copies of the price table are dropped as soon as a new one arrives, so the server stays under its memory limit. / Yeni fiyat tablosu gelince eskisinin kopyaları hemen siliniyor; sunucu bellek sınırının altında kalıyor.

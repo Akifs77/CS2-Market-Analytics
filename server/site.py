@@ -20,6 +20,7 @@ Hepsi ortam değişkeniyle açılır; hiçbiri ayarlanmazsa site eskisi gibi ça
 
 from __future__ import annotations
 
+import functools
 import html
 import os
 import re
@@ -353,7 +354,7 @@ def asset_version(rel: str) -> str | None:
 
 def version_assets(page: str) -> str:
     from . import config
-    from .static_cache import bundle_css
+    from .static_cache import bundle_css, bundle_js
 
     # Kökten yazılan stil adresleri ("/style.css") de birleştirmeye girsin.
     rooted = set(re.findall(r'<link rel="stylesheet" href="/([A-Za-z0-9_.-]+\.css)">', page))
@@ -361,6 +362,8 @@ def version_assets(page: str) -> str:
     page = bundle_css(page, config.BASE_DIR)
     page = re.sub(r'(<link rel="stylesheet" href=")([A-Za-z0-9_.-]+\.css)(">)',
                   lambda m: m.group(1) + ("/" if m.group(2) in rooted else "") + m.group(2) + m.group(3), page)
+
+    page = bundle_js(page, config.BASE_DIR)
 
     def repl(match):
         version = asset_version(match.group(2))
@@ -371,6 +374,19 @@ def version_assets(page: str) -> str:
     return _ASSET_ATTR.sub(repl, page)
 
 
+@functools.lru_cache(maxsize=12)
+def _versioned_once(page: str, _flags: tuple) -> str:
+    return version_assets(page)
+
+
+def _versioned(page: str) -> str:
+    """Yayında dosyalar çalışırken değişmez: aynı sayfa metni bir kez işlenir."""
+    from . import deploy, static_cache
+    if not deploy.PUBLIC_MODE:
+        return version_assets(page)
+    return _versioned_once(page, (static_cache.bundle_enabled(), static_cache.js_bundle_enabled()))
+
+
 def page_response(path, name: str, request: Request, status_code: int = 200, lang: str = "tr") -> HTMLResponse:
     text = path.read_text(encoding="utf-8")
     query = dict(request.query_params) if request is not None else {}
@@ -379,7 +395,7 @@ def page_response(path, name: str, request: Request, status_code: int = 200, lan
         item = _item_meta(query["id"])
         if item is None:
             status_code = 404      # böyle bir kayıt yok; sayfa yine açılır ve bunu söyler
-    page = version_assets(render_page(text, name, query, lang, item))
+    page = _versioned(render_page(text, name, query, lang, item))
     # Sayfa kısa tutulur (yeni sürüm hemen görünsün); asıl ağırlık olan
     # .js/.css dosyaları sürümlü adresle uzun süre önbellekte kalır.
     return HTMLResponse(page, status_code=status_code,

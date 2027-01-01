@@ -1073,7 +1073,7 @@ function renderMoverList(containerId, rows, emptyText) {
         <a class="ov-mover" href="item.html?id=${Number(row.item_id)}">
             <span class="ov-rank">${index + 1}</span>
             <span class="ov-thumb">
-                <img src="${escapeHTML(ovItemImage(row))}" alt="" loading="lazy" onerror="this.style.visibility='hidden'">
+                <img src="${escapeHTML(smallSkinImage(ovItemImage(row)))}" alt="" loading="lazy" onerror="this.style.visibility='hidden'">
             </span>
             <span class="ov-mover-name">
                 <strong>${escapeHTML(ovShortName(row.name))}</strong>
@@ -1133,7 +1133,7 @@ function renderOverviewBoard(rows) {
             <tr class="${row.stale ? "ov-row-stale" : ""}" onclick="location.href='item.html?id=${Number(row.item_id)}'">
                 <td>
                     <div class="ov-asset">
-                        <span class="ov-thumb"><img src="${escapeHTML(ovItemImage(row))}" alt="" loading="lazy" onerror="this.style.visibility='hidden'"></span>
+                        <span class="ov-thumb"><img src="${escapeHTML(smallSkinImage(ovItemImage(row)))}" alt="" loading="lazy" onerror="this.style.visibility='hidden'"></span>
                         <span>
                             <strong>${escapeHTML(ovShortName(row.name))}</strong>
                             <small>${escapeHTML(row.wear || "")} ${ovBadges(row)}</small>

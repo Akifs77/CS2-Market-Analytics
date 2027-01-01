@@ -12,6 +12,11 @@ dosyaları tek bir adrese (sp-bundle.css?v=...&f=a~b~c) toplanır: tarayıcı
 sayfayı çizmeden önce 20+ yerine tek dosya bekler. Sıra korunur; dosya
 içerikleri aynıdır. Kapatmak için: CS2_NO_CSS_BUNDLE=1.
 
+Betik birleştirme: aynı iş art arda gelen .js dosyaları için de yapılır
+(sp-bundle.js). Yalnızca kendi içine kapalı, "(function () {" ile başlayan
+(ya da window.Ad = ... (function () {) dosyalar birleşir; her biri try içinde kalır, biri hata verirse diğerleri
+yine çalışır (ayrı dosyalardaki gibi). Kapatmak için: CS2_NO_JS_BUNDLE=1.
+
 Hazır kopyalar: en iyi sıkıştırma yavaştır; ücretsiz sunucu yeni açılınca ilk
 ziyaretçi bunu beklerdi. Dockerfile, tools/hazirla.py ile kopyaları kurulumda
 .hazir/ klasörüne yazar. Dosya adı içeriğin özetidir: içerik değişirse eski
@@ -45,7 +50,8 @@ MEDIA_TYPES = {
     ".json": "application/json",
 }
 BUNDLE_NAME = "sp-bundle.css"
-_NAME_RE = re.compile(r"^[A-Za-z0-9_.-]{1,60}\.css$")
+JS_BUNDLE_NAME = "sp-bundle.js"
+_NAME_RE = re.compile(r"^[A-Za-z0-9_.-]{1,60}\.(?:css|js)$")
 MAX_BUNDLE_FILES = 40
 _MAX_CACHE = 400
 READY_DIR = Path(__file__).resolve().parent.parent / ".hazir"
@@ -145,15 +151,38 @@ def bundle_enabled() -> bool:
     return os.environ.get("CS2_NO_CSS_BUNDLE", "").strip().lower() not in {"1", "true", "yes", "on"}
 
 
+def js_bundle_enabled() -> bool:
+    return os.environ.get("CS2_NO_JS_BUNDLE", "").strip().lower() not in {"1", "true", "yes", "on"}
+
+
+_CLOSED_JS_RE = re.compile(rb"^\xef?\xbb?\xbf?(?:\s|/\*.*?\*/|//[^\n]*\n)*(?:window\.\w+ = [^\n]*)?\(function \(\) \{.*\}\)\(\);\s*$", re.S)
+_closed: dict = {}
+
+
+def _is_closed_js(path: Path) -> bool:
+    """Dosya tek bir (function () { ... })(); mi? Dışarıya üst düzey ad bırakan dosya birleştirilmez."""
+    st = path.stat()
+    key = (str(path), st.st_mtime_ns, st.st_size)
+    if key not in _closed:
+        raw = path.read_bytes()
+        _closed[key] = bool(_CLOSED_JS_RE.match(raw)) and not re.search(
+            rb"^(?:const|let|var|function|async function|class)\s", raw, re.M)
+    return _closed[key]
+
+
 def _bundle_files(root: Path, names: list[str]) -> list[Path] | None:
     if not names or len(names) > MAX_BUNDLE_FILES:
         return None
+    if len({name.rsplit(".", 1)[-1] for name in names}) != 1:
+        return None
     files = []
     for name in names:
-        if not _NAME_RE.match(name) or name == BUNDLE_NAME:
+        if not _NAME_RE.match(name) or name in (BUNDLE_NAME, JS_BUNDLE_NAME):
             return None
         path = root / name
         if not path.is_file():
+            return None
+        if path.suffix == ".js" and not _is_closed_js(path):
             return None
         files.append(path)
     return files
@@ -175,7 +204,19 @@ def bundle_entry(root: Path, names: list[str]) -> dict | None:
     if files is None:
         return None
     stamp = tuple((p.name, p.stat().st_mtime_ns, p.stat().st_size) for p in files)
-    return _entry(("b", str(root), stamp), lambda: _join_css(files))
+    return _entry(("b", str(root), stamp), lambda: _join(files))
+
+
+def _join(files: list[Path]) -> bytes:
+    return _join_js(files) if files[0].suffix == ".js" else _join_css(files)
+
+
+def _join_js(files: list[Path]) -> bytes:
+    """Her dosya kendi try'ında: hata konsola yine düşer ama sonraki dosyaları durdurmaz."""
+    return b"".join(
+        f"/* ---- {path.name} ---- */\ntry {{\n".encode() + path.read_bytes().strip()
+        + b"\n} catch (e) { setTimeout(function () { throw e; }); }\n"
+        for path in files)
 
 
 def _join_css(files: list[Path]) -> bytes:
@@ -199,12 +240,13 @@ def prepare(root: Path, pages: list[str]) -> int:
     for names in sorted(bundles):
         files = _bundle_files(root, parse_bundle_names(names))
         if files:
-            count += _save_ready(_join_css(files))
+            count += _save_ready(_join(files))
     return count
 
 
 _LINK_RE = re.compile(r'<link rel="stylesheet" href="/?([A-Za-z0-9_.-]+\.css)">')
-_BUNDLE_HREF_RE = re.compile(re.escape(BUNDLE_NAME) + r'\?v=[0-9a-f]+&amp;f=([A-Za-z0-9_.~-]+)"')
+_SCRIPT_RE = re.compile(r'<script src="/?([A-Za-z0-9_.-]+\.js)"></script>')
+_BUNDLE_HREF_RE = re.compile(r'sp-bundle\.(?:css|js)\?v=[0-9a-f]+&amp;f=([A-Za-z0-9_.~-]+)"')
 _GAP_RE = re.compile(r"^(?:\s|<!--(?:(?!-->).)*-->)*$", re.S)
 
 
@@ -212,7 +254,19 @@ def bundle_css(page: str, root: Path) -> str:
     """Art arda gelen (araları boşluk/yorum) yerel stil bağlantılarını tek bağlantıya çevirir."""
     if not bundle_enabled():
         return page
-    matches = list(_LINK_RE.finditer(page))
+    return _bundle(page, root, _LINK_RE, f'<link rel="stylesheet" href="/{BUNDLE_NAME}?v={{}}&amp;f={{}}">')
+
+
+def bundle_js(page: str, root: Path) -> str:
+    """Art arda gelen, kendi içine kapalı betikleri tek betiğe çevirir; sıra değişmez."""
+    if not js_bundle_enabled():
+        return page
+    return _bundle(page, root, _SCRIPT_RE, f'<script src="/{JS_BUNDLE_NAME}?v={{}}&amp;f={{}}"></script>',
+                   lambda name: (root / name).is_file() and _is_closed_js(root / name))
+
+
+def _bundle(page: str, root: Path, pattern, tag: str, accept=None) -> str:
+    matches = [m for m in pattern.finditer(page) if accept is None or accept(m.group(1))]
     if len(matches) < 2:
         return page
     groups, current = [], [matches[0]]
@@ -233,7 +287,7 @@ def bundle_css(page: str, root: Path) -> str:
         if not version:
             continue
         out.append(page[pos:group[0].start()])
-        out.append(f'<link rel="stylesheet" href="/{BUNDLE_NAME}?v={version}&amp;f={"~".join(names)}">')
+        out.append(tag.format(version, "~".join(names)))
         pos = group[-1].end()
     out.append(page[pos:])
     return "".join(out)
@@ -243,5 +297,5 @@ def parse_bundle_names(value: str | None) -> list[str]:
     return [n for n in (value or "").split("~") if n]
 
 
-__all__ = ["serve_file", "is_compressible", "bundle_css", "bundle_entry", "bundle_version",
-           "parse_bundle_names", "respond", "BUNDLE_NAME"]
+__all__ = ["serve_file", "is_compressible", "bundle_css", "bundle_js", "bundle_entry", "bundle_version",
+           "parse_bundle_names", "respond", "BUNDLE_NAME", "JS_BUNDLE_NAME"]

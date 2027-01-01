@@ -50,6 +50,44 @@ function httpErrorText(status, detail) {
     return status >= 500 ? SERVER_BUSY_TEXT : `API hatası: ${status}`;
 }
 
+// Aynı adresi sayfadaki birkaç betik birden soruyor (/items, /items/1, /bot/status).
+// Aynı anda ya da 5 saniye içinde sorulursa sunucuya tek istek gider, herkes onun
+// kopyasını alır. Yazma isteği (ekle/sil) sonrasında liste yeniden sorulur.
+(function () {
+    const SHARED = /^\/(?:items(?:\/\d+)?|bot\/status)$/;
+    const KEEP_MS = 5000;
+    const real = window.fetch;
+    if (typeof real !== "function") return;
+    const shared = new Map();      // adres -> istek
+
+    window.fetch = function (input, options) {
+        const method = String(options?.method || input?.method || "GET").toUpperCase();
+        if (method !== "GET") shared.clear();
+        const path = typeof input === "string" && input.startsWith(API_URL) ? input.slice(API_URL.length) : "";
+        // İptali, önbellek tercihi ya da özel başlığı olan istek paylaşılmaz.
+        const plain = Object.keys(options || {}).every(key => key === "method" ||
+            (key === "headers" && Object.keys(options.headers || {}).every(name => name === "Content-Type")));
+        if (method !== "GET" || !SHARED.test(path) || !plain) {
+            return real.apply(window, arguments);
+        }
+        let request = shared.get(path);
+        if (!request) {
+            request = real.call(window, input);
+            shared.set(path, request);
+            const forget = () => { if (shared.get(path) === request) shared.delete(path); };
+            request.then(response => response.ok ? setTimeout(forget, KEEP_MS) : forget(), forget);
+        }
+        return request.then(response => response.clone());
+    };
+})();
+
+// Liste ve tablolardaki küçük resimler (en çok 64x48 çizilir): tam boy ya da
+// 256x192 yerine 128x96. Steam dışındaki ve başka boyut isteyen adresler aynen kalır.
+function smallSkinImage(url) {
+    if (typeof url !== "string" || !/steamstatic\.com\/economy\/image\//.test(url)) return url;
+    return url.replace(/\/256fx192f$/, "").replace(/\/$/, "") + (/\/\d+fx\d+f?$/.test(url) && !/\/256fx192f$/.test(url) ? "" : "/128fx96f");
+}
+
 // Veritabanında image_url olmayan skinler için yerel görseller.
 const SKIN_IMAGES = {
     // Yerel PNG yok: ByMykel CSGO-API kataloğundaki Steam CDN görseli
